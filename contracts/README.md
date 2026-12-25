@@ -32,20 +32,22 @@ OIDC 需提供同前缀 `ORCHESTRAIL_OIDC_` 下的 `ISSUER`、`CLIENT_ID`、`CLI
 
 使用不同浏览器配置文件或普通和隐私窗口，避免共用 Cookie。每次新 POST 使用新的 `Idempotency-Key`（最多 128 字符），重试同一操作保留原键，异载荷冲突返回 409。沙箱 HTTP 登录 Cookie 省略 Secure。也可以在沙箱请求使用 X-Actor-Id，优先级高于 Cookie，登出仅用于 Cookie 会话。
 
+GET（包括 SSE）无需幂等键。登录、登出和沙箱授权 POST 均要求非空且不含空白的 `Idempotency-Key`，缺失时有效请求返回 422；只读决议桩在认证后固定返回 405。当前未签发 `csrf_token`，不校验 `X-CSRF-Token`，可省略。会话使用 SameSite=Lax，OIDC 回调校验 state。幂等键用于防重复提交，不作为 CSRF 令牌。前端若只支持 GET，需通过同源登录入口先建立 Cookie 会话，再刷新工作台；未登录的 /v2/me 返回 401，不触发 404/405 的演示回退。
+
 1. A 调用 `POST /v2/auth/login`，JSON 为 `{"user_id":"wang"}`。用 `credentials: "include"` 调用 `GET /v2/me`，预期 user.id 为 wang，roles 为 ["DEVELOPER"]，六项 capabilities 中仅 can_create_task 为 true。V2-1 可用动作仍为空，裁决只返回 405。li 是另一位负责人，manager 具有项目管理及策略配置两种角色，ops、security、audit 分别对应运维、独立安全、审计。
 2. A 打开 `GET /v2/tasks/TASK-1024/events`。B 登录 ops，向 `POST /v2/_sandbox/access` 提交 `{"task_id":"TASK-1024","user_id":"wang","can_read_material":false,"revoked":true}`。A 收到失效帧后立即关闭 EventSource、清空材料、禁用提交并刷新详情。详情、时间线和重订阅均返回 403。B 换新键将两个布尔值改成 true、false 恢复，再由 A 重读。
 3. `POST /v2/auth/logout` 清除 Cookie 并撤销当前会话。没有有效会话时 `GET /v2/me` 返回 401。
 
-SSE 示例按帧展示。仅保存最近的数字 timeline_event 序号。断线禁写，使用支持自定义请求头的流式 fetch 携带 `Last-Event-ID: 2` 补读序号 3 起的历史，`?follow=false` 读完即关。todo 和 inv 标识不能作为数字游标，重连重新核对待办及权限，出现缺口时全量重读任务。传输只使用固定安全标题。数据库通知触发即时读取，通知中断时每 2 秒复核。
+`follow=true` 通过鉴权、完成订阅和首次读取后，先发 `: connected\n\n` 注释，即使游标已是最新值。注释没有事件 ID，不推进游标，不计入三类业务事件。随后按序补发历史，空闲时发送 `: heartbeat`。以下示例按帧展示。仅保存最近的数字 timeline_event 序号。断线禁写，使用支持自定义请求头的流式 fetch 携带 `Last-Event-ID: 2` 补读序号 3 起的历史，`?follow=false` 读完即关。todo 和 inv 标识不能作为数字游标，重连重新核对待办及权限，出现缺口时全量重读任务。传输只使用固定安全标题。数据库通知触发即时读取，通知中断时每 2 秒复核。
 
 ```text
 id: 4
 event: timeline_event
 data: {"task_id":"TASK-1024","run_id":"RUN-1024-2","task_sequence":4,"tag":"审查","title":"任务时间线已更新"}
 
-id: todo-9
+id: todo-8
 event: todo_updated
-data: {"task_id":"TASK-1024","decision_id":"DEC-1024-DELIVER","state_version":9,"todo_version":3,"action":"REFRESH_REQUIRED"}
+data: {"task_id":"TASK-1024","decision_id":"DEC-1024-DELIVER","state_version":8,"todo_version":3,"action":"REFRESH_REQUIRED"}
 
 id: inv-1735122600
 event: permission_invalidated
@@ -55,3 +57,5 @@ data: {"type":"PERMISSION_INVALIDATED","task_id":"TASK-1024","reason_code":"PERM
 错误示例为 `{"error":{"code":"PERMISSION_REVOKED","message":"权限已撤销，请联系项目管理员","retryable":false,"operation_id":"op-1","details":{}}}`。按 error.code 渲染，完整映射见 OpenAPI 的 x-error-codes，版本冲突与预算审批等后续业务码仅预留。
 
 `uv run pytest -q` 会自动使用独立临时 PG16 集群，缺少 PG16 或以 root 运行时跳过 PG 测试。纯单测可用 `uv run pytest -q --ignore=tests/test_wave0_postgres.py`。
+
+运行 `uv run pytest -q -s tests/test_wave0_postgres.py` 可看到真实 HTTP 响应头、首块及撤权通知耗时和帧内容。计时从发起 GET 开始，使用本机回环地址，不经过前端代理。

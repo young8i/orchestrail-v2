@@ -145,9 +145,29 @@ def test_cross_process_replay_and_revoke(workers):
     url = "tasks/TASK-1024/events"
     history = b.get(url + "?follow=false", headers={"Last-Event-ID": "2"})
     assert history.text.count("event: timeline_event") == 2
-    with a.stream("GET", url, headers={"Last-Event-ID": "4"}) as stream:
+    assert [line for line in history.text.splitlines() if line.startswith("id:")] == ["id: 3", "id: 4"]
+    assert ": connected" not in history.text
+    assert b.get(url + "?follow=false", headers={"Last-Event-ID": "4"}).content == b""
+    with b.stream("GET", url + "?follow=true", headers={"Last-Event-ID": "2"}) as replay_stream:
+        frames = replay_stream.iter_lines()
+        assert [next(frames), next(frames)] == [": connected", ""]
+        assert [next(frames) for _ in range(8)][::4] == ["id: 3", "id: 4"]
+        assert next(frames) == ": heartbeat"
+
+    started = time.perf_counter()
+    with a.stream("GET", url + "?follow=true", headers={"Last-Event-ID": "4"}) as stream:
+        headers_ms = (time.perf_counter() - started) * 1000
+        assert stream.status_code == 200
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        assert stream.headers["cache-control"] == "no-store"
+        assert stream.headers["x-accel-buffering"] == "no"
+        assert stream.headers["x-content-type-options"] == "nosniff"
         lines = stream.iter_lines()
-        assert next(lines) == ": heartbeat"
+        assert next(lines) == ": connected"
+        first_ms = (time.perf_counter() - started) * 1000
+        print(f"Last-Event-ID=4 headers={headers_ms:.2f}ms first_body_line={first_ms:.2f}ms")
+        assert next(lines) == ""
+        assert headers_ms <= first_ms < 1500
         with engine.connect() as conn:
             conn.execute(text("UPDATE user_access SET revoked=true WHERE user_id='wang'"))
             conn.rollback()
@@ -157,10 +177,16 @@ def test_cross_process_replay_and_revoke(workers):
             conn.commit()
 
         def event(name):
+            identifier = None
             for line in lines:
+                if line.startswith("id:"):
+                    identifier = line
                 if line.startswith("event:"):
                     assert line == "event: " + name
-                    return json.loads(next(lines).removeprefix("data: "))
+                    data_line = next(lines)
+                    assert identifier is not None
+                    print(identifier, line, data_line, sep="\n")
+                    return json.loads(data_line.removeprefix("data: "))
             pytest.fail("stream ended early")
 
         todo = event("todo_updated")
@@ -191,7 +217,9 @@ def test_cross_process_replay_and_revoke(workers):
         )
         assert r.status_code == 200
         payload = event("permission_invalidated")
-        assert time.monotonic() - start < 1.5
+        elapsed = time.monotonic() - start
+        print(f"revocation={1000*elapsed:.2f}ms")
+        assert elapsed < 1.5
         assert set(payload) == {"type", "task_id", "reason_code", "occurred_at"}
         assert payload["reason_code"] == "PERMISSION_REVOKED"
         assert list(lines) == [""]
@@ -207,9 +235,15 @@ def test_cross_process_logout(workers):
     ).is_success
     b.cookies.clear()
     b.cookies.update(a.cookies)
-    with a.stream("GET", "tasks/TASK-1025/events", headers={"Last-Event-ID": "1"}) as stream:
-        lines = stream.iter_lines()
-        assert next(lines) == ": heartbeat"
+    started = time.perf_counter()
+    with a.stream("GET", "tasks/TASK-1025/events?follow=true", headers={"Last-Event-ID": "1"}) as stream:
+        headers_ms = (time.perf_counter() - started) * 1000
+        chunks = stream.iter_raw()
+        first = next(chunks)
+        first_ms = (time.perf_counter() - started) * 1000
+        print(f"Last-Event-ID=1 headers={headers_ms:.2f}ms first_chunk={first_ms:.2f}ms")
+        assert first == b": connected\n\n"
+        assert headers_ms <= first_ms < 1500
         assert b.post("auth/logout", headers={"Idempotency-Key": "li-end"}).is_success
-        assert "event: permission_invalidated" in list(lines)
+        assert b"event: permission_invalidated" in b"".join(chunks)
     assert a.get("me").status_code == 401

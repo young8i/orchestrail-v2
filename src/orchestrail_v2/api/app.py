@@ -342,7 +342,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         follow: bool = True,
         last_event_id: int = Header(0, alias="Last-Event-ID", ge=0, le=2147483647),
     ):
-        """Last-Event-ID 为最后的数字 task_sequence。timeline_event {task_id,run_id,task_sequence,tag,title} 仅固定安全标题；todo_updated {task_id,decision_id,state_version,todo_version,action:REFRESH_REQUIRED}；permission_invalidated {type,task_id,reason_code,occurred_at} 后关流。断线时全量核对待办。"""
+        """follow=true 订阅就绪后首帧为无 ID 注释 : connected，随后按序补发并保持心跳；follow=false 只补发。Last-Event-ID 为最后的数字 task_sequence。timeline_event {task_id,run_id,task_sequence,tag,title} 仅固定安全标题；todo_updated {task_id,decision_id,state_version,todo_version,action:REFRESH_REQUIRED}；permission_invalidated {type,task_id,reason_code,occurred_at} 后关流。断线时全量核对待办。"""
         with factory() as db:
             assert_task_read_access(db, actor, task_id)
         stream = broker.stream(

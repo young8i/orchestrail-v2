@@ -256,3 +256,30 @@ def test_production_authlib_requires_valid_state(monkeypatch):
     error(c.get("/v2/auth/oidc/callback?code=unused&state=unbound"), 401, "UNAUTHENTICATED")
     assert COOKIE not in c.cookies
     error(c.post("/v2/auth/logout"), 401, "UNAUTHENTICATED")
+
+
+def test_sandbox_session_headers(client):
+    error(client.post("/v2/auth/login", json={"user_id": "wang"}), 422, "ADMISSION_BLOCKED")
+    assert login(client).is_success
+    me = client.get("/v2/me").json()
+    assert "csrf_token" not in me
+    assert client.get("/v2/me", headers={"X-CSRF-Token": "optional"}).json()["user"] == me["user"]
+    error(client.post("/v2/auth/logout"), 422, "ADMISSION_BLOCKED")
+    error(
+        client.post(
+            "/v2/_sandbox/access",
+            headers={"X-Actor-Id": "ops"},
+            json={
+                "user_id": "wang",
+                "task_id": "TASK-1024",
+                "can_read_material": False,
+                "revoked": True,
+            },
+        ),
+        422,
+        "ADMISSION_BLOCKED",
+    )
+    assert (
+        client.get("/v2/tasks/TASK-1024/events?follow=false", headers={"Last-Event-ID": "4"}).content
+        == b""
+    )

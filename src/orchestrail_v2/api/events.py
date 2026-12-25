@@ -114,6 +114,11 @@ class InvalidationBroker:
                 if sub.revoked:
                     yield invalidation(task_id)
                     return
+                # Establish the todo baseline before announcing readiness. Notifications
+                # received during this snapshot stay latched for the next pass.
+                initial = previous is None
+                if initial and follow:
+                    yield ": connected\n\n"
                 for row in rows:
                     if sub.revoked:
                         yield invalidation(task_id)
@@ -147,7 +152,7 @@ class InvalidationBroker:
                     continue
                 if not follow:
                     return
-                if not rows:
+                if not initial and not rows:
                     yield ": heartbeat\n\n"
                 try:
                     await asyncio.wait_for(sub.ready.wait(), timeout=2)
