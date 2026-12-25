@@ -1,3 +1,4 @@
+from sqlalchemy.exc import SQLAlchemyError
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -35,6 +36,15 @@ CODES = {
 
 
 class Details(BaseModel):
+    revision_id: str | None = None
+    estimated_cost: str | None = None
+    soft_limit: str | None = None
+    hard_limit: str | None = None
+    scope_type: str | None = None
+    scope_id: str | None = None
+    actor_id: str | None = None
+    reason: str | None = None
+    updated_at: str | None = None
     model_config = ConfigDict(extra="allow")
     current_state_version: int | None = None
     expected_state_version: int | None = None
@@ -85,6 +95,7 @@ def install_errors(app):
         return response
 
     @app.exception_handler(Exception)
+    @app.exception_handler(SQLAlchemyError)
     @app.exception_handler(StarletteError)
     @app.exception_handler(RequestValidationError)
     async def handle(request, exc):

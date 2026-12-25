@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -31,6 +32,7 @@ class Base(DeclarativeBase):
 
 class ProjectRow(Base):
     __tablename__ = "projects"
+    admission = mapped_column(JSON, nullable=True)
     policy_updated_by: Mapped[str | None] = mapped_column(String(128))
     policy_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -45,6 +47,8 @@ class ProjectRow(Base):
 
 class TaskRow(Base):
     __tablename__ = "tasks"
+    next_draft = mapped_column(JSON, nullable=True)
+    review_required = mapped_column(Boolean, nullable=True)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     org_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -63,6 +67,8 @@ class TaskRow(Base):
 
 class TaskRevisionRow(Base):
     __tablename__ = "task_revisions"
+    workflow_release_id = mapped_column(String(64), nullable=True)
+    delivery_mode = mapped_column(String(16), nullable=True)
     parent_revision_id: Mapped[str | None] = mapped_column(ForeignKey("task_revisions.id"))
     source_refs_json: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
@@ -86,6 +92,8 @@ class TaskRevisionRow(Base):
 
 class TaskRunRow(Base):
     __tablename__ = "task_runs"
+    approved_plan_id = mapped_column(String(64), nullable=True)
+    testing_started_at = mapped_column(DateTime(timezone=True), nullable=True)
     workflow_exec_id: Mapped[str | None] = mapped_column(String(128))
     safe_stop_evidence_ref: Mapped[str | None] = mapped_column(String(128))
     last_event_seq: Mapped[int | None] = mapped_column(Integer)
@@ -121,6 +129,7 @@ class TaskRunRow(Base):
 
 class DecisionRow(Base):
     __tablename__ = "decisions"
+    resolution = mapped_column(JSON, nullable=True)
     org_id: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -252,6 +261,7 @@ class SessionRow(Base):
 
 class PlanVersionRow(Base):
     __tablename__ = "plan_versions"
+    snapshot = mapped_column(JSON, nullable=True)
     __table_args__ = (
         UniqueConstraint("run_id", "plan_no"),
         CheckConstraint("plan_no > 0"),
@@ -415,3 +425,26 @@ class EmergencyHaltRow(Base):
     reason: Mapped[str] = mapped_column(String(128))
     actor_id: Mapped[str] = mapped_column(String(128))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BudgetOverrideRow(Base):
+    __tablename__ = "budget_overrides"
+    revision_id: Mapped[str] = mapped_column(ForeignKey("task_revisions.id"), primary_key=True)
+    amount = mapped_column(Numeric(16, 2), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actor_id: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+
+
+class AuditRow(Base):
+    __tablename__ = "control_audit"
+    org_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    operation_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    actor_id: Mapped[str] = mapped_column(String(64))
+    project_id: Mapped[str | None] = mapped_column(String(64))
+    task_id: Mapped[str | None] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(Text)
+    record: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

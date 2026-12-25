@@ -1,12 +1,9 @@
 """Only temporary private PG16 clusters, never an existing database URL."""
 
 import json
-import os
-import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
@@ -15,49 +12,9 @@ from threading import Barrier
 import httpx
 import pytest
 from orchestrail_v2.persistence.concurrency import StaleStateVersion, advance_state
-from orchestrail_v2.persistence.models import Base
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
-
-@pytest.fixture(scope="module")
-def cluster():
-    if (
-        not shutil.which("initdb")
-        or " 16." not in subprocess.check_output(["initdb", "--version"], text=True)
-        or os.getuid() == 0
-    ):
-        pytest.skip("requires PG16 bin on PATH and non-root user")
-    with tempfile.TemporaryDirectory(dir="/tmp") as root:
-        data = root + "/data"
-        subprocess.run(
-            ["initdb", "-D", data, "-U", "wave0", "-A", "trust", "--locale=C", "-E", "UTF8"], check=True
-        )
-        ctl = ["pg_ctl", "-D", data, "-w"]
-        subprocess.run(
-            [*ctl, "-l", root + "/log", "-o", f"-h '' -k {root} -p 55442", "start"], check=True
-        )
-        url = f"postgresql+psycopg://wave0@/postgres?host={root}&port=55442"
-        engine = create_engine(url)
-        try:
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("ORCHESTRAIL_", "PG"))}
-            env.update(
-                ORCHESTRAIL_DATABASE_URL=url,
-                ORCHESTRAIL_ENV="test",
-                ORCHESTRAIL_ALLOW_SANDBOX_AUTH="true",
-            )
-            for command in ("upgrade head", "upgrade head", "downgrade base", "upgrade head", "check"):
-                subprocess.run([sys.executable, "-m", "alembic", *command.split()], check=True, env=env)
-            with engine.connect() as conn:
-                assert conn.dialect.server_version_info[0] == 16
-                assert set(inspect(conn).get_table_names()) == set(Base.metadata.tables) | {
-                    "alembic_version"
-                }
-            yield engine, env
-        finally:
-            engine.dispose()
-            subprocess.run([*ctl, "stop", "-m", "fast"], check=True)
 
 
 @contextmanager
@@ -247,3 +204,182 @@ def test_cross_process_logout(workers):
         assert b.post("auth/logout", headers={"Idempotency-Key": "li-end"}).is_success
         assert b"event: permission_invalidated" in b"".join(chunks)
     assert a.get("me").status_code == 401
+
+
+def test_wave1_parallel_dispatch_and_notifications(workers):
+    from sqlalchemy.orm import sessionmaker
+    from orchestrail_v2.api.outbox import dispatch
+    from test_wave1 import create, send, SUBMIT, detail, binding
+
+    engine, a, b = workers
+    factory = sessionmaker(engine, expire_on_commit=False)
+    path = create(a)
+    owner = {"X-Actor-Id": "wang"}
+    with a.stream("GET", path + "/events", headers={**owner, "Last-Event-ID": "1"}) as stream:
+        lines = stream.iter_lines()
+        assert [next(lines), next(lines)] == [": connected", ""]
+
+        def frame(name):
+            for line in lines:
+                if line.startswith("event:"):
+                    assert line == "event: " + name
+                    data = next(lines)
+                    assert "测试任务" not in data and "验证" not in data
+                    return json.loads(data.removeprefix("data: "))
+            pytest.fail("premature EOF")
+
+        started = send(b, path + "/revisions", SUBMIT, status=202)
+        assert frame("timeline_event")["task_sequence"] == 2
+        with engine.connect() as conn:
+            cmd = conn.scalar(
+                text("SELECT id FROM outbox_commands WHERE run_id=:run"), {"run": started["run_id"]}
+            )
+        with ThreadPoolExecutor(2) as pool:
+            a1, a2 = pool.map(lambda _: dispatch(factory, cmd), [1, 2])
+        assert a1 == a2 and a1["business_code_writes"] == a1["real_remote_writes"] == 0
+        assert frame("timeline_event")["task_sequence"] == 3
+        todo = frame("todo_updated")
+        assert todo["todo_version"] == 1 and todo["state_version"] == 3
+        view = detail(b, path)
+        assert len(view["open_decisions"]) == len(view["plan_versions"]) == 1
+        plan = view["plan_versions"][0]
+        send(
+            b,
+            path + "/plans/" + plan["plan_version_id"] + "/testcases",
+            dict(expected_state_version=3, expected_todo_version=1, testcases=plan["testcases"]),
+            method="PUT",
+        )
+        assert frame("timeline_event")["task_sequence"] == 4
+        assert frame("todo_updated")["todo_version"] == 2
+        url, body = binding(detail(b, path))
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "ALTER TABLE outbox_commands ADD CONSTRAINT fail_develop CHECK (command_type <> 'DEVELOP')"
+                )
+            )
+        try:
+            failed = b.post(url, headers={**owner, "Idempotency-Key": "rollback"}, json=body)
+            assert failed.status_code == 500
+            with engine.connect() as db:
+                assert (
+                    db.scalar(
+                        text("SELECT status FROM decisions WHERE id=:d"), {"d": todo["decision_id"]}
+                    )
+                    == "OPEN"
+                )
+                for table in ("idempotency_operations", "control_audit"):
+                    assert (
+                        db.scalar(text(f"SELECT count(*) FROM {table} WHERE operation_id='rollback'"))
+                        == 0
+                    )
+        finally:
+            with engine.begin() as db:
+                db.execute(text("ALTER TABLE outbox_commands DROP CONSTRAINT fail_develop"))
+        assert detail(b, path)["task"]["state_version"] == 4
+        send(b, url, body, status=202, key="rollback")
+        assert frame("timeline_event")["task_sequence"] == 5
+        assert frame("todo_updated")["state_version"] == 5
+        send(
+            b,
+            "_sandbox/access",
+            dict(user_id="wang", task_id=started["task_id"], revoked=True, can_read_material=False),
+            "ops",
+        )
+        assert frame("permission_invalidated")["reason_code"] == "PERMISSION_REVOKED"
+        assert list(lines) == [""]
+
+
+@pytest.mark.parametrize("race", ["same", "different", "switch", "confirm", "switch_twice"])
+def test_wave1_concurrent_receipts_and_switch(workers, race):
+    from sqlalchemy.orm import sessionmaker
+    from orchestrail_v2.api.outbox import dispatch
+    from test_wave1 import waiting, SUBMIT, binding
+
+    engine, a, b = workers
+    factory = sessionmaker(engine, expire_on_commit=False)
+    path, view = waiting(a, factory)
+    url, body = binding(view)
+    gate = Barrier(2)
+
+    def compete(i):
+        target, payload = url, body
+        if race == "switch_twice" or (race == "switch" and i):
+            target, payload = (
+                path + "/revisions",
+                dict(SUBMIT, mode="SWITCH_NEW_REVISION", expected_state_version=3),
+            )
+        if race == "different" and i:
+            payload = dict(body, reason="another")
+        key = race if race in ("same", "different") else race + str(i)
+        gate.wait(timeout=5)
+        return (a, b)[i].post(
+            target, json=payload, headers={"Idempotency-Key": key, "X-Actor-Id": "wang"}
+        )
+
+    with ThreadPoolExecutor(2) as pool:
+        results = sorted(pool.map(compete, [0, 1]), key=lambda r: r.status_code)
+    assert results[0].status_code == 202
+    if race == "same":
+        assert results[1].status_code == 202 and results[0].json() == results[1].json()
+    else:
+        assert results[1].status_code == 409
+        assert results[1].json()["error"]["code"] == (
+            "IDEMPOTENCY_PAYLOAD_MISMATCH" if race == "different" else "STALE_STATE_VERSION"
+        )
+    task = view["task"]["id"]
+    with engine.connect() as db:
+        cmds = db.scalars(
+            text("SELECT id FROM outbox_commands WHERE task_id=:t AND command_type='DEVELOP'"),
+            {"t": task},
+        ).all()
+        assert len(cmds) == int("resolution_id" in results[0].json())
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM task_runs WHERE task_id=:t AND status IN ('PLANNING','WAITING_PLAN','RUNNING')"
+                ),
+                {"t": task},
+            )
+            == 1
+        )
+        assert not db.scalar(
+            text("SELECT count(*) FROM decisions WHERE task_id=:t AND status='OPEN'"), {"t": task}
+        )
+        assert not db.scalar(text("SELECT count(*) FROM delivery_attempts"))
+        assert all(
+            r["real_remote_writes"] == r["business_code_writes"] == 0
+            for r in db.scalars(text("SELECT record FROM control_audit"))
+        )
+    if race == "same":
+
+        class LostAck:
+            def __init__(self):
+                self.accepted = {}
+                self.calls = 0
+
+            def accept(self, command_key, kind, payload):
+                self.calls += 1
+                receipt = self.accepted.setdefault(
+                    command_key, dict(command_key=command_key, workflow_exec_id="local-test")
+                )
+                if self.calls == 1:
+                    raise TimeoutError
+                return receipt
+
+        receiver = LostAck()
+        with pytest.raises(TimeoutError):
+            dispatch(factory, cmds[0], receiver)
+        from test_wave1 import send, detail
+
+        assert dispatch(factory, cmds[0]) is None
+        assert "SWITCH_NEW_REVISION" not in detail(a, path)["available_actions"]
+        blocked = send(
+            a,
+            path + "/revisions",
+            dict(SUBMIT, mode="SWITCH_NEW_REVISION", expected_state_version=4),
+            status=409,
+        )
+        assert blocked["error"]["code"] == "ACTIVE_RUN_CONFLICT"
+        assert dispatch(factory, cmds[0], receiver) == dispatch(factory, cmds[0], receiver)
+        assert len(receiver.accepted) == 1 and receiver.calls == 2

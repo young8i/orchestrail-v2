@@ -1,0 +1,145 @@
+"""Local receipts are atomic. Persist a fence before any external hand-off. Wave 2 consumers must deduplicate by command_key."""
+
+from typing import Protocol
+from sqlalchemy import select
+from orchestrail_v2.persistence import models as m
+from fastapi import HTTPException
+from .governance import WORKFLOWS
+from .control import gate, owner_access, halts, expired
+from .plans import local_plan
+from .tasks import repos
+
+
+class Receiver(Protocol):
+    def accept(self, command_key: str, kind: str, payload: dict) -> dict:
+        """Durably accept an intent, never a grant to write. Return the same receipt on retries."""
+
+
+_PREPARED = object()
+
+
+def dispatch(factory, command_id, receiver: Receiver | None = None):
+    result = _dispatch(factory, command_id, receiver, prepare=receiver is not None)
+    if result is _PREPARED:
+        # Re-read live permissions, halt and bindings after committing the fence.
+        return _dispatch(factory, command_id, receiver, prepare=False)
+    return result
+
+
+def _dispatch(factory, command_id, receiver, *, prepare):
+    with factory.begin() as db:
+        c = m.OutboxRow
+        task = m.TaskRow
+        row = db.execute(
+            select(task.org_id, task.project_id, task.id)
+            .join(c, c.task_id == task.id)
+            .where(c.id == command_id)
+        ).one()
+        gate(db, row.org_id)
+        p = db.get(m.ProjectRow, row.project_id, with_for_update={"read": True})
+        t = db.get(task, row.id, with_for_update=True)
+        cmd = db.get(c, command_id, with_for_update=True)
+        if cmd.dispatch_status == "DISPATCHING" and receiver is None:
+            return
+        if cmd.dispatch_status not in ("PENDING", "DISPATCHING"):
+            return cmd.ack_receipt_json
+        if cmd.run_id != t.active_run_id or cmd.payload_json["revision_id"] != t.current_revision_id:
+            cmd.dispatch_status = "CANCELLED"
+            return
+        if (
+            halts(db, p)
+            or t.review_required
+            or p.readiness_status != "READY"
+            or (p.admission or {}).get("read_allowed", True) is not True
+        ):
+            return
+        try:
+            owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
+        except HTTPException as exc:
+            if exc.status_code == 403:
+                return
+            raise
+        revision = db.get(m.TaskRevisionRow, t.current_revision_id)
+        workflow = WORKFLOWS.get(revision.workflow_release_id)
+        pack = db.get(m.PolicyPackRow, revision.pinned_policy_release_id)
+        if (
+            not workflow
+            or cmd.command_type not in workflow.commands
+            or not pack
+            or pack.project_id != p.id
+        ):
+            return
+        run = db.get(m.TaskRunRow, cmd.run_id, with_for_update=True)
+        if (
+            run.status not in ("PLANNING", "RUNNING")
+            or run.task_id != t.id
+            or run.revision_id != t.current_revision_id
+        ):
+            return
+        if cmd.payload_json.get("repo_baselines", repos(p)) != repos(p):
+            return
+        if (cmd.command_type == "PLAN") != (run.status == "PLANNING"):
+            return
+        if cmd.command_type == "DEVELOP":
+            decision = db.get(m.DecisionRow, cmd.payload_json["decision_id"])
+            if (
+                not decision
+                or expired(decision.expires_at)
+                or decision.owner_user_id != t.owner_user_id
+                or decision.decision_type != "PLAN_CONFIRM"
+                or decision.status != "RESOLVED"
+                or decision.run_id != run.id
+                or not decision.resolution
+                or decision.resolution["action"] != "CONFIRM"
+                or decision.target_ref != cmd.payload_json["plan_version_id"]
+            ):
+                return
+        if prepare:
+            cmd.dispatch_status = "DISPATCHING"
+            return _PREPARED
+        if receiver is None:
+            if cmd.command_type == "PLAN":
+                local_plan(db, t, run, cmd)
+            receipt = dict(
+                command_key=cmd.command_key,
+                mode="CONTROL_ONLY",
+                business_code_writes=0,
+                real_remote_writes=0,
+            )
+        else:
+            receipt = receiver.accept(
+                cmd.command_key,
+                cmd.command_type,
+                dict(
+                    cmd.payload_json,
+                    task_id=t.id,
+                    run_id=run.id,
+                    workflow_release_id=workflow.id,
+                    pinned_policy_release_id=pack.id,
+                    mandatory_checks=list(workflow.mandatory_checks),
+                    optional_checks=pack.optional_checks_json,
+                ),
+            )
+            if receipt.get("command_key") != cmd.command_key or not receipt.get("workflow_exec_id"):
+                raise ValueError("Incorrect command receipt")
+            run.workflow_exec_id = receipt["workflow_exec_id"]
+        cmd.dispatch_status = "ACKED"
+        cmd.ack_receipt_json = receipt
+        return receipt
+
+
+def drain(factory):
+    with factory() as db:
+        ids = db.scalars(
+            select(m.OutboxRow.id).filter_by(dispatch_status="PENDING", command_type="PLAN")
+        ).all()
+    for identifier in ids:
+        dispatch(factory, identifier)
+
+
+if __name__ == "__main__":
+    from .app import app
+
+    if not app.state.sandbox:
+        raise SystemExit("Local planner requires sandbox mode")
+    drain(app.state.session_factory)

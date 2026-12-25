@@ -1,4 +1,4 @@
-"""V2-1 read-only control plane."""
+"""V2-2 control plane."""
 
 import json
 import os
@@ -18,6 +18,7 @@ from orchestrail_v2.persistence.models import (
     DecisionRow,
     DeliveryRepoRow,
     ProjectRow,
+    ProjectRoleRow,
     TaskRevisionRow,
     TaskRow,
     TaskRunRow,
@@ -28,7 +29,8 @@ from orchestrail_v2.persistence.models import (
 )
 from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
 
-from . import schemas as s
+from . import schemas as s, tasks as task_routes, governance, plans, views
+from .control import halts
 from .auth import (
     COOKIE,
     Key,
@@ -38,7 +40,8 @@ from .auth import (
     once,
     roles,
 )
-from .errors import CODES, fail, install_errors, responses
+from .contract import configure_schema
+from .errors import fail, install_errors, responses
 from .events import InvalidationBroker
 
 
@@ -60,13 +63,23 @@ def visible_tasks(actor):
         .where(TaskRow.owner_user_id == actor["id"], TaskRow.org_id == actor["org_id"])
         .join(UserAccessRow, UserAccessRow.task_id == TaskRow.id)
         .where(
-            UserAccessRow.user_id == actor["id"], UserAccessRow.can_read_material, ~UserAccessRow.revoked
+            UserAccessRow.user_id == actor["id"],
+            UserAccessRow.can_read_material,
+            ~UserAccessRow.revoked,
         )
     )
 
 
 def revision(row):
-    return s.Revision(**vars(row), acceptance_criteria=json.loads(row.acceptance_criteria_json))
+    return s.Revision(
+        **vars(row),
+        **{
+            k: v
+            for k, v in (row.source_refs_json or {}).items()
+            if k in s.Revision.model_fields and k not in vars(row) and k != "acceptance_criteria"
+        },
+        acceptance_criteria=json.loads(row.acceptance_criteria_json),
+    )
 
 
 def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=None):
@@ -80,7 +93,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     url = (
         database_url
         or os.getenv("ORCHESTRAIL_DATABASE_URL")
-        or ("sqlite:///./orchestrail_wave0.db" if sandbox else "sqlite://")
+        or ("sqlite:///./orchestrail_wave1.db" if sandbox else "sqlite://")
     )
     if (
         not sandbox
@@ -104,10 +117,10 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
 
     broker = InvalidationBroker(engine)
     app = FastAPI(
-        title="Orchestrail V2-1",
-        version="1.0",
+        title="Orchestrail V2-2",
+        version="2.2",
         lifespan=broker.lifespan,
-        description="生产使用 OIDC + HttpOnly Secure SameSite=Lax Cookie。仅 dev/test 且 ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true 可使用本地登录、X-Actor-Id 与沙箱撤权。写请求使用 Idempotency-Key。409 版本冲突与 428 预算审批为后续写阶段预留。",
+        description="生产使用 OIDC + HttpOnly Secure SameSite=Lax Cookie。仅 dev/test 且 ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true 可使用本地登录、X-Actor-Id 与沙箱撤权。写请求使用 Idempotency-Key。遇 409 请重读，428 需软预算审批。",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -132,8 +145,8 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     def health() -> s.Health:
         return dict(
             status="ok",
-            milestone="V2-1",
-            mode="READ_ONLY_WORKSPACE",
+            milestone="V2-2",
+            mode="CONTROL_PLANE",
             git_delivery_integration="BUILTIN_CONTROLLED_GIT_AND_GITLAB_API",
             external_mcp_required=False,
         )
@@ -148,8 +161,14 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             .where(
                 DecisionRow.org_id == actor["org_id"],
                 DecisionRow.status == "OPEN",
+                (DecisionRow.expires_at.is_(None)) | (DecisionRow.expires_at > utcnow()),
                 DecisionRow.owner_user_id == actor["id"],
                 TaskRevisionRow.task_id == TaskRow.id,
+                TaskRow.project_id.in_(
+                    select(ProjectRoleRow.project_id).filter_by(user_id=actor["id"], role="DEVELOPER")
+                ),
+                DecisionRow.revision_id == TaskRow.current_revision_id,
+                DecisionRow.run_id == TaskRow.active_run_id,
             )
         )
         if project_id is not None:
@@ -162,7 +181,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 project_id=t.project_id,
                 revision_no=r.revision_no,
                 state_version=t.state_version,
-                readonly_phase_note="V2-1 只读阶段仅展示待办",
+                readonly_phase_note="以任务详情 available_actions 为准",
             )
             for t, d, r in db.execute(stmt.order_by(DecisionRow.id))
         ]
@@ -230,7 +249,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 )
             )
         return dict(
-            actor=actor, tasks=result, pagination=dict(page=page, page_size=page_size, total=total)
+            actor=actor,
+            tasks=result,
+            pagination=dict(page=page, page_size=page_size, total=total),
         )
 
     @app.get("/v2/tasks/{task_id}", responses=read, response_model_exclude_unset=True)
@@ -248,6 +269,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         if selected not in versions or task.current_revision_id not in versions:
             fail(404)
         history = selected != task.current_revision_id
+        editable = owner and not history and "DEVELOPER" in roles(db, actor, task.project_id)
 
         def scoped(model):
             return select(model).where(model.task_id == task_id, model.revision_id == selected)
@@ -256,13 +278,15 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             db.scalars(
                 scoped(DecisionRow)
                 .where(
+                    DecisionRow.run_id == task.active_run_id,
                     DecisionRow.owner_user_id == actor["id"],
                     DecisionRow.org_id == actor["org_id"],
                     DecisionRow.status == "OPEN",
+                    (DecisionRow.expires_at.is_(None)) | (DecisionRow.expires_at > utcnow()),
                 )
                 .order_by(DecisionRow.id)
             ).all()
-            if owner and not history
+            if editable
             else []
         )
         # Project only authorized columns. Quarantined objects never enter the ORM identity map.
@@ -278,7 +302,10 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 case((clean, ArtifactRow.tested_commits_hash)).label("tested_commits_hash"),
                 case((clean, ArtifactRow.summary)).label("summary"),
                 case(
-                    (~clean, func.coalesce(ArtifactRow.evidence_missing_reason, "材料隔离或已过期"))
+                    (
+                        ~clean,
+                        func.coalesce(ArtifactRow.evidence_missing_reason, "材料隔离或已过期"),
+                    )
                 ).label("evidence_missing_reason"),
             )
             .where(
@@ -292,7 +319,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             {k: v for k, v in row.items() if v is not None} for row in db.execute(evidence).mappings()
         ]
         return dict(
-            task=dict(**vars(task), can_decide=owner and not history, readonly_workspace_only=True),
+            task=dict(**vars(task), can_decide=editable, readonly_workspace_only=not editable),
             revision=versions[selected],
             current_revision=versions[task.current_revision_id],
             viewing_revision=versions[selected],
@@ -302,7 +329,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             open_decisions=decisions,
             artifacts=artifacts,
             delivery_repositories=db.scalars(scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)).all(),
-            available_actions=[],
+            **views.detail_fields(db, task, actor, selected, editable, decisions),
         )
 
     @app.get("/v2/tasks/{task_id}/timeline", responses=read)
@@ -333,7 +360,10 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     @app.get(
         "/v2/tasks/{task_id}/events",
         response_class=StreamingResponse,
-        responses={**read, 200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+        responses={
+            **read,
+            200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        },
     )
     def events(
         task_id: str,
@@ -397,12 +427,12 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             project_id=p.id,
             blocking_reasons=[] if p.readiness_status == "READY" else [p.readiness_status],
             repositories=json.loads(p.repos_json),
-            checks=json.loads(p.checks_json),
+            checks=governance.checks(p),
+            emergency_halts=halts(db, p),
         )
 
-    @app.post("/v2/decisions/{decision_id}/resolve", status_code=405, responses=responses(401, 405, 422))
-    def reject(decision_id: str, actor: Actor):
-        fail(405, message="V2-1 只读阶段禁止执行决议")
+    for module in (task_routes, plans, governance):
+        app.include_router(module.router)
 
     if sandbox:
 
@@ -437,27 +467,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 broker.publish(task.id, user.id, revoke=body.revoked or not body.can_read_material)
             return result
 
-    schema = app.openapi()
-    if sandbox:
-        schema["components"]["securitySchemes"]["SandboxActor"] = {
-            "type": "apiKey",
-            "in": "header",
-            "name": "X-Actor-Id",
-            "description": "仅 dev/test 且显式开启沙箱认证",
-        }
-        for path, item in schema["paths"].items():
-            for operation in item.values():
-                if "security" in operation and path != "/v2/auth/logout":
-                    operation["security"].append({"SandboxActor": []})
-    stream = schema["paths"]["/v2/tasks/{task_id}/events"]["get"]
-    stream["x-sse-events"] = {}
-    for name, model in s.SSE_DATA.items():
-        schema["components"]["schemas"][model.__name__] = model.model_json_schema()
-        stream["x-sse-events"][name] = {"$ref": f"#/components/schemas/{model.__name__}"}
-    schema["components"]["schemas"]["Error"]["properties"]["code"]["enum"] = [
-        code for codes in CODES.values() for code in codes
-    ]
-    schema["x-error-codes"] = {str(k): v for k, v in CODES.items()}
+    configure_schema(app, sandbox)
     return app
 
 
