@@ -1,27 +1,17 @@
-"""Orchestrail V2-1 只读任务工作区 FastAPI 控制面应用。
+"""V2-1 read-only control plane."""
 
-V2-1 退出约束：
-1. 两人各自仅见本人任务、待办、报告、历史执行与逐仓结果；
-2. 多次执行、失败与复测、未改动仓库（PLANNED_NOOP）及隔离/缺失证据均如实展示；
-3. 严禁任何只读操作触发执行启动、Agent 改码或真实外部仓库写入。
-"""
-
-from __future__ import annotations
-
-import asyncio
 import json
-from collections.abc import AsyncGenerator
-from pathlib import Path
-from typing import Any
+import os
+from collections import Counter
+from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import HTMLResponse, StreamingResponse
-from pydantic import BaseModel
-from sqlalchemy import create_engine, select
+from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import case, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
-from orchestrail_v2.api.auth import assert_task_read_access, get_current_actor
-from orchestrail_v2.api.events import InvalidationBroker, format_sse_frame
 from orchestrail_v2.persistence.models import (
     ArtifactRow,
     Base,
@@ -33,8 +23,23 @@ from orchestrail_v2.persistence.models import (
     TaskRunRow,
     TaskTimelineEventRow,
     UserAccessRow,
+    UserRow,
+    utcnow,
 )
 from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
+
+from . import schemas as s
+from .auth import (
+    COOKIE,
+    Key,
+    assert_task_read_access,
+    get_current_actor,
+    install_auth,
+    once,
+    roles,
+)
+from .errors import CODES, fail, install_errors, responses
+from .events import InvalidationBroker
 
 
 class AccessToggleRequest(BaseModel):
@@ -42,428 +47,417 @@ class AccessToggleRequest(BaseModel):
     task_id: str
     can_read_material: bool
     revoked: bool
-    revoke_reason: str | None = None
+    revoke_reason: str | None = Field(None, max_length=256)
 
 
-def create_app(database_url: str = "sqlite:///./orchestrail_v2_1.db") -> FastAPI:
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, connect_args=connect_args, future=True)
-    Base.metadata.create_all(engine)
-    session_factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+class AccessResult(BaseModel):
+    updated: bool
 
-    with session_factory() as init_sess:
-        seed_v2_1_demo_data(init_sess)
 
-    broker = InvalidationBroker()
-    app = FastAPI(title="Orchestrail V2-1 Read-Only Workspace API", version="0.1.0")
+def visible_tasks(actor):
+    return (
+        select(TaskRow)
+        .where(TaskRow.owner_user_id == actor["id"], TaskRow.org_id == actor["org_id"])
+        .join(UserAccessRow, UserAccessRow.task_id == TaskRow.id)
+        .where(
+            UserAccessRow.user_id == actor["id"], UserAccessRow.can_read_material, ~UserAccessRow.revoked
+        )
+    )
+
+
+def revision(row):
+    return s.Revision(**vars(row), acceptance_criteria=json.loads(row.acceptance_criteria_json))
+
+
+def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=None):
+    environment = env or os.getenv("ORCHESTRAIL_ENV", "production")
+    enabled = (
+        allow_sandbox_auth
+        if allow_sandbox_auth is not None
+        else os.getenv("ORCHESTRAIL_ALLOW_SANDBOX_AUTH") == "true"
+    )
+    sandbox = environment in ("dev", "test") and enabled is True
+    url = (
+        database_url
+        or os.getenv("ORCHESTRAIL_DATABASE_URL")
+        or ("sqlite:///./orchestrail_wave0.db" if sandbox else "sqlite://")
+    )
+    if (
+        not sandbox
+        and oidc is None
+        and os.getenv("ORCHESTRAIL_OIDC_ISSUER")
+        and not url.startswith("postgresql+psycopg://")
+    ):
+        raise ValueError("OIDC deployment requires ORCHESTRAIL_DATABASE_URL=postgresql+psycopg://…")
+    options = {}
+    if url.startswith("sqlite"):
+        options["connect_args"] = {"check_same_thread": False}
+        if url in ("sqlite://", "sqlite:///:memory:"):
+            options["poolclass"] = StaticPool
+    engine = create_engine(url, pool_pre_ping=True, **options)
+    factory = sessionmaker(engine, expire_on_commit=False)
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(engine)
+    if sandbox:
+        with factory() as db:
+            seed_v2_1_demo_data(db)
+
+    broker = InvalidationBroker(engine)
+    app = FastAPI(
+        title="Orchestrail V2-1",
+        version="1.0",
+        lifespan=broker.lifespan,
+        description="生产使用 OIDC + HttpOnly Secure SameSite=Lax Cookie。仅 dev/test 且 ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true 可使用本地登录、X-Actor-Id 与沙箱撤权。写请求使用 Idempotency-Key。409 版本冲突与 428 预算审批为后续写阶段预留。",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        responses=responses(500),
+    )
     app.state.engine = engine
-    app.state.session_factory = session_factory
+    app.state.session_factory = factory
     app.state.broker = broker
+    app.state.sandbox = sandbox
+    install_errors(app)
 
     def get_db():
-        with session_factory() as sess:
-            yield sess
+        with factory() as db:
+            yield db
 
-    @app.get("/", response_class=HTMLResponse)
-    def serve_web() -> HTMLResponse:
-        web_file = Path(__file__).resolve().parent.parent / "web" / "index.html"
-        return HTMLResponse(web_file.read_text(encoding="utf-8"))
+    install_auth(app, get_db, oidc)
+    Actor = Annotated[dict, Depends(get_current_actor)]
+    DB = Annotated[Session, Depends(get_db)]
+    read = responses(401, 403, 404, 422)
 
     @app.get("/v2/health")
-    def health() -> dict[str, Any]:
-        return {
-            "status": "ok",
-            "milestone": "V2-1",
-            "mode": "READ_ONLY_WORKSPACE",
-            "git_delivery_integration": "BUILTIN_CONTROLLED_GIT_AND_GITLAB_API",
-            "external_mcp_required": False,
-        }
+    def health() -> s.Health:
+        return dict(
+            status="ok",
+            milestone="V2-1",
+            mode="READ_ONLY_WORKSPACE",
+            git_delivery_integration="BUILTIN_CONTROLLED_GIT_AND_GITLAB_API",
+            external_mcp_required=False,
+        )
 
-    @app.get("/v2/inbox")
-    def get_inbox(
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        """仅返回本人名下、且当前未撤权的待办（单人负责制）。"""
-        rows = db.scalars(
-            select(DecisionRow)
-            .where(DecisionRow.owner_user_id == actor["id"], DecisionRow.status == "OPEN")
-            .order_by(DecisionRow.id)
-        ).all()
-        items: list[dict[str, Any]] = []
-        for dec in rows:
-            access = db.scalar(
-                select(UserAccessRow).where(
-                    UserAccessRow.user_id == actor["id"], UserAccessRow.task_id == dec.task_id
+    @app.get("/v2/inbox", responses=read)
+    def inbox(actor: Actor, db: DB, project_id: str | None = None) -> s.Inbox:
+        stmt = (
+            visible_tasks(actor)
+            .add_columns(DecisionRow, TaskRevisionRow)
+            .join(DecisionRow, DecisionRow.task_id == TaskRow.id)
+            .join(TaskRevisionRow, TaskRevisionRow.id == DecisionRow.revision_id)
+            .where(
+                DecisionRow.org_id == actor["org_id"],
+                DecisionRow.status == "OPEN",
+                DecisionRow.owner_user_id == actor["id"],
+                TaskRevisionRow.task_id == TaskRow.id,
+            )
+        )
+        if project_id is not None:
+            stmt = stmt.where(TaskRow.project_id == project_id)
+        items = [
+            dict(
+                **vars(d),
+                decision_id=d.id,
+                task_title=t.title,
+                project_id=t.project_id,
+                revision_no=r.revision_no,
+                state_version=t.state_version,
+                readonly_phase_note="V2-1 只读阶段仅展示待办",
+            )
+            for t, d, r in db.execute(stmt.order_by(DecisionRow.id))
+        ]
+        return dict(actor=actor, items=items)
+
+    @app.get("/v2/tasks", responses=read)
+    def tasks(
+        actor: Actor,
+        db: DB,
+        project_id: str | None = None,
+        stage: str | None = None,
+        q: str | None = None,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+    ) -> s.Tasks:
+        allowed = TaskRow.id.in_(visible_tasks(actor).with_only_columns(TaskRow.id))
+        stmt = (
+            select(
+                TaskRow,
+                TaskRevisionRow,
+                allowed,
+                select(func.count())
+                .select_from(TaskRunRow)
+                .where(TaskRunRow.task_id == TaskRow.id)
+                .correlate(TaskRow)
+                .scalar_subquery(),
+            )
+            .join(
+                TaskRevisionRow,
+                (TaskRevisionRow.id == TaskRow.current_revision_id)
+                & (TaskRevisionRow.task_id == TaskRow.id),
+            )
+            .where(TaskRow.owner_user_id == actor["id"], TaskRow.org_id == actor["org_id"])
+        )
+        if project_id is not None:
+            stmt = stmt.where(TaskRow.project_id == project_id)
+        if stage:
+            stmt = stmt.where(allowed, TaskRow.stage_label == stage)
+        if q:
+            stmt = stmt.where(
+                allowed,
+                TaskRow.title.icontains(q, autoescape=True) | TaskRow.id.icontains(q, autoescape=True),
+            )
+        total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+        result = []
+        for t, r, ok, runs_count in db.execute(
+            stmt.order_by(TaskRow.id).offset((page - 1) * page_size).limit(page_size)
+        ):
+            item = dict(vars(t))
+            if not ok:
+                item.update(
+                    title="[权限已撤销 · 受限内容已隐藏]",
+                    external_source="[已隐藏]",
+                    stage_label="权限撤销 · 受阻",
                 )
-            )
-            if access is None or access.revoked or not access.can_read_material:
-                continue
-            task = db.scalar(select(TaskRow).where(TaskRow.id == dec.task_id))
-            items.append(
-                {
-                    "decision_id": dec.id,
-                    "task_id": dec.task_id,
-                    "task_title": task.title if task else "",
-                    "revision_id": dec.revision_id,
-                    "run_id": dec.run_id,
-                    "decision_type": dec.decision_type,
-                    "title": dec.title,
-                    "todo_version": dec.todo_version,
-                    "binding_hash": dec.binding_hash,
-                    "readonly_phase_note": "V2-1 只读阶段仅展示待办，不执行写入动作",
-                }
-            )
-        return {"actor": actor, "items": items}
-
-    @app.get("/v2/tasks")
-    def list_my_tasks(
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        """普通任务列表严格限定为当前登录人本人负责的任务。"""
-        tasks = db.scalars(
-            select(TaskRow).where(TaskRow.owner_user_id == actor["id"]).order_by(TaskRow.id)
-        ).all()
-        result: list[dict[str, Any]] = []
-        for t in tasks:
-            access = db.scalar(
-                select(UserAccessRow).where(UserAccessRow.user_id == actor["id"], UserAccessRow.task_id == t.id)
-            )
-            revoked = bool(access and access.revoked)
-            rev = db.scalar(select(TaskRevisionRow).where(TaskRevisionRow.id == t.current_revision_id))
-            runs_count = len(db.scalars(select(TaskRunRow.id).where(TaskRunRow.task_id == t.id)).all())
             result.append(
-                {
-                    "id": t.id,
-                    "project_id": t.project_id,
-                    "owner_user_id": t.owner_user_id,
-                    "owner_name": t.owner_name,
-                    "title": "[权限已撤销 · 受限内容已隐藏]" if revoked else t.title,
-                    "external_source": "[已隐藏]" if revoked else t.external_source,
-                    "current_revision_id": t.current_revision_id,
-                    "stage_label": "权限撤销 · 受阻" if revoked else t.stage_label,
-                    "state_version": t.state_version,
-                    "runs_count": runs_count,
-                    "fix_rounds_used": rev.fix_rounds_used if rev else 0,
-                    "fix_rounds_limit": rev.fix_rounds_limit if rev else 3,
-                    "access_revoked": revoked,
-                }
+                dict(
+                    **item,
+                    revision_no=r.revision_no,
+                    runs_count=runs_count,
+                    fix_rounds_used=r.fix_rounds_used,
+                    fix_rounds_limit=r.fix_rounds_limit,
+                    access_revoked=not ok,
+                    blocked_reason=None if ok else "PERMISSION_REVOKED",
+                )
             )
-        return {"actor": actor, "tasks": result}
+        return dict(
+            actor=actor, tasks=result, pagination=dict(page=page, page_size=page_size, total=total)
+        )
 
-    @app.get("/v2/tasks/{task_id}")
-    def get_task_detail(
-        task_id: str,
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        """按实时权限聚合任务、版本、历史执行、脱敏/隔离证据与逐仓结果。"""
-        task, can_decide = assert_task_read_access(db, actor["id"], task_id)
-        revision = db.scalar(select(TaskRevisionRow).where(TaskRevisionRow.id == task.current_revision_id))
-        runs = db.scalars(
-            select(TaskRunRow).where(TaskRunRow.task_id == task.id).order_by(TaskRunRow.run_no.desc())
-        ).all()
-        decisions = db.scalars(
-            select(DecisionRow).where(DecisionRow.task_id == task.id, DecisionRow.status == "OPEN")
-        ).all()
-        artifacts = db.scalars(
-            select(ArtifactRow).where(ArtifactRow.task_id == task.id).order_by(ArtifactRow.id)
-        ).all()
-        deliveries = db.scalars(
-            select(DeliveryRepoRow).where(DeliveryRepoRow.task_id == task.id).order_by(DeliveryRepoRow.id)
-        ).all()
-
-        # 普通入口严格不返回 QUARANTINED 原件正文，仅返回合规说明与缺证状态
-        safe_artifacts = []
-        for a in artifacts:
-            if a.sanitization_status == "QUARANTINED":
-                safe_artifacts.append(
-                    {
-                        "id": a.id,
-                        "run_id": a.run_id,
-                        "kind": a.kind,
-                        "title": a.title,
-                        "sanitization_status": "QUARANTINED",
-                        "visible_in_normal_view": False,
-                        "summary": "原始材料已隔离，普通入口不可查看或下载。",
-                        "evidence_missing_reason": a.evidence_missing_reason,
-                    }
-                )
-            else:
-                safe_artifacts.append(
-                    {
-                        "id": a.id,
-                        "run_id": a.run_id,
-                        "kind": a.kind,
-                        "title": a.title,
-                        "tested_commits_hash": a.tested_commits_hash,
-                        "sanitization_status": a.sanitization_status,
-                        "visible_in_normal_view": True,
-                        "summary": a.summary,
-                    }
-                )
-
-        return {
-            "task": {
-                "id": task.id,
-                "project_id": task.project_id,
-                "owner_user_id": task.owner_user_id,
-                "owner_name": task.owner_name,
-                "title": task.title,
-                "external_source": task.external_source,
-                "stage_label": task.stage_label,
-                "state_version": task.state_version,
-                "can_decide": can_decide,
-                "readonly_workspace_only": True,
-            },
-            "revision": {
-                "id": revision.id,
-                "revision_no": revision.revision_no,
-                "goal": revision.goal,
-                "pinned_policy_release_id": revision.pinned_policy_release_id,
-                "fix_rounds_used": revision.fix_rounds_used,
-                "fix_rounds_limit": revision.fix_rounds_limit,
-                "acceptance_criteria": json.loads(revision.acceptance_criteria_json),
-            }
-            if revision
-            else None,
-            "runs": [
-                {
-                    "id": r.id,
-                    "run_no": r.run_no,
-                    "node_id": r.node_id,
-                    "status": r.status,
-                    "attempt_fence_token": r.attempt_fence_token,
-                    "summary": r.summary,
-                }
-                for r in runs
-            ],
-            "open_decisions": [
-                {
-                    "id": d.id,
-                    "decision_type": d.decision_type,
-                    "title": d.title,
-                    "todo_version": d.todo_version,
-                    "binding_hash": d.binding_hash,
-                }
-                for d in decisions
-            ]
-            if can_decide
-            else [],
-            "artifacts": safe_artifacts,
-            "delivery_repositories": [
-                {
-                    "repo_key": dr.repo_key,
-                    "mode": dr.mode,
-                    "action_kind": dr.action_kind,
-                    "tested_commit": dr.tested_commit,
-                    "target_branch": dr.target_branch,
-                    "mr_ref": dr.mr_ref,
-                    "mr_url": dr.mr_url,
-                    "repo_status": dr.repo_status,
-                    "merge_state": dr.merge_state,
-                    "summary": dr.summary,
-                }
-                for dr in deliveries
-            ],
+    @app.get("/v2/tasks/{task_id}", responses=read, response_model_exclude_unset=True)
+    def detail(task_id: str, actor: Actor, db: DB, revision_id: str | None = None) -> s.Detail:
+        task, owner = assert_task_read_access(db, actor, task_id)
+        versions = {
+            r.id: revision(r)
+            for r in db.scalars(
+                select(TaskRevisionRow)
+                .where(TaskRevisionRow.task_id == task_id)
+                .order_by(TaskRevisionRow.revision_no.desc())
+            )
         }
+        selected = revision_id or task.current_revision_id
+        if selected not in versions or task.current_revision_id not in versions:
+            fail(404)
+        history = selected != task.current_revision_id
 
-    @app.get("/v2/tasks/{task_id}/timeline")
-    def get_task_timeline(
+        def scoped(model):
+            return select(model).where(model.task_id == task_id, model.revision_id == selected)
+
+        decisions = (
+            db.scalars(
+                scoped(DecisionRow)
+                .where(
+                    DecisionRow.owner_user_id == actor["id"],
+                    DecisionRow.org_id == actor["org_id"],
+                    DecisionRow.status == "OPEN",
+                )
+                .order_by(DecisionRow.id)
+            ).all()
+            if owner and not history
+            else []
+        )
+        # Project only authorized columns. Quarantined objects never enter the ORM identity map.
+        clean = (ArtifactRow.sanitization_status == "CLEAN") & (ArtifactRow.user_access_until > utcnow())
+        evidence = (
+            select(
+                ArtifactRow.id,
+                ArtifactRow.run_id,
+                ArtifactRow.kind,
+                ArtifactRow.sanitization_status,
+                case((clean, ArtifactRow.title), else_="材料不可用").label("title"),
+                clean.label("visible_in_normal_view"),
+                case((clean, ArtifactRow.tested_commits_hash)).label("tested_commits_hash"),
+                case((clean, ArtifactRow.summary)).label("summary"),
+                case(
+                    (~clean, func.coalesce(ArtifactRow.evidence_missing_reason, "材料隔离或已过期"))
+                ).label("evidence_missing_reason"),
+            )
+            .where(
+                ArtifactRow.org_id == actor["org_id"],
+                ArtifactRow.task_id == task_id,
+                ArtifactRow.revision_id == selected,
+            )
+            .order_by(ArtifactRow.id)
+        )
+        artifacts = [
+            {k: v for k, v in row.items() if v is not None} for row in db.execute(evidence).mappings()
+        ]
+        return dict(
+            task=dict(**vars(task), can_decide=owner and not history, readonly_workspace_only=True),
+            revision=versions[selected],
+            current_revision=versions[task.current_revision_id],
+            viewing_revision=versions[selected],
+            revisions=list(versions.values()),
+            is_viewing_history=history,
+            runs=db.scalars(scoped(TaskRunRow).order_by(TaskRunRow.run_no.desc())).all(),
+            open_decisions=decisions,
+            artifacts=artifacts,
+            delivery_repositories=db.scalars(scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)).all(),
+            available_actions=[],
+        )
+
+    @app.get("/v2/tasks/{task_id}/timeline", responses=read)
+    def timeline(
         task_id: str,
-        after_sequence: int = Query(default=0, ge=0),
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        assert_task_read_access(db, actor["id"], task_id)
-        events = db.scalars(
+        actor: Actor,
+        db: DB,
+        after_sequence: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=200),
+    ) -> s.Timeline:
+        assert_task_read_access(db, actor, task_id)
+        rows = db.scalars(
             select(TaskTimelineEventRow)
             .where(
                 TaskTimelineEventRow.task_id == task_id,
                 TaskTimelineEventRow.task_sequence > after_sequence,
             )
-            .order_by(TaskTimelineEventRow.task_sequence.asc())
+            .order_by(TaskTimelineEventRow.task_sequence)
+            .limit(limit + 1)
         ).all()
-        return {
-            "task_id": task_id,
-            "events": [
-                {
-                    "id": e.id,
-                    "run_id": e.run_id,
-                    "task_sequence": e.task_sequence,
-                    "tag": e.tag,
-                    "title": e.title,
-                    "detail": e.detail,
-                    "occurred_at": e.occurred_at,
-                }
-                for e in events
-            ],
-        }
+        return dict(
+            task_id=task_id,
+            last_sequence=rows[:limit][-1].task_sequence if rows else after_sequence,
+            has_more=len(rows) > limit,
+            events=rows[:limit],
+        )
 
-    @app.get("/v2/tasks/{task_id}/events")
-    async def stream_task_events(
+    @app.get(
+        "/v2/tasks/{task_id}/events",
+        response_class=StreamingResponse,
+        responses={**read, 200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    )
+    def events(
         task_id: str,
-        follow: bool = Query(default=False),
-        last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> StreamingResponse:
-        """按 task_sequence 续传的只读 SSE 流；权限撤销时推送无敏感正文的 PERMISSION_INVALIDATED。"""
-        assert_task_read_access(db, actor["id"], task_id)
-        after_seq = int(last_event_id) if (last_event_id and last_event_id.isdigit()) else 0
-        history = db.scalars(
-            select(TaskTimelineEventRow)
-            .where(
-                TaskTimelineEventRow.task_id == task_id,
-                TaskTimelineEventRow.task_sequence > after_seq,
-            )
-            .order_by(TaskTimelineEventRow.task_sequence.asc())
-        ).all()
-
-        async def event_gen() -> AsyncGenerator[str, None]:
-            for e in history:
-                yield format_sse_frame(
-                    event_id=str(e.task_sequence),
-                    event_name="timeline_event",
-                    data={
-                        "task_id": e.task_id,
-                        "run_id": e.run_id,
-                        "task_sequence": e.task_sequence,
-                        "tag": e.tag,
-                        "title": e.title,
-                    },
-                )
-            if not follow:
-                return
-            q = broker.subscribe(actor["id"], task_id)
-            try:
-                while True:
-                    try:
-                        msg = await asyncio.wait_for(q.get(), timeout=15.0)
-                        yield format_sse_frame(
-                            event_id="invalidation",
-                            event_name="permission_invalidated",
-                            data=msg,
-                        )
-                        return
-                    except TimeoutError:
-                        yield ": heartbeat\n\n"
-            finally:
-                broker.unsubscribe(actor["id"], task_id, q)
-
+        request: Request,
+        actor: Actor,
+        follow: bool = True,
+        last_event_id: int = Header(0, alias="Last-Event-ID", ge=0, le=2147483647),
+    ):
+        """follow=true 订阅就绪后首帧为无 ID 注释 : connected，随后按序补发并保持心跳；follow=false 只补发。Last-Event-ID 为最后的数字 task_sequence。timeline_event {task_id,run_id,task_sequence,tag,title} 仅固定安全标题；todo_updated {task_id,decision_id,state_version,todo_version,action:REFRESH_REQUIRED}；permission_invalidated {type,task_id,reason_code,occurred_at} 后关流。断线时全量核对待办。"""
+        with factory() as db:
+            assert_task_read_access(db, actor, task_id)
+        stream = broker.stream(
+            factory,
+            task_id,
+            actor["id"],
+            request.cookies.get(COOKIE),
+            request.headers.get("X-Actor-Id") if sandbox else None,
+            last_event_id,
+            follow,
+            sandbox,
+        )
         return StreamingResponse(
-            event_gen(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+            stream, media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
         )
 
-    @app.get("/v2/deliveries")
-    def list_my_deliveries(
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        tasks = db.scalars(select(TaskRow).where(TaskRow.owner_user_id == actor["id"])).all()
-        allowed_ids = []
-        for t in tasks:
-            acc = db.scalar(
-                select(UserAccessRow).where(UserAccessRow.user_id == actor["id"], UserAccessRow.task_id == t.id)
-            )
-            if acc and acc.can_read_material and not acc.revoked:
-                allowed_ids.append(t.id)
-        rows = (
-            db.scalars(
-                select(DeliveryRepoRow)
-                .where(DeliveryRepoRow.task_id.in_(allowed_ids))
-                .order_by(DeliveryRepoRow.task_id, DeliveryRepoRow.id)
-            ).all()
-            if allowed_ids
-            else []
+    @app.get("/v2/deliveries", responses=read)
+    def deliveries(
+        actor: Actor, db: DB, status: str | None = None, project_id: str | None = None
+    ) -> s.Deliveries:
+        stmt = visible_tasks(actor)
+        if project_id is not None:
+            stmt = stmt.where(TaskRow.project_id == project_id)
+        query = select(DeliveryRepoRow).where(
+            DeliveryRepoRow.task_id.in_(stmt.with_only_columns(TaskRow.id))
         )
-        return {
-            "actor": actor,
-            "repositories": [
-                {
-                    "task_id": r.task_id,
-                    "delivery_id": r.delivery_id,
-                    "mode": r.mode,
-                    "repo_key": r.repo_key,
-                    "action_kind": r.action_kind,
-                    "tested_commit": r.tested_commit,
-                    "target_branch": r.target_branch,
-                    "mr_ref": r.mr_ref,
-                    "repo_status": r.repo_status,
-                    "merge_state": r.merge_state,
-                    "summary": r.summary,
-                }
-                for r in rows
-            ],
+        if status:
+            query = query.where(DeliveryRepoRow.repo_status == status)
+        rows = db.scalars(query.order_by(DeliveryRepoRow.id)).all()
+        counts = Counter(r.repo_status for r in rows if r.mode == "REAL")
+        return dict(
+            actor=actor,
+            repositories=rows,
+            summary=dict(
+                pending_confirm=counts["PENDING"] + counts["PENDING_CONFIRM"],
+                unknown_reconcile=counts["UNKNOWN_RECONCILE"],
+                partial=counts["PARTIAL"],
+                verified_mr=counts["MR_VERIFIED"],
+                simulated=sum(r.mode == "SIMULATION" for r in rows),
+            ),
+        )
+
+    @app.get("/v2/projects/{project_id}/readiness", responses=read)
+    def readiness(project_id: str, actor: Actor, db: DB) -> s.Readiness:
+        p = db.get(ProjectRow, project_id)
+        if not p or p.org_id != actor["org_id"]:
+            fail(404)
+        if not roles(db, actor, project_id):
+            fail(403, "ROLE_FORBIDDEN")
+        return dict(
+            **vars(p),
+            project_id=p.id,
+            blocking_reasons=[] if p.readiness_status == "READY" else [p.readiness_status],
+            repositories=json.loads(p.repos_json),
+            checks=json.loads(p.checks_json),
+        )
+
+    @app.post("/v2/decisions/{decision_id}/resolve", status_code=405, responses=responses(401, 405, 422))
+    def reject(decision_id: str, actor: Actor):
+        fail(405, message="V2-1 只读阶段禁止执行决议")
+
+    if sandbox:
+
+        @app.post("/v2/_sandbox/access", responses=responses(401, 403, 404, 409, 422))
+        def toggle(body: AccessToggleRequest, key: Key, actor: Actor, db: DB) -> AccessResult:
+            """仅沙箱：项目 OPS 可模拟授权与撤权。"""
+            task = db.get(TaskRow, body.task_id)
+            user = db.get(UserRow, body.user_id)
+            if not task or not user or task.org_id != actor["org_id"] or user.org_id != actor["org_id"]:
+                fail(404)
+            if "OPS" not in roles(db, actor, task.project_id):
+                fail(403, "ROLE_FORBIDDEN")
+
+            changed = False
+
+            def change():
+                nonlocal changed
+                changed = True
+                db.merge(UserAccessRow(**body.model_dump()))
+
+            result = once(
+                db,
+                db.get(UserRow, actor["id"]),
+                key,
+                "access",
+                task.id,
+                body.model_dump_json(),
+                {"updated": True},
+                change,
+            )
+            if changed and not broker.pg:
+                broker.publish(task.id, user.id, revoke=body.revoked or not body.can_read_material)
+            return result
+
+    schema = app.openapi()
+    if sandbox:
+        schema["components"]["securitySchemes"]["SandboxActor"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-Actor-Id",
+            "description": "仅 dev/test 且显式开启沙箱认证",
         }
-
-    @app.get("/v2/projects/{project_id}/readiness")
-    def get_project_readiness(
-        project_id: str,
-        actor: dict[str, str] = Depends(get_current_actor),
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        proj = db.scalar(select(ProjectRow).where(ProjectRow.id == project_id))
-        if proj is None:
-            raise HTTPException(status_code=404, detail={"code": "PROJECT_NOT_FOUND"})
-        return {
-            "project_id": proj.id,
-            "name": proj.name,
-            "policy_version": proj.policy_version,
-            "readiness_status": proj.readiness_status,
-            "repositories": json.loads(proj.repos_json),
-            "checks": json.loads(proj.checks_json),
-        }
-
-    @app.post("/v2/decisions/{decision_id}/resolve")
-    def reject_writes_in_v2_1(
-        decision_id: str,
-        actor: dict[str, str] = Depends(get_current_actor),
-    ) -> None:
-        """V2-1 只读阶段明确拒绝任何执行启动或对外写入决议。"""
-        raise HTTPException(
-            status_code=405,
-            detail={
-                "code": "READ_ONLY_MILESTONE_V2_1",
-                "message": "当前处于 V2-1 只读任务工作区阶段，禁止启动执行或对外写入。",
-            },
-        )
-
-    @app.post("/v2/_sandbox/access")
-    def toggle_sandbox_access(
-        body: AccessToggleRequest,
-        db: Session = Depends(get_db),
-    ) -> dict[str, Any]:
-        """仅用于 V2-1 本地联调撤权与只读权验证（触发无敏感正文 SSE 失效通知）。"""
-        row = db.scalar(
-            select(UserAccessRow).where(
-                UserAccessRow.user_id == body.user_id,
-                UserAccessRow.task_id == body.task_id,
-            )
-        )
-        if row is None:
-            row = UserAccessRow(
-                user_id=body.user_id,
-                task_id=body.task_id,
-                can_read_material=body.can_read_material,
-                revoked=body.revoked,
-                revoke_reason=body.revoke_reason,
-            )
-            db.add(row)
-        else:
-            row.can_read_material = body.can_read_material
-            row.revoked = body.revoked
-            row.revoke_reason = body.revoke_reason
-        db.commit()
-
-        notified = 0
-        if body.revoked:
-            notified = broker.publish_invalidation(body.user_id, body.task_id, "PERMISSION_REVOKED")
-        return {"updated": True, "sse_invalidations_sent": notified}
-
+        for path, item in schema["paths"].items():
+            for operation in item.values():
+                if "security" in operation and path != "/v2/auth/logout":
+                    operation["security"].append({"SandboxActor": []})
+    stream = schema["paths"]["/v2/tasks/{task_id}/events"]["get"]
+    stream["x-sse-events"] = {}
+    for name, model in s.SSE_DATA.items():
+        schema["components"]["schemas"][model.__name__] = model.model_json_schema()
+        stream["x-sse-events"][name] = {"$ref": f"#/components/schemas/{model.__name__}"}
+    schema["components"]["schemas"]["Error"]["properties"]["code"]["enum"] = [
+        code for codes in CODES.values() for code in codes
+    ]
+    schema["x-error-codes"] = {str(k): v for k, v in CODES.items()}
     return app
 
 

@@ -1,45 +1,179 @@
-"""SSE 无敏感正文失效通知与按 task_sequence 续传事件总线（V2-002 / V2-013）。"""
-
-from __future__ import annotations
+"""Notifications only wake readers. Timeline rows are the durable replay log."""
 
 import asyncio
 import json
-from collections import defaultdict
-from typing import Any
+import logging
+from contextlib import asynccontextmanager, suppress
+from threading import Lock
+
+import psycopg
+from fastapi import HTTPException
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+
+from orchestrail_v2.persistence.models import DecisionRow, TaskTimelineEventRow, utcnow
+
+from .auth import assert_task_read_access, authenticate
+from .schemas import SSE_DATA
+
+
+class Subscription:
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.ready = asyncio.Event()
+        self.revoked = False
+
+    def wake(self, revoke):
+        self.revoked |= revoke
+        self.ready.set()
 
 
 class InvalidationBroker:
-    """向已打开的客户端推送不含敏感正文的权限失效通知，提示页面立即隐藏材料并重读。"""
+    def __init__(self, engine):
+        self.subscribers = {}
+        self.lock = Lock()
+        self.pg = engine.dialect.name == "postgresql"
+        self.engine = engine
 
-    def __init__(self) -> None:
-        self._subscribers: dict[tuple[str, str], list[asyncio.Queue[dict[str, Any]]]] = defaultdict(list)
+    def publish(self, task=None, user=None, revoke=False):
+        with self.lock:
+            for sub, (uid, tid) in self.subscribers.items():
+                if (user is None or uid == user) and (task is None or task == tid):
+                    sub.loop.call_soon_threadsafe(sub.wake, bool(revoke))
 
-    def subscribe(self, user_id: str, task_id: str) -> asyncio.Queue[dict[str, Any]]:
-        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
-        self._subscribers[(user_id, task_id)].append(q)
-        return q
-
-    def unsubscribe(self, user_id: str, task_id: str, q: asyncio.Queue[dict[str, Any]]) -> None:
-        queues = self._subscribers.get((user_id, task_id))
-        if queues and q in queues:
-            queues.remove(q)
-
-    def publish_invalidation(self, user_id: str, task_id: str, reason_code: str) -> int:
-        """只发送事件类型、任务号与原因码，严禁携带敏感正文、凭据或内部地址。"""
-        payload = {
-            "type": "PERMISSION_INVALIDATED",
-            "task_id": task_id,
-            "reason_code": reason_code,
-        }
-        delivered = 0
-        for q in list(self._subscribers.get((user_id, task_id), [])):
+    async def listen(self):
+        args, kw = self.engine.dialect.create_connect_args(self.engine.url)
+        while True:
             try:
-                q.put_nowait(payload)
-                delivered += 1
-            except asyncio.QueueFull:
-                pass
-        return delivered
+                async with await psycopg.AsyncConnection.connect(*args, **kw, autocommit=True) as conn:
+                    await conn.execute("LISTEN orchestrail_changes")
+                    self.publish()
+                    async for note in conn.notifies():
+                        try:
+                            self.publish(**json.loads(note.payload))
+                        except (ValueError, TypeError):
+                            continue
+            except psycopg.Error:
+                logging.exception("LISTEN disconnected")
+                await asyncio.sleep(1)
+
+    @asynccontextmanager
+    async def lifespan(self, app):
+        listener = asyncio.create_task(self.listen()) if self.pg else None
+        try:
+            yield
+        finally:
+            if listener:
+                listener.cancel()
+                with suppress(asyncio.CancelledError):
+                    await listener
+            self.engine.dispose()
+
+    async def stream(self, factory, task_id, uid, token, dev_user, cursor, follow, sandbox):
+        sub = Subscription()
+        with self.lock:
+            self.subscribers[sub] = (uid, task_id)
+
+        def snapshot():
+            with factory() as db:
+                actor = authenticate(db, token, dev_user, sandbox=sandbox)
+                task, owner = assert_task_read_access(db, actor, task_id)
+                rows = db.scalars(
+                    select(TaskTimelineEventRow)
+                    .where(
+                        TaskTimelineEventRow.task_id == task_id,
+                        TaskTimelineEventRow.task_sequence > cursor,
+                    )
+                    .order_by(TaskTimelineEventRow.task_sequence)
+                    .limit(100)
+                ).all()
+                todos = (
+                    {
+                        d.id: (task.state_version, d.todo_version, d.status)
+                        for d in db.scalars(
+                            select(DecisionRow).where(
+                                DecisionRow.task_id == task_id,
+                                DecisionRow.org_id == actor["org_id"],
+                                DecisionRow.owner_user_id == uid,
+                            )
+                        )
+                    }
+                    if owner
+                    else {}
+                )
+                return rows, todos
+
+        previous = None
+        try:
+            while True:
+                sub.ready.clear()
+                try:
+                    rows, todos = await run_in_threadpool(snapshot)
+                except HTTPException:
+                    sub.revoked = True
+                if sub.revoked:
+                    yield invalidation(task_id)
+                    return
+                # Establish the todo baseline before announcing readiness. Notifications
+                # received during this snapshot stay latched for the next pass.
+                initial = previous is None
+                if initial and follow:
+                    yield ": connected\n\n"
+                for row in rows:
+                    if sub.revoked:
+                        yield invalidation(task_id)
+                        return
+                    cursor = row.task_sequence
+                    # Never copy arbitrary event titles or tags into the stream.
+                    tag = row.tag if row.tag in {"失败", "复测", "审查", "已交付"} else "更新"
+                    yield frame(
+                        cursor,
+                        "timeline_event",
+                        task_id=task_id,
+                        run_id=row.run_id,
+                        task_sequence=cursor,
+                        tag=tag,
+                        title="任务时间线已更新",
+                    )
+                if previous is not None:
+                    for decision, version in todos.items():
+                        if previous.get(decision) != version:
+                            yield frame(
+                                f"todo-{version[0]}",
+                                "todo_updated",
+                                task_id=task_id,
+                                decision_id=decision,
+                                state_version=version[0],
+                                todo_version=version[1],
+                                action="REFRESH_REQUIRED",
+                            )
+                previous = todos
+                if len(rows) == 100:
+                    continue
+                if not follow:
+                    return
+                if not initial and not rows:
+                    yield ": heartbeat\n\n"
+                try:
+                    await asyncio.wait_for(sub.ready.wait(), timeout=2)
+                except TimeoutError:
+                    pass
+        finally:
+            with self.lock:
+                self.subscribers.pop(sub, None)
 
 
-def format_sse_frame(*, event_id: str, event_name: str, data: dict[str, Any]) -> str:
-    return f"id: {event_id}\nevent: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+def frame(identifier, event, **data):
+    return f"id: {identifier}\nevent: {event}\ndata: {SSE_DATA[event](**data).model_dump_json()}\n\n"
+
+
+def invalidation(task):
+    now = utcnow()
+    return frame(
+        f"inv-{int(now.timestamp())}",
+        "permission_invalidated",
+        type="PERMISSION_INVALIDATED",
+        task_id=task,
+        reason_code="PERMISSION_REVOKED",
+        occurred_at=now.isoformat().replace("+00:00", "Z"),
+    )
