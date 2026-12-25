@@ -137,7 +137,12 @@ class InvalidationBroker:
                     )
                 if previous is not None:
                     for decision, version in todos.items():
-                        if previous.get(decision) != version:
+                        old = previous.get(decision)
+                        # A terminal todo changes once. Later task updates must not
+                        # announce that historical decision as a fresh action.
+                        if old and old[2] != "OPEN" and version[2] != "OPEN":
+                            continue
+                        if old != version:
                             yield frame(
                                 f"todo-{version[0]}",
                                 "todo_updated",

@@ -1,0 +1,317 @@
+"""Transaction boundary shared by the Wave 1 HTTP handlers and the local consumer."""
+
+import json
+from datetime import UTC
+from uuid import uuid4
+from typing import Annotated
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import select, func, text
+
+from orchestrail_v2.persistence import models as m
+from .auth import (
+    Key,
+    lock_operation,
+    assert_task_read_access,
+    get_current_actor,
+    authenticate,
+    COOKIE,
+    digest,
+)
+from .errors import fail, responses
+
+WRITE = responses(401, 403, 404, 409, 422, 428)
+
+
+def uid():
+    return uuid4().hex
+
+
+def fingerprint(data):
+    return digest(json.dumps(data, sort_keys=True, separators=(",", ":")))
+
+
+def expired(stamp):
+    return stamp is not None and (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)) <= m.utcnow()
+
+
+def gate(db, org, exclusive=False):
+    # Prevent a halt from racing past a transaction which has already checked it.
+    if db.bind.dialect.name == "postgresql":
+        fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+        db.execute(text(f"SELECT {fn}(1,hashtext(:org))"), {"org": org})
+
+
+def halts(db, p):
+    h = m.EmergencyHaltRow
+    return db.scalars(
+        select(h).where(
+            h.active,
+            (
+                ((h.scope_type == "PROJECT") & (h.scope_id == p.id))
+                | ((h.scope_type == "GLOBAL") & (h.scope_id == p.org_id))
+            ),
+        )
+    ).all()
+
+
+def check_halt(db, p):
+    for h in halts(db, p):
+        fail(
+            422,
+            "EMERGENCY_HALT_ACTIVE",
+            scope_type=h.scope_type,
+            scope_id=h.scope_id,
+            actor_id=h.actor_id,
+            reason=h.reason,
+            updated_at=h.updated_at.isoformat(),
+            missing_items=["emergency_halt"],
+        )
+
+
+def event(db, t, title, bump=True):
+    if bump:
+        t.state_version += 1
+    t.updated_at = m.utcnow()
+    e = m.TaskTimelineEventRow
+    seq = (db.scalar(select(func.max(e.task_sequence)).where(e.task_id == t.id)) or 0) + 1
+    db.add(
+        e(
+            id=uid(),
+            task_id=t.id,
+            run_id=t.active_run_id or "",
+            task_sequence=seq,
+            tag="更新",
+            title=title,
+            detail="",
+            occurred_at=t.updated_at.isoformat(),
+        )
+    )
+
+
+def enqueue(db, t, kind, **payload):
+    command = uid()
+    db.add(
+        m.OutboxRow(
+            id=command,
+            task_id=t.id,
+            run_id=t.active_run_id,
+            command_type=kind,
+            command_key=f"{kind}:{command}",
+            dispatch_status="PENDING",
+            payload_json=dict(revision_id=t.current_revision_id, **payload),
+        )
+    )
+
+
+def locked_roles(db, actor, project=None):
+    role = m.ProjectRoleRow
+    stmt = (
+        select(role.role)
+        .join(m.ProjectRow)
+        .where(role.user_id == actor["id"], m.ProjectRow.org_id == actor["org_id"])
+    )
+    if project is not None:
+        stmt = stmt.where(role.project_id == project)
+    return set(db.scalars(stmt.with_for_update(read=True, of=role)))
+
+
+def owner_access(db, actor, t):
+    if not t or t.org_id != actor["org_id"]:
+        fail(404)
+    if t.owner_user_id != actor["id"]:
+        fail(403)
+    access = db.get(m.UserAccessRow, (actor["id"], t.id), with_for_update={"read": True})
+    if not access or access.revoked or not access.can_read_material:
+        fail(403, "PERMISSION_REVOKED")
+    if "DEVELOPER" not in locked_roles(db, actor, t.project_id):
+        fail(403, "ROLE_FORBIDDEN")
+
+
+def state(t, expected):
+    if expected != t.state_version:
+        fail(
+            409,
+            "STALE_STATE_VERSION",
+            expected_state_version=expected,
+            current_state_version=t.state_version,
+        )
+
+
+def todo(d, body):
+    if d.todo_version != body.expected_todo_version:
+        fail(
+            409,
+            "STALE_TODO_VERSION",
+            expected_todo_version=body.expected_todo_version,
+            current_todo_version=d.todo_version,
+        )
+    if expired(d.expires_at):
+        fail(409, "APPROVAL_BINDING_INVALIDATED")
+
+
+class Write:
+    task = project = decision = None
+
+    def __init__(self, request, db, actor, key):
+        self.db, self.actor, self.key, self.request = db, actor, key, request
+        self.org = actor["org_id"]
+
+    def authorize(self, action, task_id, project_id, decision_id):
+        db = self.db
+        if db.bind.dialect.name == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
+        gate(db, self.org, action == "halt")
+        lock_operation(db, self.org, self.key)
+        if decision_id:
+            task_id = db.scalar(
+                select(m.DecisionRow.task_id).where(
+                    m.DecisionRow.id == decision_id, m.DecisionRow.org_id == self.org
+                )
+            )
+            if not task_id:
+                fail(404)
+        if task_id:
+            project_id = db.scalar(
+                select(m.TaskRow.project_id).where(m.TaskRow.id == task_id, m.TaskRow.org_id == self.org)
+            )
+            if not project_id:
+                fail(404)
+        if project_id:
+            self.project = db.get(
+                m.ProjectRow,
+                project_id,
+                with_for_update={"read": action not in ("policy", "submit", "resume", "create")},
+            )
+            if not self.project or self.project.org_id != self.org:
+                fail(404)
+        if task_id:
+            self.task = db.get(m.TaskRow, task_id, with_for_update=True)
+        if action in ("halt", "budget"):
+            if "PLATFORM_ADMIN" not in locked_roles(db, self.actor) and (
+                not project_id or "PROJECT_MANAGER" not in locked_roles(db, self.actor, project_id)
+            ):
+                fail(403, "ROLE_FORBIDDEN")
+        elif action in ("create", "policy"):
+            required = "DEVELOPER" if action == "create" else "PROJECT_POLICY_ADMIN"
+            if required not in locked_roles(db, self.actor, project_id):
+                fail(403, "ROLE_FORBIDDEN")
+        else:
+            owner_access(db, self.actor, self.task)
+        if decision_id:
+            d = self.decision = db.get(m.DecisionRow, decision_id, with_for_update=True)
+            if not d or d.task_id != task_id or d.owner_user_id != self.actor["id"]:
+                fail(403)
+            if expired(d.expires_at):
+                fail(409, "APPROVAL_BINDING_INVALIDATED")
+        # Revalidate after waiting for locks (including replay).
+        req = self.request
+        sandbox = req.app.state.sandbox
+        if (
+            authenticate(
+                db,
+                req.cookies.get(COOKIE),
+                req.headers.get("X-Actor-Id") if sandbox else None,
+                sandbox=sandbox,
+            )
+            != self.actor
+        ):
+            fail(401)
+
+    def run(
+        self,
+        action,
+        body,
+        effect,
+        *,
+        task_id=None,
+        project_id=None,
+        decision_id=None,
+        status=200,
+    ):
+        self.authorize(action, task_id, project_id, decision_id)
+        db = self.db
+        target = decision_id or task_id or project_id or self.org
+        payload = fingerprint(
+            [self.request.path_params, body.model_dump(mode="json", exclude_unset=True)]
+        )
+        op = db.get(m.OperationRow, (self.org, self.key))
+        if op:
+            if (op.actor_user_id, op.action, op.target_id, op.payload_hash) != (
+                self.actor["id"],
+                action,
+                target,
+                payload,
+            ):
+                fail(409, "IDEMPOTENCY_PAYLOAD_MISMATCH")
+            if action == "create" and op.http_status == 201:
+                owner_access(db, self.actor, db.get(m.TaskRow, op.response_json["task_id"]))
+            if action in ("edit", "supplement") and op.http_status == 200:
+                decision = db.get(m.DecisionRow, op.response_json["decision_id"])
+                if (
+                    not decision
+                    or decision.owner_user_id != self.actor["id"]
+                    or expired(decision.expires_at)
+                ):
+                    fail(409, "APPROVAL_BINDING_INVALIDATED")
+            if action == "duplicates" and op.http_status == 200:
+                for item in op.response_json:
+                    assert_task_read_access(db, self.actor, item["task_id"])
+            return JSONResponse(op.response_json, op.http_status)
+        try:
+            with db.begin_nested():
+                result = effect()
+        except HTTPException as exc:
+            if exc.status_code not in (409, 422, 428):
+                raise
+            status = exc.status_code
+            result = {"error": dict(**exc.detail, retryable=False, operation_id=self.key)}
+        if isinstance(result, JSONResponse):
+            status = result.status_code
+            result = json.loads(result.body)
+        db.add(
+            m.OperationRow(
+                org_id=self.org,
+                operation_id=self.key,
+                actor_user_id=self.actor["id"],
+                action=action,
+                target_id=target,
+                payload_hash=payload,
+                http_status=status,
+                response_json=result,
+            )
+        )
+        db.add(
+            m.AuditRow(
+                org_id=self.org,
+                operation_id=self.key,
+                actor_id=self.actor["id"],
+                project_id=self.project.id if self.project else None,
+                task_id=self.task.id if self.task else None,
+                action=action,
+                reason=getattr(body, "reason", None) or getattr(body, "change_reason", None),
+                record=dict(
+                    http_status=status,
+                    payload_hash=payload,
+                    real_remote_writes=0,
+                    business_code_writes=0,
+                    repos=getattr(getattr(body, "payload", None), "confirmed_repos", []),
+                    parameters=body.model_dump(mode="json")
+                    if action in ("halt", "budget", "policy")
+                    else None,
+                ),
+            )
+        )
+        db.commit()
+        broker = self.request.app.state.broker
+        if not broker.pg:
+            broker.publish()
+        return JSONResponse(result, status)
+
+
+def transaction(request: Request, key: Key, actor=Depends(get_current_actor)):
+    with request.app.state.session_factory() as db:
+        yield Write(request, db, actor, key)
+
+
+Tx = Annotated[Write, Depends(transaction)]

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+from . import inputs as i
 from pydantic import AfterValidator, BaseModel
 
 Timestamp = Annotated[
@@ -32,14 +33,14 @@ class Me(BaseModel):
     user: User
     roles: list[str]
     capabilities: Capabilities
-    milestone: Literal["V2-1"]
+    milestone: Literal["V2-2"]
     server_time: Timestamp
 
 
 class Health(BaseModel):
     status: str
-    milestone: Literal["V2-1"]
-    mode: Literal["READ_ONLY_WORKSPACE"]
+    milestone: Literal["V2-2"]
+    mode: Literal["CONTROL_PLANE"]
     git_delivery_integration: str
     external_mcp_required: Literal[False]
 
@@ -104,20 +105,30 @@ class Tasks(BaseModel):
 
 class ViewedTask(Task):
     can_decide: bool
-    readonly_workspace_only: Literal[True]
+    readonly_workspace_only: bool
+    active_run_id: str | None
+    current_revision_id: str
+    review_required: bool | None
 
 
-class Revision(BaseModel):
+class Revision(i.DraftFields):
+    model_config = {"extra": "ignore"}
+    delivery_mode: i.Mode | None
+    workflow_release_id: str | None
+    parent_revision_id: str | None
+    change_reason: str | None = None
     id: str
     revision_no: int
     goal: str
     pinned_policy_release_id: str
     fix_rounds_used: int
     fix_rounds_limit: int
-    acceptance_criteria: list[dict]
+    acceptance_criteria: list[i.AC | dict]
 
 
 class Run(BaseModel):
+    approved_plan_id: str | None
+    testing_started_at: Timestamp | None
     id: str
     run_no: int
     node_id: str
@@ -127,6 +138,10 @@ class Run(BaseModel):
 
 
 class Decision(BaseModel):
+    target_ref: str | None
+    expires_at: Timestamp | None
+    run_id: str
+    revision_id: str
     id: str
     decision_type: str
     title: str
@@ -161,7 +176,19 @@ class Repository(BaseModel):
     summary: str
 
 
+class Stop(BaseModel):
+    scope_type: str
+    scope_id: str
+    reason: str
+    actor_id: str
+    updated_at: Timestamp
+
+
 class Detail(BaseModel):
+    plan_versions: list[i.Plan]
+    next_revision_draft: i.NextDraft | None
+    emergency_halts: list[Stop]
+    missing_admission_items: list[str]
     task: ViewedTask
     current_revision: Revision
     viewing_revision: Revision
@@ -207,6 +234,7 @@ class Deliveries(BaseModel):
 
 
 class ProjectRepo(BaseModel):
+    baseline: str | None = None
     repo_key: str
     target_branch: str
     node: str
@@ -214,12 +242,14 @@ class ProjectRepo(BaseModel):
 
 
 class Check(BaseModel):
+    key: str
     name: str
     kind: str
     enabled: bool
 
 
 class Readiness(BaseModel):
+    emergency_halts: list[Stop]
     project_id: str
     name: str
     policy_version: str

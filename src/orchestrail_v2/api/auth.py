@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import Depends, Header, Request, Response, Security
 from fastapi.security import APIKeyCookie
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select, update, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -104,8 +104,14 @@ def issue(db, user_id, response, secure, old_token=None):
     )
 
 
+def lock_operation(db, org, key):
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(2,hashtext(:key))"), {"key": org + ":" + key})
+
+
 def once(db, user, key, action, target, payload, result, effect):
     """Reserve the key and commit the receipt and mutation atomically."""
+    lock_operation(db, user.org_id, key)
     op = OperationRow(
         org_id=user.org_id,
         operation_id=key,
@@ -152,7 +158,7 @@ def install_auth(app, get_db, oidc=None):
         return dict(
             user=actor,
             roles=assigned,
-            milestone="V2-1",
+            milestone="V2-2",
             server_time=utcnow(),
             capabilities=dict(
                 can_create_task="DEVELOPER" in assigned,

@@ -132,7 +132,7 @@ def test_capabilities_are_not_proxy_authority(client, user, expected):
     assert len(me["capabilities"]) == 6
     assert {k for k, v in me["capabilities"].items() if v} == {"can_" + name for name in expected}
     assert set(me["user"]) == {"id", "email", "name", "dept", "org_id"}
-    assert me["milestone"] == "V2-1" and me["server_time"].endswith("Z")
+    assert me["milestone"] == "V2-2" and me["server_time"].endswith("Z")
     assert client.get("/v2/projects/mall-core/readiness").is_success
     if user != "wang":
         assert not client.get("/v2/inbox").json()["items"]
@@ -180,7 +180,7 @@ def test_authorization_queries_and_idempotency(client):
 
 def test_errors_and_reserved_codes(client):
     login(client)
-    error(client.post("/v2/decisions/d/resolve"), 405, "READ_ONLY_MILESTONE_V2_1")
+    error(client.post("/v2/decisions/d/resolve"), 422, "ADMISSION_BLOCKED")
     for key in ("", "x" * 129):
         assert error(login(client, key=key), 422, "ADMISSION_BLOCKED")["details"]["missing_items"]
     error(
@@ -204,8 +204,8 @@ def test_export():
     assert schema == Path("contracts/openapi.json").read_text() == render()
     doc = json.loads(schema)
     paths = doc["paths"]
-    assert "405" in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
-    assert "200" not in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
+    assert "202" in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
+    assert "405" not in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     stream = paths["/v2/tasks/{task_id}/events"]["get"]
     assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated"}
     assert set(stream["responses"]["200"]["content"]) == {"text/event-stream"}

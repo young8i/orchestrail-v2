@@ -110,12 +110,12 @@ def test_revocation_hides_materials_and_blocks_detail_and_sse(tmp_path: Path) ->
     assert inbox_after == []
 
 
-def test_v2_1_readonly_rejects_any_execution_or_write_decision(tmp_path: Path) -> None:
+def test_wave1_rejects_unbound_execution_or_write_decision(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     res = client.post("/v2/decisions/DEC-1024-DELIVER/resolve", headers={"X-Actor-Id": "wang"})
-    assert res.status_code == 405
-    assert res.json()["error"]["code"] == "READ_ONLY_MILESTONE_V2_1"
+    assert res.status_code == 422
+    assert res.json()["error"]["code"] == "ADMISSION_BLOCKED"
 
     health = client.get("/v2/health").json()
-    assert health["mode"] == "READ_ONLY_WORKSPACE"
+    assert health["mode"] == "CONTROL_PLANE"
     assert health["external_mcp_required"] is False

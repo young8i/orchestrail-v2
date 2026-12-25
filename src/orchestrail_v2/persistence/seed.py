@@ -46,12 +46,14 @@ def seed_v2_1_demo_data(session: Session) -> None:
                 [
                     {
                         "repo_key": "shop-web",
+                        "baseline": "sandbox-shop-web-1",
                         "target_branch": "main",
                         "node": "runner-sh-02",
                         "status": "READY",
                     },
                     {
                         "repo_key": "order-api",
+                        "baseline": "sandbox-order-api-1",
                         "target_branch": "main",
                         "node": "runner-sh-02",
                         "status": "READY",
