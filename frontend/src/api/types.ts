@@ -1,0 +1,285 @@
+export interface Actor {
+  id: string;
+  name: string;
+  dept: string;
+  email?: string;
+  org_id?: string;
+  roles?: string[];
+}
+
+export interface UserCapabilities {
+  can_create_task: boolean;
+  can_manage_project_policy: boolean;
+  can_trigger_emergency_halt: boolean;
+  can_verify_ops_safe_stop: boolean;
+  can_review_quarantine: boolean;
+  can_view_audit_logs: boolean;
+}
+
+export type AuthMode = 'cookie_session' | 'sandbox_header';
+
+export interface AuthSession {
+  mode: AuthMode;
+  actor: Actor | null;
+  roles: string[];
+  capabilities: UserCapabilities;
+  milestone: string;
+  serverTime?: string | null;
+  authenticated: boolean;
+  csrfToken?: string | null;
+  loginUrl?: string | null;
+}
+
+export interface HealthResponse {
+  status: string;
+  milestone: string;
+  mode: string;
+  git_delivery_integration: string;
+  external_mcp_required: boolean;
+}
+
+export interface InboxItem {
+  decision_id: string;
+  task_id: string;
+  task_title: string;
+  project_id?: string;
+  revision_id: string;
+  revision_no?: number;
+  run_id: string;
+  decision_type: string;
+  title: string;
+  todo_version: number;
+  state_version?: number;
+  binding_hash: string;
+  created_at?: string;
+  expires_at?: string;
+  readonly_phase_note?: string;
+}
+
+export interface InboxResponse {
+  actor: Actor;
+  items: InboxItem[];
+}
+
+export interface TaskListItem {
+  id: string;
+  project_id: string;
+  owner_user_id: string;
+  owner_name: string;
+  title: string;
+  external_source: string;
+  current_revision_id: string;
+  revision_no?: number;
+  active_run_id?: string | null;
+  stage_label: string;
+  state_version: number;
+  runs_count: number;
+  fix_rounds_used: number;
+  fix_rounds_limit: number;
+  access_revoked: boolean;
+  blocked_reason?: string | null;
+  updated_at?: string;
+}
+
+export interface TaskListResponse {
+  actor: Actor;
+  pagination?: {
+    page: number;
+    page_size: number;
+    total: number;
+  };
+  tasks: TaskListItem[];
+}
+
+export type ACStatus = 'PASS' | 'FAIL' | 'INSUFFICIENT_EVIDENCE' | 'NOT_RUN' | string;
+
+export interface AcceptanceCriterion {
+  id: string;
+  title: string;
+  status: ACStatus;
+  evidence?: string;
+  method?: string;
+}
+
+export interface TaskDetailCore {
+  id: string;
+  project_id: string;
+  owner_user_id: string;
+  owner_name: string;
+  title: string;
+  external_source: string;
+  stage_label: string;
+  state_version: number;
+  can_decide: boolean;
+  readonly_workspace_only: boolean;
+}
+
+export interface TaskRevisionDetail {
+  id: string;
+  revision_no: number;
+  goal: string;
+  pinned_policy_release_id: string;
+  fix_rounds_used: number;
+  fix_rounds_limit: number;
+  acceptance_criteria: AcceptanceCriterion[];
+}
+
+export interface TaskRunDetail {
+  id: string;
+  run_no: number;
+  node_id: string;
+  status: string;
+  attempt_fence_token: number;
+  summary: string;
+}
+
+export interface OpenDecision {
+  id: string;
+  decision_type: string;
+  title: string;
+  todo_version: number;
+  binding_hash: string;
+}
+
+export interface ArtifactItem {
+  id: string;
+  run_id: string;
+  kind: string;
+  title: string;
+  tested_commits_hash?: string;
+  sanitization_status: 'CLEAN' | 'QUARANTINED' | 'REPLACED' | string;
+  visible_in_normal_view: boolean;
+  summary: string;
+  evidence_missing_reason?: string | null;
+}
+
+export interface DeliveryRepoItem {
+  task_id?: string;
+  delivery_id?: string;
+  repo_key: string;
+  mode: 'REAL' | 'SIMULATION' | string;
+  action_kind: 'CREATE_MR' | 'UPDATE_MR' | 'PLANNED_NOOP' | string;
+  tested_commit: string;
+  target_branch: string;
+  mr_ref: string | null;
+  mr_url?: string | null;
+  repo_status: string;
+  merge_state: string;
+  summary: string;
+}
+
+/**
+ * 兼容当前 V2-1 返回（revision）与 2715c10 Wave 0 契约返回（current_revision / viewing_revision / available_actions）
+ */
+export interface TaskDetailResponse {
+  task: TaskDetailCore;
+  revision: TaskRevisionDetail | null;
+  current_revision?: TaskRevisionDetail | null;
+  viewing_revision?: TaskRevisionDetail | null;
+  is_viewing_history?: boolean;
+  revisions?: TaskRevisionDetail[];
+  runs: TaskRunDetail[];
+  open_decisions: OpenDecision[];
+  artifacts: ArtifactItem[];
+  delivery_repositories: DeliveryRepoItem[];
+  available_actions?: string[];
+}
+
+export interface TimelineEvent {
+  id: string;
+  run_id: string;
+  task_sequence: number;
+  tag: string;
+  title: string;
+  detail: string;
+  occurred_at: string;
+}
+
+export interface TimelineResponse {
+  task_id: string;
+  last_sequence?: number;
+  has_more?: boolean;
+  events: TimelineEvent[];
+}
+
+export interface DeliveriesResponse {
+  actor: Actor;
+  summary?: {
+    pending_confirm: number;
+    unknown_reconcile: number;
+    partial: number;
+    verified_mr: number;
+    simulated: number;
+  };
+  repositories: Array<DeliveryRepoItem & { task_id: string; delivery_id: string }>;
+}
+
+export interface ProjectRepoReadiness {
+  repo_key: string;
+  target_branch: string;
+  node: string;
+  status: string;
+}
+
+export interface ProjectCheckItem {
+  name: string;
+  kind: 'MANDATORY' | 'PROJECT_OPTIONAL' | string;
+  enabled: boolean;
+}
+
+export interface ProjectReadinessResponse {
+  project_id: string;
+  name: string;
+  policy_version: string;
+  policy_updated_by?: string;
+  policy_updated_at?: string;
+  readiness_status: string;
+  blocking_reasons?: string[];
+  repositories: ProjectRepoReadiness[];
+  checks: ProjectCheckItem[];
+}
+
+export type SseConnectionState =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'revoked';
+
+export interface PermissionInvalidatedPayload {
+  type: 'PERMISSION_INVALIDATED' | string;
+  task_id: string;
+  reason_code: string;
+  occurred_at?: string;
+  message?: string;
+}
+
+export interface SseTimelineEventPayload {
+  task_id: string;
+  run_id: string;
+  task_sequence: number;
+  tag: string;
+  title: string;
+  detail?: string;
+  occurred_at?: string;
+}
+
+export interface SseTodoUpdatedPayload {
+  task_id: string;
+  decision_id: string;
+  state_version: number;
+  todo_version: number;
+  action?: string;
+}
+
+export type NavView = 'workbench' | 'task' | 'delivery' | 'project' | 'admin';
+export type TaskSubTab = 'overview' | 'plan' | 'verify' | 'delivery' | 'timeline';
+
+export interface RevocationNotice {
+  taskId: string;
+  code: string;
+  message: string;
+  source: 'sse' | 'http_403';
+  occurredAt: string;
+}
