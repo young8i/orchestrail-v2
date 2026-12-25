@@ -1,76 +1,38 @@
-import type { DeliveryRepoItem, OpenDecision, TaskDetailCore, TaskRevisionDetail } from '../api/types';
+import { useState } from 'react';
+import type { ApiError } from '../api/errors';
+import type {
+  DeliveryRepoItem,
+  OpenDecision,
+  TaskDetailCore,
+  TaskRevisionDetail,
+} from '../api/types';
+import type {
+  DecisionActionType,
+  DecisionBindingPayload,
+  PlanVersionDetail,
+} from '../api/writeTypes';
+import { resolveDecisionMeta } from './decisionCardMeta';
 
 export interface DecisionCardProps {
   task: TaskDetailCore;
   revision: TaskRevisionDetail | null;
   decision: OpenDecision | null;
   repos: DeliveryRepoItem[];
-  /** SSE 断线或重连后尚未同步服务端权威状态时为 true，全局禁用所有提交/决策按钮 */
+  planVersions?: PlanVersionDetail[];
   connectionLocked: boolean;
-  /** V2-1 只读阶段默认 true；保留参数以兼容后续可写阶段且可验证断线锁止行为 */
+  isViewingHistory?: boolean;
   readOnly?: boolean;
+  writeBusy?: boolean;
+  writeError?: ApiError | null;
+  onResolveDecision?: (
+    action: DecisionActionType,
+    reason?: string,
+    payload?: DecisionBindingPayload,
+  ) => Promise<void>;
+  onRefreshState?: () => Promise<void>;
   onPrimaryAction?: () => void;
   onSecondaryAction?: () => void;
   onCancelAction?: () => void;
-}
-
-function decisionMeta(decision: OpenDecision | null, stageLabel: string): {
-  badgeText: string;
-  primaryLabel: string;
-  secondaryLabel: string;
-  cancelLabel: string;
-  barClass: string;
-  badgeClass: string;
-} {
-  if (!decision) {
-    return {
-      badgeText: stageLabel || '当前无待办决定',
-      primaryLabel: '当前无可提交决定',
-      secondaryLabel: '查看交付台账',
-      cancelLabel: '刷新状态',
-      barClass: 'bar-ok',
-      badgeClass: 'badge-ok',
-    };
-  }
-
-  switch (decision.decision_type) {
-    case 'PLAN_CONFIRM':
-      return {
-        badgeText: '第 ① 次决定 · 方案与用例',
-        primaryLabel: '确认方案和用例并开始实现',
-        secondaryLabel: '退回重拟',
-        cancelLabel: '取消本轮',
-        barClass: 'bar-accent',
-        badgeClass: 'badge-accent',
-      };
-    case 'DELIVERY_CONFIRM':
-      return {
-        badgeText: '第 ② 次决定 · 整单交付确认',
-        primaryLabel: '一次确认整单交付',
-        secondaryLabel: '返回修改',
-        cancelLabel: '取消本轮',
-        barClass: 'bar-accent',
-        badgeClass: 'badge-accent',
-      };
-    case 'OWNER_ACCEPTANCE':
-      return {
-        badgeText: '第 ③ 次决定 · 本人亲自验收',
-        primaryLabel: '验收通过，完成任务',
-        secondaryLabel: '验收不通过，补充失败场景',
-        cancelLabel: '保留现场待复核',
-        barClass: 'bar-accent',
-        badgeClass: 'badge-accent',
-      };
-    default:
-      return {
-        badgeText: `待确认决定 · ${decision.decision_type}`,
-        primaryLabel: '提交当前决定',
-        secondaryLabel: '退回修改',
-        cancelLabel: '取消',
-        barClass: 'bar-accent',
-        badgeClass: 'badge-accent',
-      };
-  }
 }
 
 export function DecisionCard({
@@ -78,45 +40,119 @@ export function DecisionCard({
   revision,
   decision,
   repos,
+  planVersions = [],
   connectionLocked,
+  isViewingHistory = false,
   readOnly = task.readonly_workspace_only,
+  writeBusy = false,
+  writeError = null,
+  onResolveDecision,
+  onRefreshState,
   onPrimaryAction,
   onSecondaryAction,
   onCancelAction,
 }: DecisionCardProps) {
-  const hasSimulation = repos.some((r) => r.mode === 'SIMULATION');
+  const [showRejectBox, setShowRejectBox] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [localReasonErr, setLocalReasonErr] = useState<string | null>(null);
+
+  // 对齐 ff1da0f：优先按 plan_version_id == decision.target_ref 精确匹配绑定方案
+  const boundPlan =
+    (decision?.target_ref
+      ? planVersions.find((p) => p.plan_version_id === decision.target_ref)
+      : undefined) ??
+    [...planVersions].sort((a, b) => b.plan_no - a.plan_no)[0] ??
+    null;
+
+  const hasSimulation =
+    repos.some((r) => r.mode === 'SIMULATION') ||
+    decision?.decision_type === 'DELIVERY_CONFIRM_SIMULATION';
   const hasUnknownRepo = repos.some((r) => r.repo_status === 'UNKNOWN');
   const modifiedRepos = repos.filter((r) => r.action_kind !== 'PLANNED_NOOP');
-  const meta = decisionMeta(decision, task.stage_label);
+  const confirmedRepos = boundPlan?.confirmed_repos ?? [];
+  const meta = resolveDecisionMeta(
+    decision,
+    task.stage_label,
+    confirmedRepos.length || modifiedRepos.length,
+  );
 
-  const barClass = connectionLocked
-    ? 'bar-warn'
-    : hasSimulation
-      ? 'bar-sim'
-      : hasUnknownRepo
-        ? 'bar-warn'
+  const barClass =
+    connectionLocked || isViewingHistory || hasUnknownRepo
+      ? 'bar-warn'
+      : hasSimulation
+        ? 'bar-sim'
         : meta.barClass;
 
-  const badgeClass = connectionLocked
-    ? 'badge-warn'
-    : hasSimulation
-      ? 'badge-sim'
-      : hasUnknownRepo
-        ? 'badge-warn'
+  const badgeClass =
+    connectionLocked || isViewingHistory || hasUnknownRepo
+      ? 'badge-warn'
+      : hasSimulation
+        ? 'badge-sim'
         : meta.badgeClass;
 
   const submitDisabled =
-    connectionLocked || readOnly || !task.can_decide || !decision || hasUnknownRepo;
+    connectionLocked || isViewingHistory || readOnly || !task.can_decide || !decision || hasUnknownRepo || writeBusy;
 
   const lockReason = connectionLocked
     ? '连接已断开 · 待同步：已全局禁用全部决策与提交按钮，仅当事件流重连且重新拉取服务端权威状态成功后解除。'
-    : hasUnknownRepo
-      ? '存在远端结果未知的仓库：已锁止提交，请先对账远端结果。'
-      : readOnly
-        ? '当前处于 V2-1 只读任务工作区阶段：仅展示绑定依据与前置核验，严禁发起写提交或执行触发。'
-        : !task.can_decide
-          ? '当前账号非任务唯一负责人，禁止代办提交。'
-          : null;
+    : isViewingHistory
+      ? '正在查看历史需求版本：已禁止所有写提交与决策动作，请返回当前版本后再操作。'
+      : hasUnknownRepo
+        ? '存在远端结果未知的仓库：已锁止提交，请先对账远端结果。'
+        : readOnly
+          ? '当前处于 V2-1 只读任务工作区阶段：仅展示绑定依据与前置核验，严禁发起写提交或执行触发。'
+          : !task.can_decide
+            ? '当前账号非任务唯一负责人，禁止代办提交。'
+            : null;
+
+  const handlePrimary = () => {
+    if (submitDisabled) return;
+    if (onPrimaryAction) {
+      onPrimaryAction();
+      return;
+    }
+    if (onResolveDecision && decision) {
+      // ff1da0f 严格约定：PLAN_CONFIRM 必传原样复制的 Binding payload；STEPS_SUPPLEMENT_CONFIRM 省略 payload
+      if (decision.decision_type === 'PLAN_CONFIRM' && boundPlan) {
+        const binding: DecisionBindingPayload = {
+          plan_version_id: boundPlan.plan_version_id,
+          testcase_digest: boundPlan.testcase_digest,
+          confirmed_repos: [...boundPlan.confirmed_repos],
+          repo_baselines: { ...boundPlan.repo_baselines },
+        };
+        void onResolveDecision('CONFIRM', undefined, binding);
+        return;
+      }
+      void onResolveDecision(meta.primaryAction);
+    }
+  };
+
+  const handleSecondary = () => {
+    if (submitDisabled) return;
+    if (onSecondaryAction) {
+      onSecondaryAction();
+      return;
+    }
+    if (decision?.decision_type === 'PLAN_CONFIRM') {
+      setShowRejectBox((v) => !v);
+      setLocalReasonErr(null);
+      return;
+    }
+    if (onResolveDecision) void onResolveDecision(meta.secondaryAction);
+  };
+
+  const handleConfirmRejectReplan = async () => {
+    if (submitDisabled || !onResolveDecision) return;
+    if (!rejectReason.trim()) {
+      setLocalReasonErr('请填写退回重拟意见，以便同 Run 重新规划方案。');
+      return;
+    }
+    setLocalReasonErr(null);
+    // ff1da0f 严格约定：REJECT_REPLAN 传两版本 + reason，省略 payload
+    await onResolveDecision('REJECT_REPLAN', rejectReason.trim());
+    setShowRejectBox(false);
+    setRejectReason('');
+  };
 
   return (
     <section
@@ -129,9 +165,11 @@ export function DecisionCard({
         <span className={`badge ${badgeClass}`}>
           {connectionLocked
             ? '连接已断开 · 决策已锁止'
-            : hasSimulation
-              ? '模拟交付模式（零写入）'
-              : meta.badgeText}
+            : isViewingHistory
+              ? '历史版本 · 只读锁止'
+              : hasSimulation
+                ? '模拟交付模式（零写入）'
+                : meta.badgeText}
         </span>
         {decision ? (
           <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -140,9 +178,7 @@ export function DecisionCard({
         ) : null}
       </div>
 
-      <h2 className="section-title">
-        {decision ? decision.title : '当前无待提交决策'}
-      </h2>
+      <h2 className="section-title">{decision ? decision.title : '当前无待提交决策'}</h2>
 
       <div className="kv-list">
         <div className="kv-k">需求版本</div>
@@ -150,7 +186,9 @@ export function DecisionCard({
           {revision ? `v${revision.revision_no} (${revision.id})` : '—'}
         </div>
         <div className="kv-k">绑定规则</div>
-        <div className="kv-v mono">{revision?.pinned_policy_release_id ?? '—'}</div>
+        <div className="kv-v mono">{revision?.pinned_policy_release_id || '待冻结'}</div>
+        <div className="kv-k">状态版本</div>
+        <div className="kv-v mono">v{task.state_version}</div>
         {decision?.binding_hash ? (
           <>
             <div className="kv-k">绑定摘要</div>
@@ -161,7 +199,26 @@ export function DecisionCard({
         ) : null}
       </div>
 
-      {modifiedRepos.length > 0 ? (
+      {boundPlan && decision?.decision_type === 'PLAN_CONFIRM' && confirmedRepos.length > 0 ? (
+        <div className="stack-8" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            首轮拟修改仓库与基线（一次强绑定确认）
+          </div>
+          {confirmedRepos.map((repoKey) => (
+            <div key={repoKey} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span className="mono">{repoKey}</span>
+              <span className="mono" style={{ color: 'var(--text-muted)' }}>
+                {boundPlan.repo_baselines[repoKey] ?? '—'}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : boundPlan && decision?.decision_type === 'STEPS_SUPPLEMENT_CONFIRM' ? (
+        <div className="callout-strip" style={{ fontSize: 12 }}>
+          仅重确认变化用例：<span className="mono">{boundPlan.changed_ids.join('、') || '变化项'}</span>
+          ；其余用例与方案范围沿用原确认。
+        </div>
+      ) : modifiedRepos.length > 0 ? (
         <div className="stack-8" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>绑定仓库与精确受测提交</div>
           {modifiedRepos.map((repo) => (
@@ -199,21 +256,46 @@ export function DecisionCard({
             {connectionLocked ? '连接已断开 · 待同步' : '✓ 已与服务端同步'}
           </span>
         </li>
-        <li className="check-row">
-          <span>工作区模式</span>
-          <span className={readOnly ? 'st-muted' : 'st-accent'}>
-            {readOnly ? 'V2-1 只读核查' : '受控可提交'}
-          </span>
-        </li>
       </ul>
+
+      {writeError ? (
+        <div
+          className="callout-strip stack-8"
+          data-testid="decision-error-box"
+          style={{
+            background: writeError.isReadOnlyBlocked ? 'var(--bg-subtle)' : 'var(--danger-soft)',
+            color: writeError.isReadOnlyBlocked ? 'var(--text-primary)' : 'var(--danger)',
+            border: `1px solid ${writeError.isReadOnlyBlocked ? 'var(--border-strong)' : 'var(--danger-border)'}`,
+          }}
+        >
+          <div style={{ fontWeight: 600 }}>
+            <span className="code-chip" style={{ marginRight: 6 }}>{writeError.code}</span>
+            {writeError.userMessage}
+          </div>
+          {writeError.isVersionConflict ? (
+            <div style={{ fontSize: 12 }}>
+              服务端最新版本：<span className="mono">state v{writeError.details?.current_state_version ?? '?'}{writeError.details?.current_todo_version != null ? ` / todo #${writeError.details.current_todo_version}` : ''}</span>。您的输入已保留，请先刷新核对最新事实。
+            </div>
+          ) : (
+            <div style={{ fontSize: 12 }}>{writeError.guidance}</div>
+          )}
+          {writeError.isVersionConflict && onRefreshState ? (
+            <div>
+              <button type="button" className="btn btn-secondary btn-sm" data-testid="conflict-refresh-btn" onClick={() => void onRefreshState()}>
+                刷新最新权威状态
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {lockReason ? (
         <div
           className="callout-strip"
           data-testid="decision-lock-reason"
           style={{
-            background: connectionLocked ? 'var(--warn-soft)' : 'var(--bg-subtle)',
-            color: connectionLocked ? 'var(--warn)' : 'var(--text-secondary)',
+            background: connectionLocked || isViewingHistory ? 'var(--warn-soft)' : 'var(--bg-subtle)',
+            color: connectionLocked || isViewingHistory ? 'var(--warn)' : 'var(--text-secondary)',
           }}
         >
           {lockReason}
@@ -222,14 +304,50 @@ export function DecisionCard({
 
       <button
         type="button"
-        className="btn btn-primary btn-block"
+        className={`btn ${meta.isSimPrimary ? 'btn-sim' : 'btn-primary'} btn-block`}
         disabled={submitDisabled}
         aria-disabled={submitDisabled}
         data-decision-action="primary"
-        onClick={submitDisabled ? undefined : onPrimaryAction}
+        onClick={handlePrimary}
       >
-        {meta.primaryLabel}
+        {writeBusy ? '正在提交决定...' : meta.primaryLabel}
       </button>
+
+      {showRejectBox ? (
+        <div className="stack-8" data-testid="reject-replan-form">
+          <label htmlFor="reject-replan-reason" className="field-label">
+            退回重拟意见（必填，留在同 Run 生成新版方案）
+          </label>
+          <textarea
+            id="reject-replan-reason"
+            className="input"
+            rows={2}
+            data-testid="reject-replan-reason-input"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="说明需要调整的方案范围或补充的验收步骤"
+          />
+          {localReasonErr ? <div className="field-error">{localReasonErr}</div> : null}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-danger-outline btn-sm"
+              disabled={submitDisabled}
+              data-testid="confirm-reject-replan-btn"
+              onClick={() => void handleConfirmRejectReplan()}
+            >
+              确认退回重拟
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowRejectBox(false)}
+            >
+              收起
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <button
@@ -238,7 +356,7 @@ export function DecisionCard({
           disabled={submitDisabled}
           aria-disabled={submitDisabled}
           data-decision-action="secondary"
-          onClick={submitDisabled ? undefined : onSecondaryAction}
+          onClick={handleSecondary}
         >
           {meta.secondaryLabel}
         </button>
@@ -248,7 +366,14 @@ export function DecisionCard({
           disabled={submitDisabled}
           aria-disabled={submitDisabled}
           data-decision-action="cancel"
-          onClick={submitDisabled ? undefined : onCancelAction}
+          onClick={
+            submitDisabled
+              ? undefined
+              : onCancelAction ??
+                (() => {
+                  if (onResolveDecision) void onResolveDecision(meta.cancelAction);
+                })
+          }
         >
           {meta.cancelLabel}
         </button>

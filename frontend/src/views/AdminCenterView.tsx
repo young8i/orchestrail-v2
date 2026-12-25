@@ -1,11 +1,24 @@
 import { useState } from 'react';
+import { AdminBudgetOpsTab } from '../components/AdminBudgetOpsTab';
+import { AdminEmergencyTab } from '../components/AdminEmergencyTab';
 import { GuardBanner } from '../components/GuardBanner';
 import { useWorkspace } from '../state/workspaceStore';
 
 type AdminTab = 'overview' | 'emergency' | 'ops' | 'audit';
 
 export function AdminCenterView() {
-  const { authSession, health, sseState, sseMeta, activeTaskId, refreshAll } = useWorkspace();
+  const {
+    authSession,
+    health,
+    projectReadiness,
+    sseState,
+    sseMeta,
+    activeTaskId,
+    isConnectionLocked,
+    apiClient,
+    writeActions,
+    refreshAll,
+  } = useWorkspace();
   const [tab, setTab] = useState<AdminTab>('overview');
 
   const { capabilities, roles, milestone } = authSession;
@@ -25,7 +38,7 @@ export function AdminCenterView() {
       key: 'can_create_task',
       label: '创建本人研发任务',
       granted: capabilities.can_create_task,
-      scopeNote: 'V2-1 只读阶段由 milestone=V2-1 门禁锁止写入',
+      scopeNote: '负责人自动绑定为当前本人，不可代建转派',
     },
     {
       key: 'can_manage_project_policy',
@@ -35,9 +48,9 @@ export function AdminCenterView() {
     },
     {
       key: 'can_trigger_emergency_halt',
-      label: '触发/解除紧急停用',
+      label: '触发/解除紧急停用与软预算放行',
       granted: capabilities.can_trigger_emergency_halt,
-      scopeNote: '高风险操作，不改写任务已冻结检查规则',
+      scopeNote: '须二次确认，不改写任务已冻结检查规则，不授予任务代办权',
     },
     {
       key: 'can_verify_ops_safe_stop',
@@ -63,9 +76,11 @@ export function AdminCenterView() {
     <div className="stack-24" data-testid="view-admin">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="page-title">管理中心 · 只读运维与能力门禁</h1>
+          <h1 className="page-title">管理中心 · 受控治理与能力门禁</h1>
           <div className="page-meta">
-            <span className="badge badge-warn">只读入口 · 运维与安全角色不授予任务业务代办权</span>
+            <span className="badge badge-warn">
+              角色严格隔离 · 运维/管理员/安全角色绝不显示他人任务代办按钮
+            </span>
             <span className="code-chip">milestone: {milestone}</span>
             <span className="code-chip">roles: {roles.join(', ') || '—'}</span>
           </div>
@@ -75,12 +90,21 @@ export function AdminCenterView() {
         </button>
       </div>
 
+      {writeActions.writeNotice ? (
+        <GuardBanner
+          variant={writeActions.writeNotice.tone === 'warn' ? 'partial' : 'readonly'}
+          title={writeActions.writeNotice.title}
+          description={writeActions.writeNotice.detail ?? '治理操作已完成并记入审计日志。'}
+          testId="admin-write-notice"
+        />
+      ) : null}
+
       <GuardBanner
         variant="readonly"
         title="权限隔离红线声明（按 /v2/me capabilities 显隐）"
         description={
           hasAnyGovernanceCap
-            ? '当前账号具备部分治理模块能力，但在 V2-1 只读阶段所有写治理动作仍保持只读门禁；治理角色与任务业务决定权严格分离。'
+            ? '当前账号具备专项治理能力，可按权限执行紧急停用二次确认或软预算放行；治理模块严禁代办任何人的研发任务决定。'
             : '当前账号未获授紧急停用、运维安全结束、隔离复查或审计检索专项角色，以下仅展示控制面健康度与会话诊断只读信息。'
         }
       />
@@ -101,7 +125,10 @@ export function AdminCenterView() {
           aria-selected={tab === 'emergency'}
           className={`sub-tab ${tab === 'emergency' ? 'active' : ''}`}
           data-capability-tab="emergency"
-          onClick={() => setTab('emergency')}
+          onClick={() => {
+            writeActions.clearWriteFeedback();
+            setTab('emergency');
+          }}
         >
           紧急停用{capabilities.can_trigger_emergency_halt ? '' : '（无权限）'}
         </button>
@@ -111,9 +138,15 @@ export function AdminCenterView() {
           aria-selected={tab === 'ops'}
           className={`sub-tab ${tab === 'ops' ? 'active' : ''}`}
           data-capability-tab="ops"
-          onClick={() => setTab('ops')}
+          onClick={() => {
+            writeActions.clearWriteFeedback();
+            setTab('ops');
+          }}
         >
-          预算与节点运维{capabilities.can_verify_ops_safe_stop ? '' : '（无权限）'}
+          软预算放行与节点运维
+          {capabilities.can_trigger_emergency_halt || capabilities.can_verify_ops_safe_stop
+            ? ''
+            : '（无权限）'}
         </button>
         <button
           type="button"
@@ -156,7 +189,8 @@ export function AdminCenterView() {
                 <div className="kv-k">SSE 实时通道</div>
                 <div className="kv-v mono">
                   {sseState}
-                  {activeTaskId ? ` · ${activeTaskId}` : ''} · Last-Event-ID: {sseMeta.lastEventId ?? '—'}
+                  {activeTaskId ? ` · ${activeTaskId}` : ''} · Last-Event-ID:{' '}
+                  {sseMeta.lastEventId ?? '—'}
                 </div>
               </div>
             </div>
@@ -202,50 +236,41 @@ export function AdminCenterView() {
       ) : null}
 
       {tab === 'emergency' ? (
-        capabilities.can_trigger_emergency_halt ? (
-          <div className="focus-panel stack-12" data-testid="admin-emergency-panel">
-            <h2 className="section-title">紧急停用治理（V2-1 只读态）</h2>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-              已获授 <span className="mono">can_trigger_emergency_halt</span> 权限。当前里程碑为{' '}
-              <span className="mono">{milestone}</span>，写治理入口将在 Wave 1 合并后启用。
-            </p>
-          </div>
-        ) : (
-          <GuardBanner
-            variant="forbidden"
-            code="ROLE_FORBIDDEN"
-            title="缺少紧急停用治理权限（can_trigger_emergency_halt）"
-            description="仅获授 PROJECT_MANAGER 或 PLATFORM_ADMIN 角色可查看与触发项目级/跨项目紧急停用；内部停用配置已隐藏。"
-          />
-        )
+        <AdminEmergencyTab
+          canTriggerHalt={capabilities.can_trigger_emergency_halt}
+          connectionLocked={isConnectionLocked}
+          writeBusy={writeActions.writeBusy}
+          writeError={writeActions.writeError}
+          halts={projectReadiness?.emergency_halts ?? []}
+          onSubmitHalt={async (body) => {
+            await writeActions.submitEmergencyHalt(body);
+          }}
+        />
       ) : null}
 
       {tab === 'ops' ? (
-        capabilities.can_verify_ops_safe_stop ? (
-          <div className="focus-panel stack-12" data-testid="admin-ops-panel">
-            <h2 className="section-title">预算与节点运维（V2-1 只读态）</h2>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-              已获授 <span className="mono">can_verify_ops_safe_stop</span> 权限。节点失联核实与软预算放行写入口将在 Wave 1/2 启用。
-            </p>
-          </div>
-        ) : (
-          <GuardBanner
-            variant="forbidden"
-            code="ROLE_FORBIDDEN"
-            title="缺少节点运维与安全结束核实权限（can_verify_ops_safe_stop）"
-            description="仅获授 OPS 或 PLATFORM_ADMIN 专项角色可查看受控节点内部拓扑与提交安全结束证明。"
-          />
-        )
+        <AdminBudgetOpsTab
+          canApproveBudget={capabilities.can_trigger_emergency_halt}
+          canViewOps={capabilities.can_verify_ops_safe_stop}
+          connectionLocked={isConnectionLocked}
+          writeBusy={writeActions.writeBusy}
+          writeError={writeActions.writeError}
+          apiClient={apiClient}
+          onSubmitBudgetOverride={async (body) => {
+            await writeActions.submitBudgetOverride(body);
+          }}
+        />
       ) : null}
 
       {tab === 'audit' ? (
         capabilities.can_view_audit_logs || capabilities.can_review_quarantine ? (
           <div className="focus-panel stack-12" data-testid="admin-audit-panel">
-            <h2 className="section-title">脱敏审计与隔离原件复查（V2-1 只读态）</h2>
+            <h2 className="section-title">脱敏审计与隔离原件复查</h2>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
               当前授权：审计检索{' '}
               <span className="mono">{String(capabilities.can_view_audit_logs)}</span> · 隔离复查{' '}
-              <span className="mono">{String(capabilities.can_review_quarantine)}</span>。原件复查严格执行非本人且非本轮开发者隔离。
+              <span className="mono">{String(capabilities.can_review_quarantine)}</span>。原件复查严格执行非本人且非本轮开发者隔离且强制{' '}
+              <span className="mono">no-store</span>（无导出按钮）。
             </p>
           </div>
         ) : (

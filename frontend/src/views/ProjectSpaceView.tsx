@@ -1,3 +1,5 @@
+import { GuardBanner } from '../components/GuardBanner';
+import { ProjectPolicyEditor } from '../components/ProjectPolicyEditor';
 import { useWorkspace } from '../state/workspaceStore';
 
 function formatRepoReadinessStatus(status: string): { label: string; className: string } {
@@ -12,7 +14,8 @@ function formatRepoReadinessStatus(status: string): { label: string; className: 
 }
 
 export function ProjectSpaceView() {
-  const { authSession, projectReadiness, refreshAll } = useWorkspace();
+  const { authSession, projectReadiness, isConnectionLocked, writeActions, refreshAll } =
+    useWorkspace();
   const canManagePolicy = authSession.capabilities.can_manage_project_policy;
 
   return (
@@ -29,10 +32,16 @@ export function ProjectSpaceView() {
           </h1>
           <div className="page-meta">
             <span className="st-ok">
-              ✓ {projectReadiness?.readiness_status === 'READY' ? '环境就绪 · 可准入' : projectReadiness?.readiness_status ?? '加载中'}
+              ✓{' '}
+              {projectReadiness?.readiness_status === 'READY'
+                ? '环境就绪 · 可准入'
+                : projectReadiness?.readiness_status ?? '加载中'}
             </span>
             <span>
-              当前生效规则：<span className="code-chip">{projectReadiness?.policy_version ?? '—'}</span>
+              当前生效规则：
+              <span className="code-chip" data-testid="project-policy-version">
+                {projectReadiness?.policy_version ?? '—'}
+              </span>
             </span>
             {projectReadiness?.blocking_reasons && projectReadiness.blocking_reasons.length > 0 ? (
               <span className="badge badge-warn">
@@ -45,6 +54,15 @@ export function ProjectSpaceView() {
           刷新就绪度
         </button>
       </div>
+
+      {writeActions.writeNotice ? (
+        <GuardBanner
+          variant="readonly"
+          title={writeActions.writeNotice.title}
+          description={writeActions.writeNotice.detail ?? '项目策略已更新。'}
+          testId="project-write-notice"
+        />
+      ) : null}
 
       {!projectReadiness ? (
         <div className="empty-state">正在读取项目环境与检查规则就绪度...</div>
@@ -88,46 +106,18 @@ export function ProjectSpaceView() {
             </div>
           </section>
 
-          <section className="flat-section stack-12">
-            <div className="section-bar" style={{ marginBottom: 0 }}>
-              <h2 className="section-title">平台必做检查与项目加选自动检查</h2>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {canManagePolicy
-                  ? '具备项目规则配置权限（V2-1 只读展示，平台 4 项必做门禁不可关闭）'
-                  : '当前为只读视图 · 配置权与任务决定权互不授予'}
-              </span>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>检查项</th>
-                    <th>类型</th>
-                    <th>启用状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {projectReadiness.checks.map((chk) => (
-                    <tr key={chk.name}>
-                      <td>
-                        <strong>{chk.name}</strong>
-                      </td>
-                      <td>
-                        <span className={chk.kind === 'MANDATORY' ? 'st-accent' : 'st-muted'}>
-                          {chk.kind === 'MANDATORY' ? '平台必做' : '项目加选'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={chk.enabled ? 'st-ok' : 'st-muted'}>
-                          {chk.enabled ? '✓ 已启用' : '停用'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <ProjectPolicyEditor
+            projectId={projectReadiness.project_id}
+            policyVersion={projectReadiness.policy_version}
+            checks={projectReadiness.checks}
+            canManagePolicy={canManagePolicy}
+            connectionLocked={isConnectionLocked}
+            writeBusy={writeActions.writeBusy}
+            writeError={writeActions.writeError}
+            onPublishPolicy={async (body) => {
+              await writeActions.updateProjectPolicyPack(projectReadiness.project_id, body);
+            }}
+          />
         </>
       )}
     </div>

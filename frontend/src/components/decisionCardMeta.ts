@@ -1,0 +1,114 @@
+import type { OpenDecision } from '../api/types';
+import type { DecisionActionType } from '../api/writeTypes';
+
+export interface DecisionMetaSpec {
+  badgeText: string;
+  primaryLabel: string;
+  primaryAction: DecisionActionType;
+  secondaryLabel: string;
+  secondaryAction: DecisionActionType;
+  cancelLabel: string;
+  cancelAction: DecisionActionType;
+  barClass: string;
+  badgeClass: string;
+  isSimPrimary?: boolean;
+}
+
+export function resolveDecisionMeta(
+  decision: OpenDecision | null,
+  stageLabel: string,
+  modifyRepoCount: number,
+): DecisionMetaSpec {
+  if (!decision) {
+    return {
+      badgeText: stageLabel || '当前无待办决定',
+      primaryLabel: '当前无可提交决定',
+      primaryAction: 'CONFIRM',
+      secondaryLabel: '查看交付台账',
+      secondaryAction: 'REJECT_REPLAN',
+      cancelLabel: '刷新状态',
+      cancelAction: 'CANCEL',
+      barClass: 'bar-ok',
+      badgeClass: 'badge-ok',
+    };
+  }
+
+  switch (decision.decision_type) {
+    case 'PLAN_CONFIRM':
+      return {
+        badgeText: '第 ① 次决定 · 方案与用例',
+        primaryLabel:
+          modifyRepoCount > 0
+            ? `确认方案、用例并开始修改 ${modifyRepoCount} 个仓库`
+            : '确认方案和用例并开始实现',
+        primaryAction: 'CONFIRM',
+        secondaryLabel: '退回重拟',
+        secondaryAction: 'REJECT_REPLAN',
+        cancelLabel: '取消本轮',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
+    case 'STEPS_SUPPLEMENT_CONFIRM':
+      return {
+        badgeText: '局部重确认 · 仅变化测试步骤',
+        primaryLabel: '重新确认变化的完整用例',
+        primaryAction: 'CONFIRM',
+        secondaryLabel: '撤销步骤补充',
+        secondaryAction: 'CANCEL',
+        cancelLabel: '保留待核对',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
+    case 'DELIVERY_CONFIRM_SIMULATION':
+      return {
+        badgeText: '模拟交付确认 · 零远端写入',
+        primaryLabel: '确认执行模拟交付（不写入远端）',
+        primaryAction: 'CONFIRM_SIMULATION',
+        secondaryLabel: '退回修改',
+        secondaryAction: 'RETURN_TO_FIX',
+        cancelLabel: '取消交付',
+        cancelAction: 'CANCEL_DELIVERY',
+        barClass: 'bar-sim',
+        badgeClass: 'badge-sim',
+        isSimPrimary: true,
+      };
+    case 'DELIVERY_CONFIRM':
+      return {
+        badgeText: '第 ② 次决定 · 整单交付确认',
+        primaryLabel: '一次确认整单交付',
+        primaryAction: 'CONFIRM',
+        secondaryLabel: '返回修改',
+        secondaryAction: 'RETURN_TO_FIX',
+        cancelLabel: '取消本轮',
+        cancelAction: 'CANCEL_DELIVERY',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
+    case 'OWNER_ACCEPTANCE':
+      return {
+        badgeText: '第 ③ 次决定 · 本人亲自验收',
+        primaryLabel: '验收通过，完成任务',
+        primaryAction: 'CONFIRM',
+        secondaryLabel: '验收不通过，补充失败场景',
+        secondaryAction: 'RETURN_TO_FIX',
+        cancelLabel: '保留现场待复核',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
+    default:
+      return {
+        badgeText: `待确认决定 · ${decision.decision_type}`,
+        primaryLabel: '提交当前决定',
+        primaryAction: 'CONFIRM',
+        secondaryLabel: '退回修改',
+        secondaryAction: 'REJECT_REPLAN',
+        cancelLabel: '取消',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
+  }
+}

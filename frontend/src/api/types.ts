@@ -1,3 +1,10 @@
+import type {
+  EmergencyHaltStop,
+  ExternalSourceInput,
+  NextRevisionDraftData,
+  PlanVersionDetail,
+} from './writeTypes';
+
 export interface Actor {
   id: string;
   name: string;
@@ -109,8 +116,9 @@ export type ACStatus = 'PASS' | 'FAIL' | 'INSUFFICIENT_EVIDENCE' | 'NOT_RUN' | s
 export interface AcceptanceCriterion {
   id: string;
   title: string;
-  status: ACStatus;
+  status?: ACStatus;
   evidence?: string;
+  expected?: string;
   method?: string;
 }
 
@@ -125,6 +133,9 @@ export interface TaskDetailCore {
   state_version: number;
   can_decide: boolean;
   readonly_workspace_only: boolean;
+  active_run_id?: string | null;
+  current_revision_id?: string;
+  review_required?: boolean | null;
 }
 
 export interface TaskRevisionDetail {
@@ -132,9 +143,18 @@ export interface TaskRevisionDetail {
   revision_no: number;
   goal: string;
   pinned_policy_release_id: string;
+  workflow_release_id?: string | null;
+  parent_revision_id?: string | null;
+  delivery_mode?: 'SIMULATION' | 'REAL' | string | null;
   fix_rounds_used: number;
   fix_rounds_limit: number;
   acceptance_criteria: AcceptanceCriterion[];
+  change_reason?: string | null;
+  task_type?: string | null;
+  primary_source?: ExternalSourceInput | null;
+  extra_sources?: ExternalSourceInput[];
+  split_from_task_id?: string | null;
+  split_reason?: string | null;
 }
 
 export interface TaskRunDetail {
@@ -144,6 +164,8 @@ export interface TaskRunDetail {
   status: string;
   attempt_fence_token: number;
   summary: string;
+  approved_plan_id?: string | null;
+  testing_started_at?: string | null;
 }
 
 export interface OpenDecision {
@@ -152,6 +174,10 @@ export interface OpenDecision {
   title: string;
   todo_version: number;
   binding_hash: string;
+  target_ref?: string | null;
+  run_id?: string;
+  revision_id?: string;
+  expires_at?: string | null;
 }
 
 export interface ArtifactItem {
@@ -196,6 +222,10 @@ export interface TaskDetailResponse {
   artifacts: ArtifactItem[];
   delivery_repositories: DeliveryRepoItem[];
   available_actions?: string[];
+  plan_versions?: PlanVersionDetail[];
+  missing_admission_items?: string[];
+  emergency_halts?: EmergencyHaltStop[];
+  next_revision_draft?: NextRevisionDraftData | null;
 }
 
 export interface TimelineEvent {
@@ -234,12 +264,15 @@ export interface ProjectRepoReadiness {
   target_branch: string;
   node: string;
   status: string;
+  baseline?: string | null;
 }
 
 export interface ProjectCheckItem {
+  key?: string;
   name: string;
   kind: 'MANDATORY' | 'PROJECT_OPTIONAL' | string;
   enabled: boolean;
+  description?: string;
 }
 
 export interface ProjectReadinessResponse {
@@ -250,6 +283,7 @@ export interface ProjectReadinessResponse {
   policy_updated_at?: string;
   readiness_status: string;
   blocking_reasons?: string[];
+  emergency_halts?: EmergencyHaltStop[];
   repositories: ProjectRepoReadiness[];
   checks: ProjectCheckItem[];
 }
@@ -288,7 +322,7 @@ export interface SseTodoUpdatedPayload {
   action?: string;
 }
 
-export type NavView = 'workbench' | 'task' | 'delivery' | 'project' | 'admin';
+export type NavView = 'workbench' | 'create' | 'task' | 'delivery' | 'project' | 'admin';
 export type TaskSubTab = 'overview' | 'plan' | 'verify' | 'delivery' | 'timeline';
 
 export interface RevocationNotice {

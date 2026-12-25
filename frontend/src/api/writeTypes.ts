@@ -1,0 +1,274 @@
+export interface ExternalSourceInput {
+  system: string;
+  space: string;
+  kind: string;
+  external_id: string;
+}
+
+export interface AcceptanceCriterionDraft {
+  id: string;
+  title: string;
+  expected: string;
+}
+
+export interface DuplicateSourceMatch {
+  task_id: string;
+  project_id: string;
+  title: string;
+  owner_name: string;
+  stage_label: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Create (additionalProperties: false) */
+export interface CreateTaskDraftRequest {
+  project_id: string;
+  title: string;
+  goal: string;
+  task_type?: string | null;
+  acceptance_criteria?: AcceptanceCriterionDraft[];
+  primary_source?: ExternalSourceInput | null;
+  extra_sources?: ExternalSourceInput[];
+  split_from_task_id?: string | null;
+  split_reason?: string | null;
+}
+
+/** 对齐 ff1da0f OpenAPI DraftResult */
+export interface CreateTaskDraftResponse {
+  task_id: string;
+  revision_id: string;
+  state_version: number;
+  status: 'DRAFT' | 'ADMISSION_BLOCKED' | string;
+  missing_admission_items: string[];
+}
+
+/** 对齐 ff1da0f OpenAPI Patch (additionalProperties: false) */
+export interface UpdateTaskDraftRequest {
+  expected_state_version: number;
+  title?: string | null;
+  goal?: string | null;
+  task_type?: string | null;
+  acceptance_criteria?: AcceptanceCriterionDraft[] | null;
+  primary_source?: ExternalSourceInput | null;
+  extra_sources?: ExternalSourceInput[];
+  split_from_task_id?: string | null;
+  split_reason?: string | null;
+}
+
+export type UpdateTaskDraftResponse = CreateTaskDraftResponse;
+
+/** 对齐 ff1da0f OpenAPI Submit (additionalProperties: false) */
+export interface SubmitRevisionRequest {
+  expected_state_version: number;
+  mode: 'SUBMIT_INITIAL' | 'SWITCH_NEW_REVISION';
+  goal: string;
+  acceptance_criteria: AcceptanceCriterionDraft[];
+  change_reason?: string | null;
+  delivery_mode: 'SIMULATION' | 'REAL';
+}
+
+/** 对齐 ff1da0f OpenAPI Started */
+export interface SubmitRevisionResponse {
+  task_id: string;
+  revision_id: string;
+  run_id: string;
+  state_version: number;
+  pinned_policy_release_id: string;
+  workflow_release_id: string;
+  operation_id: string;
+}
+
+/** 对齐 ff1da0f OpenAPI NextDraft (additionalProperties: false) */
+export interface NextRevisionDraftRequest {
+  goal: string;
+  acceptance_criteria: AcceptanceCriterionDraft[];
+  change_reason?: string | null;
+  expected_state_version?: number | null;
+}
+
+/** 对齐 ff1da0f OpenAPI Saved */
+export interface NextRevisionDraftResponse {
+  task_id: string;
+  state_version: number;
+}
+
+/** 对齐 ff1da0f OpenAPI Expected */
+export interface AdmissionResumeRequest {
+  expected_state_version: number;
+}
+
+export type AdmissionResumeResponse = SubmitRevisionResponse;
+
+/** 对齐 ff1da0f OpenAPI Case */
+export interface PlanTestcaseItem {
+  id: string;
+  ac_id: string;
+  title: string;
+  steps: string[];
+  expected_result: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Plan */
+export interface PlanVersionDetail {
+  plan_version_id: string;
+  plan_no: number;
+  run_id: string;
+  plan: string;
+  testcases: PlanTestcaseItem[];
+  testcase_digest: string;
+  confirmed_repos: string[];
+  repo_baselines: Record<string, string>;
+  changed_ids: string[];
+  reason: string | null;
+  rejection_reason?: string | null;
+  status: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Binding */
+export interface DecisionBindingPayload {
+  plan_version_id: string;
+  testcase_digest: string;
+  confirmed_repos: string[];
+  repo_baselines: Record<string, string>;
+}
+
+/** 对齐 ff1da0f OpenAPI Edit (additionalProperties: false) */
+export interface UpdatePlanTestcasesRequest {
+  expected_state_version: number;
+  expected_todo_version: number;
+  testcases: PlanTestcaseItem[];
+  plan?: string | null;
+}
+
+/** 对齐 ff1da0f OpenAPI Edited */
+export interface UpdatePlanTestcasesResponse {
+  task_id: string;
+  state_version: number;
+  decision_id: string;
+  plan_version_id: string;
+  todo_version: number;
+  testcase_digest: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Supplement (additionalProperties: false) */
+export interface StepsSupplementRequest {
+  expected_state_version: number;
+  changed_testcases: Array<{
+    id: string;
+    steps: string[];
+  }>;
+  reason: string;
+}
+
+export type StepsSupplementResponse = UpdatePlanTestcasesResponse;
+
+export type DecisionActionType =
+  | 'CONFIRM'
+  | 'REJECT_REPLAN'
+  | 'CANCEL'
+  | 'CONFIRM_SIMULATION'
+  | 'RETURN_TO_FIX'
+  | 'CANCEL_DELIVERY'
+  | 'CONFIRM_NOOP_CLOSE'
+  | 'RETURN_CLARIFY';
+
+/** 对齐 ff1da0f OpenAPI Resolve (additionalProperties: false) */
+export interface ResolveDecisionRequest {
+  expected_state_version: number;
+  expected_todo_version: number;
+  action: DecisionActionType;
+  reason?: string | null;
+  payload?: DecisionBindingPayload | null;
+}
+
+/** 对齐 ff1da0f OpenAPI Resolved */
+export interface ResolveDecisionResponse {
+  decision_id: string;
+  resolution_id: string;
+  status: 'ACCEPTED' | 'APPLIED' | string;
+  state_version: number;
+  operation_id: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Toggle & Policy (additionalProperties: false) */
+export interface OptionalCheckSetting {
+  key: string;
+  enabled: boolean;
+}
+
+export interface UpdatePolicyPackRequest {
+  optional_checks: OptionalCheckSetting[];
+  change_reason: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Governed */
+export interface GovernedResponse {
+  operation_id: string;
+  updated: boolean;
+  policy_version?: string | null;
+}
+
+/** 对齐 ff1da0f OpenAPI Halt (additionalProperties: false) */
+export interface EmergencyHaltRequest {
+  scope_type: 'PROJECT' | 'GLOBAL';
+  scope_id: string;
+  active: boolean;
+  reason: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Stop */
+export interface EmergencyHaltStop {
+  scope_type: 'PROJECT' | 'GLOBAL' | string;
+  scope_id: string;
+  reason: string;
+  actor_id: string;
+  updated_at: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Budget (additionalProperties: false) */
+export interface BudgetOverrideRequest {
+  task_id: string;
+  revision_id: string;
+  extra_amount_limit: number;
+  expires_at: string;
+  reason: string;
+}
+
+/** 对齐 ff1da0f OpenAPI Node */
+export interface AdminNodeRecord {
+  node_id: string;
+  heartbeat: string;
+  capabilities: string[];
+  task_ids: string[];
+  queued: number;
+  status: 'ONLINE' | 'HEARTBEAT_TIMEOUT' | 'OFFLINE' | string;
+}
+
+/** 对齐 ff1da0f OpenAPI Audit */
+export interface AdminAuditLogRecord {
+  operation_id: string;
+  task_id: string | null;
+  project_id: string | null;
+  actor_id: string;
+  action: string;
+  created_at: string;
+}
+
+export interface NextRevisionDraftData {
+  goal: string;
+  acceptance_criteria: AcceptanceCriterionDraft[];
+  change_reason?: string | null;
+  expected_state_version?: number | null;
+}
+
+export interface TaskQueryParams {
+  project_id?: string;
+  stage?: string;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface WriteGuardState {
+  isConnectionLocked: boolean;
+  isRevoked: boolean;
+}
