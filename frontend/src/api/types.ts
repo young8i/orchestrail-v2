@@ -26,8 +26,19 @@ export interface AuthSession {
   milestone: string;
   serverTime?: string | null;
   authenticated: boolean;
-  csrfToken?: string | null;
-  loginUrl?: string | null;
+  loginUrl: string;
+}
+
+export interface CookieLoginRequest {
+  user_id: string;
+}
+
+export interface CookieLoginResponse {
+  user_id: string;
+}
+
+export interface CookieLogoutResponse {
+  logged_out: boolean;
 }
 
 export interface HealthResponse {
@@ -52,13 +63,19 @@ export interface InboxItem {
   state_version?: number;
   binding_hash: string;
   created_at?: string;
-  expires_at?: string;
+  expires_at?: string | null;
   readonly_phase_note?: string;
 }
 
 export interface InboxResponse {
   actor: Actor;
   items: InboxItem[];
+}
+
+export interface Pagination {
+  page: number;
+  page_size: number;
+  total: number;
 }
 
 export interface TaskListItem {
@@ -83,11 +100,7 @@ export interface TaskListItem {
 
 export interface TaskListResponse {
   actor: Actor;
-  pagination?: {
-    page: number;
-    page_size: number;
-    total: number;
-  };
+  pagination?: Pagination;
   tasks: TaskListItem[];
 }
 
@@ -146,10 +159,10 @@ export interface ArtifactItem {
   run_id: string;
   kind: string;
   title: string;
-  tested_commits_hash?: string;
+  tested_commits_hash?: string | null;
   sanitization_status: 'CLEAN' | 'QUARANTINED' | 'REPLACED' | string;
   visible_in_normal_view: boolean;
-  summary: string;
+  summary?: string | null;
   evidence_missing_reason?: string | null;
 }
 
@@ -169,7 +182,7 @@ export interface DeliveryRepoItem {
 }
 
 /**
- * 兼容当前 V2-1 返回（revision）与 2715c10 Wave 0 契约返回（current_revision / viewing_revision / available_actions）
+ * 对齐 0ff4173 OpenAPI Detail schema，同时兼容早期 V2-1 仅返回 revision 的格式
  */
 export interface TaskDetailResponse {
   task: TaskDetailCore;
@@ -202,15 +215,17 @@ export interface TimelineResponse {
   events: TimelineEvent[];
 }
 
+export interface DeliveriesSummary {
+  pending_confirm: number;
+  unknown_reconcile: number;
+  partial: number;
+  verified_mr: number;
+  simulated: number;
+}
+
 export interface DeliveriesResponse {
   actor: Actor;
-  summary?: {
-    pending_confirm: number;
-    unknown_reconcile: number;
-    partial: number;
-    verified_mr: number;
-    simulated: number;
-  };
+  summary?: DeliveriesSummary;
   repositories: Array<DeliveryRepoItem & { task_id: string; delivery_id: string }>;
 }
 
@@ -231,7 +246,7 @@ export interface ProjectReadinessResponse {
   project_id: string;
   name: string;
   policy_version: string;
-  policy_updated_by?: string;
+  policy_updated_by?: string | null;
   policy_updated_at?: string;
   readiness_status: string;
   blocking_reasons?: string[];

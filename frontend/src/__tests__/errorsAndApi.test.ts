@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DefaultAuthClient } from '../api/authClient';
+import { DefaultAuthClient, generateIdempotencyKey, OIDC_START_URL } from '../api/authClient';
 import { ReadOnlyApiClient } from '../api/client';
 import { ApiError, normalizeApiError } from '../api/errors';
 
@@ -90,6 +90,13 @@ describe('normalizeApiError — 2715c10 统一 error Envelope 与全量 error.co
       'SOFT_BUDGET_APPROVAL_REQUIRED',
       false,
       'op-428',
+    ],
+    [
+      500,
+      { error: { code: 'INTERNAL_ERROR', message: '内部错误', retryable: true, operation_id: 'op-500' } },
+      'INTERNAL_ERROR',
+      true,
+      'op-500',
     ],
   ])(
     'maps HTTP %i standard error envelope by error.code (%s)',
@@ -196,14 +203,16 @@ describe('DefaultAuthClient — 2715c10 GET /v2/me 角色与 6 项 capabilities 
     expect(auth.getRequestHeaders()['X-Actor-Id']).toBe('li');
   });
 
-  it('marks session unauthenticated when /v2/me returns 401', async () => {
+  it('marks session unauthenticated with default /v2/auth/oidc/start when /v2/me returns 401 without login_url', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
           error: {
             code: 'UNAUTHENTICATED',
             message: '未登录',
-            details: { login_url: '/oauth/login' },
+            retryable: false,
+            operation_id: 'op-401',
+            details: {},
           },
         }),
         { status: 401, headers: { 'content-type': 'application/json' } },
@@ -215,7 +224,86 @@ describe('DefaultAuthClient — 2715c10 GET /v2/me 角色与 6 项 capabilities 
     expect(session.mode).toBe('cookie_session');
     expect(session.authenticated).toBe(false);
     expect(session.actor).toBeNull();
-    expect(session.loginUrl).toBe('/oauth/login');
+    expect(session.loginUrl).toBe(OIDC_START_URL);
+    expect(auth.getRequestHeaders()['X-CSRF-Token']).toBeUndefined();
+    expect(auth.getRequestHeaders()['X-Actor-Id']).toBeUndefined();
+  });
+
+  it('supports same-origin Cookie login/logout with unique valid Idempotency-Key (1-128 non-whitespace chars)', async () => {
+    const k1 = generateIdempotencyKey('login');
+    const k2 = generateIdempotencyKey('login');
+    expect(k1).not.toBe(k2);
+    expect(k1.length).toBeGreaterThanOrEqual(1);
+    expect(k1.length).toBeLessThanOrEqual(128);
+    expect(/\s/.test(k1)).toBe(false);
+
+    const capturedKeys: string[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url === '/v2/auth/login') {
+        expect(init?.method).toBe('POST');
+        expect(init?.credentials).toBe('include');
+        expect(JSON.parse(String(init?.body))).toEqual({ user_id: 'wang' });
+        capturedKeys.push(headers['Idempotency-Key'] ?? '');
+        return new Response(JSON.stringify({ user_id: 'wang' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/v2/me') {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'wang',
+              name: '王工',
+              email: 'wang@corp.internal',
+              dept: '订单交易组',
+              org_id: 'org-1',
+            },
+            roles: ['DEVELOPER'],
+            capabilities: {
+              can_create_task: true,
+              can_manage_project_policy: false,
+              can_trigger_emergency_halt: false,
+              can_verify_ops_safe_stop: false,
+              can_review_quarantine: false,
+              can_view_audit_logs: false,
+            },
+            milestone: 'V2-1',
+            server_time: '2026-12-25T10:30:00Z',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/v2/auth/logout') {
+        expect(init?.method).toBe('POST');
+        expect(init?.credentials).toBe('include');
+        capturedKeys.push(headers['Idempotency-Key'] ?? '');
+        return new Response(JSON.stringify({ logged_out: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const auth = new DefaultAuthClient({ fetchImpl: fetchMock });
+    const loggedIn = await auth.loginWithCookie('wang');
+    expect(loggedIn.mode).toBe('cookie_session');
+    expect(loggedIn.authenticated).toBe(true);
+    expect(loggedIn.actor?.id).toBe('wang');
+
+    const loggedOut = await auth.logout();
+    expect(loggedOut.authenticated).toBe(false);
+    expect(loggedOut.actor).toBeNull();
+
+    expect(capturedKeys).toHaveLength(2);
+    for (const key of capturedKeys) {
+      expect(key.length).toBeGreaterThanOrEqual(1);
+      expect(key.length).toBeLessThanOrEqual(128);
+      expect(/\s/.test(key)).toBe(false);
+    }
+    expect(capturedKeys[0]).not.toBe(capturedKeys[1]);
   });
 });
 

@@ -5,7 +5,7 @@ import { useWorkspace } from '../state/workspaceStore';
 type DeliveryFilter = 'all' | 'pending' | 'verified' | 'noop';
 
 export function DeliveryCenterView() {
-  const { authSession, deliveries, openTask, refreshAll } = useWorkspace();
+  const { authSession, deliveries, deliveriesSummary, openTask, refreshAll } = useWorkspace();
   const [filter, setFilter] = useState<DeliveryFilter>('all');
 
   const actorName = authSession.actor?.name ?? '当前用户';
@@ -32,6 +32,11 @@ export function DeliveryCenterView() {
             <span>
               仅索引 {actorName} 本人可访问任务的逐仓交付台账（来自 <span className="mono">/v2/deliveries</span>）
             </span>
+            {deliveriesSummary ? (
+              <span className="code-chip">
+                待确认 {deliveriesSummary.pending_confirm} · 已核实 MR {deliveriesSummary.verified_mr} · 待对账 {deliveriesSummary.unknown_reconcile} · 模拟 {deliveriesSummary.simulated}
+              </span>
+            ) : null}
           </div>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refreshAll()}>

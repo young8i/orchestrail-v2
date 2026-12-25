@@ -585,4 +585,200 @@ describe('WorkspaceProvider + App — 撤权即时清空、断线禁提交与双
     expect(screen.queryByText('仅王工可见的受控测试证据正文')).not.toBeInTheDocument();
     expect(screen.queryByTestId('decision-card')).not.toBeInTheDocument();
   });
+
+  it('handles 401 login guidance -> Cookie login -> SSE -> logout full state wipe', async () => {
+    const user = userEvent.setup();
+    let cookieUser: string | null = null;
+    const streamCloseSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/v2/auth/login') {
+        const body = JSON.parse(String(init?.body)) as { user_id: string };
+        cookieUser = body.user_id;
+        return new Response(JSON.stringify({ user_id: cookieUser }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/v2/auth/logout') {
+        cookieUser = null;
+        return new Response(JSON.stringify({ logged_out: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/v2/me') {
+        if (!cookieUser) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'UNAUTHENTICATED',
+                message: '未登录',
+                retryable: false,
+                operation_id: 'op-401',
+                details: {},
+              },
+            }),
+            { status: 401, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: cookieUser,
+              name: cookieUser === 'wang' ? '王工' : '运维值守',
+              email: `${cookieUser}@corp.internal`,
+              dept: '订单交易组',
+              org_id: 'org-1',
+            },
+            roles: [cookieUser === 'ops' ? 'OPS' : 'DEVELOPER'],
+            capabilities: {
+              can_create_task: cookieUser !== 'ops',
+              can_manage_project_policy: false,
+              can_trigger_emergency_halt: false,
+              can_verify_ops_safe_stop: cookieUser === 'ops',
+              can_review_quarantine: false,
+              can_view_audit_logs: false,
+            },
+            milestone: 'V2-1',
+            server_time: '2026-12-25T10:30:00Z',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/v2/health') {
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            milestone: 'V2-1',
+            mode: 'READ_ONLY_WORKSPACE',
+            git_delivery_integration: 'BUILTIN_CONTROLLED_GIT_AND_GITLAB_API',
+            external_mcp_required: false,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (!cookieUser) {
+        return new Response(
+          JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: '未登录', retryable: false, operation_id: 'op-401', details: {} } }),
+          { status: 401, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/v2/inbox') {
+        return new Response(JSON.stringify({ actor: { id: 'wang', name: '王工', dept: '订单交易组' }, items: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/v2/tasks') {
+        return new Response(
+          JSON.stringify({
+            actor: { id: 'wang', name: '王工', dept: '订单交易组' },
+            pagination: { page: 1, page_size: 20, total: 1 },
+            tasks: [
+              {
+                id: 'TASK-1024',
+                project_id: 'mall-core',
+                owner_user_id: 'wang',
+                owner_name: '王工',
+                title: WANG_TASK_DETAIL.task.title,
+                external_source: 'JIRA-4812',
+                current_revision_id: 'REV-1024-1',
+                revision_no: 1,
+                active_run_id: 'RUN-1024-2',
+                stage_label: '待确认整单交付',
+                state_version: 8,
+                runs_count: 2,
+                fix_rounds_used: 1,
+                fix_rounds_limit: 3,
+                access_revoked: false,
+                blocked_reason: null,
+                updated_at: '2026-12-25T10:28:00Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/v2/deliveries') {
+        return new Response(
+          JSON.stringify({
+            actor: { id: 'wang', name: '王工', dept: '订单交易组' },
+            summary: { pending_confirm: 1, unknown_reconcile: 0, partial: 0, verified_mr: 0, simulated: 0 },
+            repositories: [],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/v2/projects/mall-core/readiness') {
+        return new Response(
+          JSON.stringify({
+            project_id: 'mall-core',
+            name: '核心商城项目',
+            policy_version: 'policy-v2.4',
+            policy_updated_by: null,
+            policy_updated_at: '2026-12-25T10:00:00Z',
+            readiness_status: 'READY',
+            blocking_reasons: [],
+            repositories: [],
+            checks: [],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/v2/tasks/TASK-1024') {
+        return new Response(JSON.stringify(WANG_TASK_DETAIL), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.includes('/timeline')) {
+        return new Response(
+          JSON.stringify({ task_id: 'TASK-1024', last_sequence: 1, has_more: false, events: [] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/events')) {
+        return createControlledSseResponse().response;
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const authClient = new DefaultAuthClient({ fetchImpl: fetchMock });
+    const apiClient = new ReadOnlyApiClient({ authClient, fetchImpl: fetchMock });
+
+    render(
+      <App
+        authClient={authClient}
+        apiClient={apiClient}
+        initialView="task"
+        createEventStream={(opts) => {
+          const stream = new TaskEventStream({ ...opts, fetchImpl: fetchMock });
+          const closeSpy = vi.spyOn(stream, 'close');
+          streamCloseSpies.push(closeSpy);
+          return stream;
+        }}
+      />,
+    );
+
+    // 1. 初始 401 展示登录引导页（快捷登录 wang/li/ops + OIDC 入口）
+    await screen.findByTestId('unauthenticated-view');
+    expect(screen.getByTestId('oidc-login-link')).toHaveAttribute('href', '/v2/auth/oidc/start');
+    expect(document.querySelector('[data-cookie-login="wang"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-cookie-login="li"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-cookie-login="ops"]')).toBeInTheDocument();
+
+    // 2. 点击登录王工 -> 加载任务与建立 SSE
+    await user.click(document.querySelector('[data-cookie-login="wang"]') as HTMLElement);
+    await screen.findByText('仅王工可见的受控测试证据正文');
+    expect(screen.getByTestId('cookie-session-badge')).toHaveTextContent('Cookie 会话 · 王工');
+    expect(streamCloseSpies.length).toBeGreaterThanOrEqual(1);
+
+    // 3. 点击退出登录 -> 立即关闭 SSE、彻底清空任务 DOM 并回到 401 登录引导态
+    await user.click(screen.getByTestId('logout-btn'));
+    await screen.findByTestId('unauthenticated-view');
+    expect(streamCloseSpies[streamCloseSpies.length - 1]).toHaveBeenCalled();
+    expect(screen.queryByText('仅王工可见的受控测试证据正文')).not.toBeInTheDocument();
+    expect(screen.queryByText('订单列表按完整订单号精确查询')).not.toBeInTheDocument();
+  });
 });

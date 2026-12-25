@@ -23,8 +23,10 @@ export interface ContractErrorEnvelope {
 }
 
 export interface ApiErrorDetails {
-  current_state_version?: number;
-  expected_state_version?: number;
+  current_state_version?: number | null;
+  current_todo_version?: number | null;
+  expected_state_version?: number | null;
+  expected_todo_version?: number | null;
   missing_items?: string[];
   [key: string]: unknown;
 }
@@ -60,6 +62,7 @@ export type KnownErrorCode =
   | 'SAFE_STOP_EVIDENCE_REQUIRED'
   | 'EMERGENCY_HALT_ACTIVE'
   | 'SOFT_BUDGET_APPROVAL_REQUIRED'
+  | 'INTERNAL_ERROR'
   | 'VALIDATION_ERROR'
   | 'NETWORK_ERROR';
 
@@ -199,6 +202,11 @@ const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
     title: '触发项目软预算限额，需申请单次额度放行',
     guidance: '请核对估算用途与当前限额，经既有预算审批机制获批单次软额度后继续。',
     defaultRetryable: false,
+  },
+  INTERNAL_ERROR: {
+    title: '控制面服务内部异常',
+    guidance: '请稍后重试；若持续报错请携带 operation_id 联系平台运维排查。',
+    defaultRetryable: true,
   },
   VALIDATION_ERROR: {
     title: '请求参数或字段校验未通过',
@@ -360,6 +368,8 @@ function defaultCodeForStatus(status: number): string {
       return 'VALIDATION_ERROR';
     case 428:
       return 'SOFT_BUDGET_APPROVAL_REQUIRED';
+    case 500:
+      return 'INTERNAL_ERROR';
     default:
       return `HTTP_${status}`;
   }

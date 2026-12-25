@@ -15,6 +15,7 @@ import type {
   ArtifactItem,
   AuthSession,
   DeliveriesResponse,
+  DeliveriesSummary,
   HealthResponse,
   InboxItem,
   NavView,
@@ -29,6 +30,7 @@ import type {
   TaskSubTab,
   TimelineEvent,
 } from '../api/types';
+import { EMPTY_CAPABILITIES, OIDC_START_URL } from '../api/authClient';
 import { TaskEventStream, type SseStatusMeta } from '../sse/taskEventStream';
 
 const QUARANTINED_MEMORY_PLACEHOLDER = '原始材料已隔离，普通入口不可查看或下载。';
@@ -57,6 +59,8 @@ export function sanitizeArtifactsForMemory(artifacts: ArtifactItem[]): ArtifactI
 export interface WorkspaceContextValue {
   authSession: AuthSession;
   authReady: boolean;
+  authBusy: boolean;
+  authError: ApiError | null;
   knownSandboxActors: ReturnType<AuthClient['getKnownSandboxActors']>;
   activeView: NavView;
   activeTaskId: string | null;
@@ -68,6 +72,7 @@ export interface WorkspaceContextValue {
   taskDetail: TaskDetailResponse | null;
   timeline: TimelineEvent[];
   deliveries: DeliveriesResponse['repositories'];
+  deliveriesSummary: DeliveriesSummary | null;
   projectReadiness: ProjectReadinessResponse | null;
   sseState: SseConnectionState;
   sseMeta: SseStatusMeta;
@@ -81,6 +86,8 @@ export interface WorkspaceContextValue {
   setTaskSubTab: (tab: TaskSubTab) => void;
   openTask: (taskId: string, tab?: TaskSubTab) => void;
   switchSandboxActor: (actorId: string) => void;
+  loginWithCookie: (userId: string) => Promise<void>;
+  logout: () => Promise<void>;
   refreshAll: () => Promise<void>;
   reconnectSse: () => void;
   dismissError: () => void;
@@ -149,6 +156,8 @@ export function WorkspaceProvider({
 
   const [authSession, setAuthSession] = useState<AuthSession>(() => authClient.getSession());
   const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<ApiError | null>(null);
 
   const [activeView, setActiveViewState] = useState<NavView>(initialView ?? initialRoute.view);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(
@@ -163,6 +172,7 @@ export function WorkspaceProvider({
   const [taskDetail, setTaskDetail] = useState<TaskDetailResponse | null>(null);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveriesResponse['repositories']>([]);
+  const [deliveriesSummary, setDeliveriesSummary] = useState<DeliveriesSummary | null>(null);
   const [projectReadiness, setProjectReadiness] = useState<ProjectReadinessResponse | null>(null);
 
   const [sseState, setSseState] = useState<SseConnectionState>('idle');
@@ -182,6 +192,26 @@ export function WorkspaceProvider({
       streamRef.current = null;
     }
   }, []);
+
+  /**
+   * 彻底清空全部工作区内存状态（登出、401 失效或切换联调账号时调用，确保零残留）
+   */
+  const wipeAllWorkspaceMemory = useCallback(() => {
+    closeActiveStream();
+    setTaskDetail(null);
+    setTimeline([]);
+    setInbox([]);
+    setTasks([]);
+    setDeliveries([]);
+    setDeliveriesSummary(null);
+    setProjectReadiness(null);
+    setRevocationNotice(null);
+    setGlobalError(null);
+    setSseState('idle');
+    setSseMeta({ attempt: 0 });
+    setNeedsAuthoritativeSync(false);
+    setActiveTaskId(null);
+  }, [closeActiveStream]);
 
   /**
    * 立即清除内存中所有与受限任务相关的正文、证据、时间线与待办/列表条目，并停止 SSE 重试。
@@ -238,19 +268,24 @@ export function WorkspaceProvider({
           return;
         }
         if (err.isUnauthorized) {
-          closeActiveStream();
-          setTaskDetail(null);
-          setTimeline([]);
-          setInbox([]);
-          setTasks([]);
-          setDeliveries([]);
-          setGlobalError(err);
+          epochRef.current += 1;
+          wipeAllWorkspaceMemory();
+          setAuthSession((prev) => ({
+            ...prev,
+            mode: 'cookie_session',
+            actor: null,
+            roles: [],
+            capabilities: { ...EMPTY_CAPABILITIES },
+            authenticated: false,
+            loginUrl: prev.loginUrl || OIDC_START_URL,
+          }));
+          setAuthError(err);
           return;
         }
         setGlobalError(err);
       },
     });
-  }, [apiClient, clearSensitiveTaskStateAndRevoke, closeActiveStream]);
+  }, [apiClient, clearSensitiveTaskStateAndRevoke, wipeAllWorkspaceMemory]);
 
   const loadWorkspaceLists = useCallback(
     async (epoch: number) => {
@@ -280,6 +315,7 @@ export function WorkspaceProvider({
       }
       if (deliveriesRes.status === 'fulfilled') {
         setDeliveries(deliveriesRes.value.repositories);
+        setDeliveriesSummary(deliveriesRes.value.summary ?? null);
         anySuccess = true;
       }
       if (readinessRes.status === 'fulfilled') {
@@ -344,12 +380,7 @@ export function WorkspaceProvider({
   useEffect(() => {
     if (!authReady) return;
     if (!authSession.authenticated || !authSession.actor) {
-      closeActiveStream();
-      setTaskDetail(null);
-      setTimeline([]);
-      setInbox([]);
-      setTasks([]);
-      setDeliveries([]);
+      wipeAllWorkspaceMemory();
       return;
     }
 
@@ -561,22 +592,78 @@ export function WorkspaceProvider({
   const switchSandboxActor = useCallback(
     (actorId: string) => {
       epochRef.current += 1;
-      closeActiveStream();
-      setTaskDetail(null);
-      setTimeline([]);
-      setInbox([]);
-      setTasks([]);
-      setDeliveries([]);
-      setRevocationNotice(null);
-      setGlobalError(null);
-      setSseState('idle');
-      setNeedsAuthoritativeSync(false);
-      setActiveTaskId(null);
+      wipeAllWorkspaceMemory();
+      setAuthError(null);
       const nextSession = authClient.switchSandboxActor(actorId);
       setAuthSession({ ...nextSession });
     },
-    [authClient, closeActiveStream],
+    [authClient, wipeAllWorkspaceMemory],
   );
+
+  /**
+   * 同源 Cookie 沙箱登录（POST /v2/auth/login + 唯一 Idempotency-Key -> GET /v2/me）。
+   */
+  const loginWithCookie = useCallback(
+    async (userId: string) => {
+      epochRef.current += 1;
+      wipeAllWorkspaceMemory();
+      setAuthBusy(true);
+      setAuthError(null);
+      try {
+        const nextSession = await authClient.loginWithCookie(userId);
+        setAuthSession({ ...nextSession });
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setAuthError(err);
+        } else {
+          setAuthError(
+            new ApiError({
+              status: 0,
+              code: 'NETWORK_ERROR',
+              serverMessage: err instanceof Error ? err.message : '登录请求失败',
+              userMessage: '登录请求未能连接到控制面服务。',
+              guidance: '请检查本地后端服务是否已启动，或改用 OIDC 登录入口。',
+              retryable: true,
+              operationId: null,
+            }),
+          );
+        }
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [authClient, wipeAllWorkspaceMemory],
+  );
+
+  /**
+   * 同源 Cookie 登出：立即关闭 SSE、彻底清空内存与 DOM 任务状态，并调用 POST /v2/auth/logout。
+   */
+  const logout = useCallback(async () => {
+    epochRef.current += 1;
+    wipeAllWorkspaceMemory();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const nextSession = await authClient.logout();
+      setAuthSession({ ...nextSession });
+    } catch (err) {
+      setAuthSession({
+        mode: 'cookie_session',
+        actor: null,
+        roles: [],
+        capabilities: { ...EMPTY_CAPABILITIES },
+        milestone: authSession.milestone || 'V2-1',
+        serverTime: null,
+        authenticated: false,
+        loginUrl: OIDC_START_URL,
+      });
+      if (err instanceof ApiError) {
+        setAuthError(err);
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [authClient, authSession.milestone, wipeAllWorkspaceMemory]);
 
   const refreshAll = useCallback(async () => {
     if (!authSession.authenticated || !authSession.actor) {
@@ -628,6 +715,8 @@ export function WorkspaceProvider({
   const value: WorkspaceContextValue = {
     authSession,
     authReady,
+    authBusy,
+    authError,
     knownSandboxActors: authClient.getKnownSandboxActors(),
     activeView,
     activeTaskId,
@@ -639,6 +728,7 @@ export function WorkspaceProvider({
     taskDetail,
     timeline,
     deliveries,
+    deliveriesSummary,
     projectReadiness,
     sseState,
     sseMeta,
@@ -650,6 +740,8 @@ export function WorkspaceProvider({
     setTaskSubTab,
     openTask,
     switchSandboxActor,
+    loginWithCookie,
+    logout,
     refreshAll,
     reconnectSse,
     dismissError,

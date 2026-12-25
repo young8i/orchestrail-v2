@@ -34,6 +34,11 @@ export function ProjectSpaceView() {
             <span>
               当前生效规则：<span className="code-chip">{projectReadiness?.policy_version ?? '—'}</span>
             </span>
+            {projectReadiness?.blocking_reasons && projectReadiness.blocking_reasons.length > 0 ? (
+              <span className="badge badge-warn">
+                阻塞项：{projectReadiness.blocking_reasons.join('；')}
+              </span>
+            ) : null}
           </div>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refreshAll()}>

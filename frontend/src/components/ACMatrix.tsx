@@ -219,7 +219,9 @@ export function ACMatrix({
                       ✓ 脱敏复查通过
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{art.summary}</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                    {art.summary ?? '已通过脱敏复查'}
+                  </div>
                   <div
                     className="mono"
                     style={{
