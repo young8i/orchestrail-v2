@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Orchestrail V2-1 · 只读任务工作区</title>
+<style>
+  :root {
+    --bg-canvas: #FFFFFF;
+    --bg-sidebar: #F7F8FA;
+    --bg-focus: #F7F9FC;
+    --bg-subtle: #EEF1F5;
+    --border-hairline: #E5E9F0;
+    --border-strong: #CBD3DF;
+    --text-primary: #111827;
+    --text-secondary: #374151;
+    --text-muted: #525B69;
+    --accent: #1D4ED8;
+    --accent-soft: #EFF6FF;
+    --ok: #0F766E;
+    --warn: #B45309;
+    --warn-soft: #FFFBEB;
+    --danger: #B91C1C;
+    --danger-soft: #FEF2F2;
+    --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 1.6; color: var(--text-primary); background: var(--bg-canvas); }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+  .side { background: var(--bg-sidebar); border-right: 1px solid var(--border-hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .nav-btn { width: 100%; text-align: left; border: none; background: none; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--text-secondary); font-weight: 500; }
+  .nav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .topbar { height: 54px; border-bottom: 1px solid var(--border-hairline); padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .main { padding: 20px 28px 40px; max-width: 1180px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: var(--bg-subtle); color: var(--text-secondary); }
+  .badge-accent { background: var(--accent-soft); color: var(--accent); }
+  .badge-danger { background: var(--danger-soft); color: var(--danger); }
+  .badge-warn { background: var(--warn-soft); color: var(--warn); }
+  .st-ok { color: var(--ok); font-weight: 500; }
+  .st-danger { color: var(--danger); font-weight: 600; }
+  .st-muted { color: var(--text-muted); }
+  .btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: #fff; cursor: pointer; font-size: 13px; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .section { padding: 16px 0; border-bottom: 1px solid var(--border-hairline); }
+  .section:last-child { border-bottom: none; }
+  .banner { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 13px; }
+  .banner-danger { background: var(--danger-soft); color: var(--danger); }
+  .banner-info { background: var(--bg-focus); color: var(--text-secondary); border: 1px solid var(--border-hairline); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th { text-align: left; background: var(--bg-focus); color: var(--text-muted); font-weight: 500; padding: 8px 10px; }
+  td { padding: 10px; border-bottom: 1px solid var(--border-hairline); vertical-align: top; }
+  @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } .side { display: none; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div style="font-weight:600;padding:4px 8px;">Orchestrail <span class="mono" style="color:var(--text-muted);font-size:12px;">V2-1</span></div>
+    <button class="nav-btn active" id="navWorkbench" onclick="loadWorkbench()">工作台（本人）</button>
+    <button class="nav-btn" id="navTask1024" onclick="loadTask('TASK-1024')">TASK-1024（王工）</button>
+    <button class="nav-btn" id="navTask1025" onclick="loadTask('TASK-1025')">TASK-1025（李工）</button>
+    <button class="nav-btn" id="navDelivery" onclick="loadDeliveries()">交付中心（只读）</button>
+    <button class="nav-btn" id="navProject" onclick="loadProject()">项目空间（只读）</button>
+    <div style="margin-top:auto;font-size:12px;color:var(--text-muted);padding:8px;border-top:1px solid var(--border-hairline);">
+      V2-1 只读模式：零执行启动、零外部写入；内置受控 Git 推送将于 V2-3 启用。
+    </div>
+  </aside>
+  <div>
+    <header class="topbar">
+      <div style="font-weight:600;" id="crumb">工作台</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--text-muted);">当前登录人</span>
+        <button class="btn" id="btnWang" onclick="switchActor('wang')">王工</button>
+        <button class="btn" id="btnLi" onclick="switchActor('li')">李工</button>
+        <button class="btn" onclick="toggleWangRevoke()">切换王工撤权态</button>
+      </div>
+    </header>
+    <main class="main" id="main">加载中...</main>
+  </div>
+</div>
+<script>
+let actor = 'wang';
+let wangRevoked = false;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'X-Actor-Id': actor, 'Content-Type': 'application/json', ...(opts.headers || {}) }
+  });
+  const data = await res.json();
+  return { status: res.status, data };
+}
+
+function setActiveNav(id) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.id === id));
+}
+
+function switchActor(next) {
+  actor = next;
+  document.getElementById('btnWang').classList.toggle('btn-primary', actor === 'wang');
+  document.getElementById('btnLi').classList.toggle('btn-primary', actor === 'li');
+  loadWorkbench();
+}
+
+async function toggleWangRevoke() {
+  wangRevoked = !wangRevoked;
+  await fetch('/v2/_sandbox/access', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      user_id: 'wang',
+      task_id: 'TASK-1024',
+      can_read_material: true,
+      revoked: wangRevoked,
+      revoke_reason: wangRevoked ? 'order-api 访问权限已撤销，受限材料已即时隐藏' : null
+    })
+  });
+  loadWorkbench();
+}
+
+async function loadWorkbench() {
+  setActiveNav('navWorkbench');
+  document.getElementById('crumb').textContent = '工作台 · 本人任务与待办（V2-1 只读）';
+  const [tasksRes, inboxRes] = await Promise.all([api('/v2/tasks'), api('/v2/inbox')]);
+  const main = document.getElementById('main');
+  main.innerHTML = `
+    <div class="banner banner-info">当前由 <strong>/v2/tasks</strong> 与 <strong>/v2/inbox</strong> 实时鉴权返回：仅列 <strong>${tasksRes.data.actor.name}</strong> 本人任务，只读操作不会启动执行或触发外部写入。</div>
+    <section class="section">
+      <h2 style="margin:0 0 8px;font-size:16px;">本人待办（${inboxRes.data.items.length}）</h2>
+      ${inboxRes.data.items.length === 0 ? '<p class="st-muted">当前无可访问待办（若已撤权，原待办保留在本人名下但不展示受限详情）。</p>' : inboxRes.data.items.map(it => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-hairline);">
+          <div><span class="badge badge-accent mono">${it.task_id}</span> <strong>${it.title}</strong> <span class="st-muted">(${it.readonly_phase_note})</span></div>
+          <button class="btn" onclick="loadTask('${it.task_id}')">只读查看</button>
+        </div>
+      `).join('')}
+    </section>
+    <section class="section">
+      <h2 style="margin:0 0 8px;font-size:16px;">本人任务列表（${tasksRes.data.tasks.length}）</h2>
+      <table>
+        <thead><tr><th>任务号</th><th>标题</th><th>状态</th><th>执行次数</th><th>自动修复</th><th>操作</th></tr></thead>
+        <tbody>
+          ${tasksRes.data.tasks.map(t => `
+            <tr>
+              <td class="mono">${t.id}</td>
+              <td>${t.title}</td>
+              <td><span class="badge ${t.access_revoked ? 'badge-danger' : 'badge-accent'}">${t.stage_label}</span></td>
+              <td class="mono">${t.runs_count}</td>
+              <td class="mono">${t.fix_rounds_used}/${t.fix_rounds_limit}</td>
+              <td><button class="btn" onclick="loadTask('${t.id}')">打开详情</button></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </section>
+  `;
+}
+
+async function loadTask(taskId) {
+  setActiveNav(taskId === 'TASK-1024' ? 'navTask1024' : 'navTask1025');
+  document.getElementById('crumb').textContent = `研发任务 / ${taskId}`;
+  const res = await api(`/v2/tasks/${taskId}`);
+  const main = document.getElementById('main');
+  if (res.status !== 200) {
+    main.innerHTML = `
+      <div class="banner banner-danger">
+        <strong>访问已阻断（HTTP ${res.status} · ${res.data.detail.code}）</strong><br/>
+        ${res.data.detail.message}
+      </div>
+      <button class="btn" onclick="loadWorkbench()">返回本人工作台</button>
+    `;
+    return;
+  }
+  const { task, revision, runs, artifacts, delivery_repositories } = res.data;
+  const tl = await api(`/v2/tasks/${taskId}/timeline`);
+  main.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+      <div>
+        <span class="badge mono">${task.id}</span>
+        <span class="badge badge-accent">${task.stage_label}</span>
+        <span class="badge">负责人 · ${task.owner_name}</span>
+        <h1 style="margin:8px 0 4px;font-size:20px;">${task.title}</h1>
+        <div class="st-muted" style="font-size:13px;">来源 ${task.external_source} · 规则 ${revision.pinned_policy_release_id} · 自动修复 ${revision.fix_rounds_used}/${revision.fix_rounds_limit}</div>
+      </div>
+      <button class="btn" onclick="loadWorkbench()">返回工作台</button>
+    </div>
+
+    <section class="section">
+      <h2 style="margin:0;font-size:15px;">历史执行记录（共 ${runs.length} 次）</h2>
+      <table>
+        <thead><tr><th>执行编号</th><th>节点</th><th>状态</th><th>说明</th></tr></thead>
+        <tbody>${runs.map(r => `<tr><td class="mono">${r.id}</td><td class="mono">${r.node_id}</td><td class="${r.status === 'FAILED' ? 'st-danger' : 'st-ok'}">${r.status}</td><td>${r.summary}</td></tr>`).join('')}</tbody>
+      </table>
+    </section>
+
+    <section class="section">
+      <h2 style="margin:0;font-size:15px;">证据与脱敏隔离记录</h2>
+      <table>
+        <thead><tr><th>材料</th><th>受测提交</th><th>脱敏状态</th><th>内容 / 缺证说明</th></tr></thead>
+        <tbody>${artifacts.map(a => `<tr><td><strong>${a.title}</strong></td><td class="mono">${a.tested_commits_hash || '—'}</td><td class="${a.sanitization_status === 'QUARANTINED' ? 'st-danger' : 'st-ok'}">${a.sanitization_status}</td><td>${a.evidence_missing_reason || a.summary}</td></tr>`).join('')}</tbody>
+      </table>
+    </section>
+
+    <section class="section">
+      <h2 style="margin:0;font-size:15px;">逐仓交付结果（含未改动仓库）</h2>
+      <table>
+        <thead><tr><th>仓库</th><th>动作</th><th>受测提交</th><th>MR</th><th>状态</th><th>说明</th></tr></thead>
+        <tbody>${delivery_repositories.map(r => `<tr><td class="mono">${r.repo_key}</td><td class="mono">${r.action_kind}</td><td class="mono">${r.tested_commit}</td><td class="mono">${r.mr_ref || '—'}</td><td>${r.repo_status}</td><td>${r.summary}</td></tr>`).join('')}</tbody>
+      </table>
+    </section>
+
+    <section class="section">
+      <h2 style="margin:0;font-size:15px;">任务时间线（单调序列）</h2>
+      <table>
+        <thead><tr><th>序号</th><th>时间</th><th>阶段</th><th>事件</th></tr></thead>
+        <tbody>${tl.data.events.map(e => `<tr><td class="mono">#${e.task_sequence}</td><td class="mono">${e.occurred_at}</td><td>${e.tag}</td><td><strong>${e.title}</strong> — ${e.detail}</td></tr>`).join('')}</tbody>
+      </table>
+    </section>
+  `;
+}
+
+async function loadDeliveries() {
+  setActiveNav('navDelivery');
+  document.getElementById('crumb').textContent = '交付中心 · 本人逐仓结果（只读）';
+  const res = await api('/v2/deliveries');
+  document.getElementById('main').innerHTML = `
+    <h1 style="margin:0 0 12px;font-size:20px;">${res.data.actor.name}的交付中心</h1>
+    <table>
+      <thead><tr><th>任务</th><th>仓库</th><th>动作</th><th>受测提交</th><th>MR</th><th>状态</th></tr></thead>
+      <tbody>${res.data.repositories.map(r => `<tr><td class="mono">${r.task_id}</td><td class="mono">${r.repo_key}</td><td class="mono">${r.action_kind}</td><td class="mono">${r.tested_commit}</td><td class="mono">${r.mr_ref || '—'}</td><td>${r.repo_status}</td></tr>`).join('')}</tbody>
+    </table>
+  `;
+}
+
+async function loadProject() {
+  setActiveNav('navProject');
+  document.getElementById('crumb').textContent = '项目空间 · 核心商城项目（只读）';
+  const res = await api('/v2/projects/mall-core/readiness');
+  document.getElementById('main').innerHTML = `
+    <h1 style="margin:0 0 8px;font-size:20px;">${res.data.name}（${res.data.project_id}）</h1>
+    <div class="st-muted">当前生效规则：<span class="mono">${res.data.policy_version}</span> · 状态：${res.data.readiness_status}</div>
+    <section class="section">
+      <h2 style="margin:0;font-size:15px;">逐仓就绪态</h2>
+      <table>
+        <thead><tr><th>仓库</th><th>目标分支</th><th>节点</th><th>状态</th></tr></thead>
+        <tbody>${res.data.repositories.map(r => `<tr><td class="mono">${r.repo_key}</td><td class="mono">${r.target_branch}</td><td class="mono">${r.node}</td><td>${r.status}</td></tr>`).join('')}</tbody>
+      </table>
+    </section>
+    <section class="section">
+      <h2 style="margin:0;font-size:15px;">平台必做与项目加选检查</h2>
+      <table>
+        <thead><tr><th>检查项</th><th>类型</th><th>状态</th></tr></thead>
+        <tbody>${res.data.checks.map(c => `<tr><td>${c.name}</td><td class="mono">${c.kind}</td><td class="st-ok">${c.enabled ? '已启用' : '停用'}</td></tr>`).join('')}</tbody>
+      </table>
+    </section>
+  `;
+}
+
+switchActor('wang');
+</script>
+</body>
+</html>

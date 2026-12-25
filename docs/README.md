@@ -1,0 +1,43 @@
+# Orchestrail V2 文档目录
+
+[工作区](../README.md) · [实施状态](../IMPLEMENTATION_STATE.md) · [工作区约定](../AGENTS.md)
+
+**了解业务**　从[核心流程](product/core-workflow.md)看一张任务如何交付。
+
+**跟进技术评审**　先看[首轮结论](decisions/open-decisions.md#首轮技术架构评审结论)和[并发模型推演](decisions/open-decisions.md#并发模型推演)，再查[隔离验证用例](architecture/verification-plan.md#首轮隔离验证)或[全部议题](decisions/open-decisions.md#技术评审议题)。
+
+## 现行产品要求
+
+| 查什么 | 主要维护文档 |
+| --- | --- |
+| 首版完整需求、非目标与里程碑排期框架 | [整合版 PRD](product/orchestrail-v2-prd.md)汇总定位、权限、主流程、Non-goals 与 V2-0 ~ V2-4 排期框架 |
+| 研发拆分与验收颗粒度 | [首版功能清单](product/orchestrail-v2-feature-list.md)按 8 大能力域列出 45 项功能、规则依据、场景与里程碑（含 3 项待确认延期项） |
+| 首版处理什么、从哪里进入 | [产品规格](product/orchestrail-v2-product-architecture-proposal.md)概括范围、入口和完成标准 |
+| 本人要做什么，何时需要另行处理 | [核心流程](product/core-workflow.md)说明正常路径和异常入口 |
+| 哪条规则适用、哪些条目停用 | [产品决策](decisions/architecture-decisions.md)按业务主题维护现行规则、编号和[试点默认值](decisions/architecture-decisions.md#试点默认值) |
+| 如何开测、复测、查看证据和验收 | [自动化测试与验收需求](product/orchestrail-v2-automated-testing.md)是正式需求 |
+| 当前状态还能做什么 | [任务状态模型](product/task-state-model.md)区分任务、需求版本、执行及各阶段的恢复条件 |
+
+规则以产品决策及正式需求为准。变更规则时从对应条目修改，再同步受影响的状态和场景。保留原有编号以便追溯。
+
+## 技术评审与验证
+
+| 文档 | 用途 |
+| --- | --- |
+| [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的问题、产品依据、首轮/二轮走查草案与评审记录 |
+| [核心技术架构 RFC](architecture/rfc-core-design.md) | 详述物理数据模型草案、V2-003 至 V2-012 工程设计、增补 API 与候选组件矩阵 |
+| [候选技术架构](architecture/technical-proposal.md) | 比较服务与编排、数据、接口、权限及交付实现 |
+| [技术验证与试点计划](architecture/verification-plan.md) | 安排演练、区分模拟与真实交付，核对阶段退出条件和试点指标 |
+| [UI 设计规范（DESIGN.md）](design/DESIGN.md) | 定义视觉北极星、色彩与排版 Token、核心业务组件语法与响应式约束 |
+| [V2-0 可交互高保真原型](design/prototype/index.html) | 自包含 HTML 原型，覆盖 5 大入口、双示例任务（王工/李工）及 S02/S04/S23/S27/S31 演练 |
+| [用户旅程与任务工作区](product/orchestrail-v2-user-journeys.md) | 用双仓订单查询评审页面与操作，数据和布局仅供评审 |
+| [业务验证场景](product/review-scenarios.md) | 按[首版必验](product/review-scenarios.md#首版必验)、[异常恢复](product/review-scenarios.md#异常恢复)、[扩展场景](product/review-scenarios.md#扩展场景)查预期行为，S 编号用于定位复现步骤 |
+
+## 历史依据与原始材料
+
+以下资料用于追溯。旧稿中的多人职责已由 [V2-102](decisions/architecture-decisions.md#v2-102) 更新。
+
+- [决策依据与备选方案](history/decision-basis.md)保留原有场景、来源和取舍。[第一、二轮评审](history/decision-review-agenda.md)保留当时的选项和讨论顺序。
+- [单人负责精简评审](history/first-release-workflow-review.md)记录已生效的变更与未采纳的延期建议。[调整前原文](history/previous-workflow.md)留存被替代的条文。
+- [采访底稿](research/orchestrail-v2-automated-testing-interview.md)与[确认大纲](research/orchestrail-v2-automated-testing-outline.md)保留原话和需求形成过程。
+- [V1 复用参考图](references/v1-reuse-map.md)是查阅相邻 V1 的唯一入口。工作区的 `archive/` 仅用于核对迁移前原文。

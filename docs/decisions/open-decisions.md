@@ -1,0 +1,246 @@
+# 技术架构评审
+
+[实施状态](../../IMPLEMENTATION_STATE.md) · [产品决策](architecture-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [候选技术架构](../architecture/technical-proposal.md) · [演练与里程碑](../architecture/verification-plan.md) · [验证场景](../product/review-scenarios.md)
+
+**4 项架构方向已签核（`V2-002`、`V2-006`、`V2-007`、`V2-013`），其余 8 项已有详细 RFC 草案待实测签核。** `V2-006` 已由需求提出人明确确认取消外部 MCP 依赖，在 V2 后端直接内置受控 Git CLI 推送与内部 GitLab REST API。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口和待补实测证据。
+
+## 首轮技术架构评审结论
+
+2026-12-25 · 根据[产品决策](architecture-decisions.md)、[测试与验收需求](../product/orchestrail-v2-automated-testing.md)和[两个示例任务](../product/orchestrail-v2-user-journeys.md)走查候选设计，并用简化模型推演并发顺序。工作区尚无应用或运行环境。本轮没有用户实测、真实写入或组件选型。
+
+**建议先验证一张任务如何从规划进入开发。** 正常路径保留创建人的[三次决定](architecture-decisions.md#v2-017)，分别为确认方案与用例、确认整单交付、亲自验收。切换窗口、重试和服务重启都不增加业务决定。
+
+| 议题 | 走查发现 | 建议优先验证 |
+| --- | --- | --- |
+| [V2-002 本人待办](#v2-002) | 只在用户操作后刷新，已打开的页面可能在撤权后继续显示材料 | 服务端维护同一待办。各入口按当前权限重新读取，收到失效通知立即隐藏受限内容，断线时禁止提交 |
+| [V2-013 并发与历史](#v2-013) | 不同请求编号可同时通过旧状态检查。事件去重也挡不住未见过的迟到结果 | 在同一事务中核对状态并更新版本。按执行归档事件，只用当前执行的连续事件更新进度 |
+| [V2-007 确认位置](#v2-007) | 原模型每次执行至多一份方案，无法表示同次执行内退回重拟 | 进入规划即占用本单执行名额。控制面独立保存确认，生效后在同一次执行中启动开发。保留编排内等待作对照 |
+
+下一步按[隔离验证用例](../architecture/verification-plan.md#首轮隔离验证)核实撤权、并发和重启。选用何种数据库、工作流引擎、对象存储与代码托管平台仍待评审。
+
+### 并发模型推演
+
+用本地 Python 脚本枚举下列顺序。每次从同一初始状态开始，不接数据库、浏览器、编排服务或仓库。计数反映模型中的错误顺序数，不能推算线上发生率。
+
+| 输入与判错条件 | 对照模型 | 建议模型 |
+| --- | --- | --- |
+| 两次启动、两次确认、确认与改版、确认与退回重拟。每组两个不同的操作标识，都针对同一初始状态，均先读后写。每组 6 种交错，共 24 种。两项都被接受即出错 | 只在读取时检查，16/24 种同时接受两项 | 写入时原子核对预期版本和状态并推进版本，0/24 种重复接受，每种仅首个有效操作生效 |
+| 当前执行 R2 收到开发事件 1、测试事件 2 及事件 2 的副本，混入旧执行 R1 的迟到事件。共 12 种不同排列。收齐后当前进度应为 R2 的测试阶段 | 去重后按到达顺序覆盖，10/12 种显示错误进度 | 按执行归档、去重，当前执行补齐缺口后按序推进，0/12 种显示错误进度 |
+| 首次命令未生效或已生效但回执丢失，分别查询原操作，再模拟同一命令被重复投递 | 假设接收方持久保存已生效的操作标识，重收时不再启动 | 两种输入各产生一次启动。标识与实际启动能否一起持久保存仍待验证 |
+
+**复算**　每组只有甲读写完再由乙读写，以及相反顺序这两种完全串行。其余 4 种都可能读到同一个旧版本，四组共 16 种。事件模型保留每个事件首次出现的位置，按到达顺序覆盖时，只有两个测试事件排在末尾的 2 种排列能显示正确进度。
+
+以 [S08](../product/review-scenarios.md#s08) 为例，王工的两个窗口都读到流程状态版本 7。窗口甲确认方案并把流程状态版本推进到 8 后，窗口乙按版本 7 切换需求的请求就失效了。若窗口乙先切换，窗口甲的旧确认也会失效。这里的 7 和 8 仅供并发检查，确认方案不会创建新需求版本。
+
+## 二轮技术架构走查结论（V2-003 ~ V2-012 评审草案）
+
+2026-12-25 · 针对其余 9 项待评审议题补齐详细工程设计，沉淀至[核心技术架构 RFC](../architecture/rfc-core-design.md)。本轮仍为书面架构设计与约束推演，尚无真实系统实测或组件选型签核，所有结论均保持**建议草案**状态，需按[分阶段验证计划](../architecture/verification-plan.md#分阶段取得证据)取得实测证据并经需求提出人确认后方能正式冻结。
+
+| 议题 | 推荐优先验证方案（草案） | 核心取舍与否决门槛 | RFC 详设 |
+| --- | --- | --- | --- |
+| [V2-003 流程与策略](#v2-003) | 内嵌不可变 `WorkflowRelease` + `PolicyPack`，首次规划冻结版本；紧急停用走独立实时拦截表 | 放弃首版引入 Julep 独立编排服务以降低双状态投影风险；编译期硬拦截任何削弱平台必做 4 项的配置 | [RFC §3.1](../architecture/rfc-core-design.md#31-v2-003-流程发布与执行策略) |
+| [V2-004 仓库授权](#v2-004) | 业务确认仓库 ∩ 本版有效授权 ∩ 实时外部权限交集；节点层仅对交集仓库挂载可写 Worktree | `repo_write_grants` 物理绑定 `revision_id`，从数据结构杜绝跨版本沿用；仅联调仓库保持只读 | [RFC §3.2](../architecture/rfc-core-design.md#32-v2-004-仓库授权与逐仓写入拦截) |
+| [V2-005 节点与恢复](#v2-005) | 首版能力匹配 + 原节点粘性绑定；以递增 `attempt_fence_token` 实现接手停写栅栏 | 放弃首版跨机热迁移（留 V2-4）；失联取消严禁凭超时放行，须有独立停机/运维核实留据 | [RFC §3.3](../architecture/rfc-core-design.md#33-v2-005-执行节点工作区恢复与停写栅栏) |
+| [V2-009 故障与修复计数](#v2-009) | 三类结果严格分流；以 `fix_round_ledger` 在首次实际自动改码前原子落账 | 同轮跨仓共享 `round_no` 只扣 1 次；环境重试（每轮同中断最多 1 次）、补证与人工改码不扣额度 | [RFC §3.4](../architecture/rfc-core-design.md#34-v2-009-测试故障三分类与跨仓自动修复精确计次) |
+| [V2-008 审查与交付绑定](#v2-008) | 独立只读 `AgentProfile` 审查完整变更；整单交付确认绑定 `binding_hash` 并在每次写入前重算 | 开发自查或缺失人工改动核对不可放行；提交/目标分支 Head 变更或批准超 24h 立即失效 | [RFC §3.5](../architecture/rfc-core-design.md#35-v2-008-独立审查隔离与交付确认强绑定) |
+| [V2-010 测试服务与重启](#v2-010) | 执行节点独立容器网络 + 平台本人鉴权反代；服务 24h 时钟独立于批准时钟 | 到期仅停容器并保留 `snapshot_manifest_ref`；重启严格按原受测提交与配置还原，不可还原则阻塞 | [RFC §3.6](../architecture/rfc-core-design.md#36-v2-010-测试服务隔离与原版本重启) |
+| [V2-011 证据与脱敏隔离](#v2-011) | 合格脱敏桶与受限隔离桶物理分离；存疑自动隔离并优先按原版补采 | 隔离原件禁止本人与开发者查看；安全人员仅受限只读且 `no-store`；本人 90d / 审计 365d 分离留存 | [RFC §3.7](../architecture/rfc-core-design.md#37-v2-011-跨轮证据链自动脱敏与隔离原件复查) |
+| [V2-006 托管与远端核对](#v2-006) | **已签核内置集成**：取消外部 MCP，在 V2 后端直接内置受控 Git CLI 推送 + 内部 GitLab REST API；`GitDeliveryPort` 物理隔离模拟与真实写入 | 凭据由交付服务受控注入，严禁暴露给 Agent 或写入工作区；超时/未知冻结后续仓库写入，严禁盲目重试或关 MR 回滚 | [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核) |
+| [V2-012 再交付与原 MR](#v2-012) | 再交付前逐仓读取原 MR 状态与远端 Head，执行开放更新 / 已合并另建 / 关闭另建 / 冲突阻塞四分支 | 严禁自动重开已关闭 MR 或覆盖他人提交；保留新旧 MR 关联与完整批准链 | [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机) |
+
+<a id="第三轮技术架构"></a>
+
+## 技术评审议题
+
+技术架构是继产品架构和业务流程后的第三个评审阶段。本阶段分批评审下列六组问题。技术评审分工不授予业务代办权。V2-002 等三位编号表示议题，V2-2 等一位编号表示[里程碑](../architecture/verification-plan.md#建议里程碑)。
+
+| 议题组 | 需要评审的问题 | 候选设计 | 状态 |
+| --- | --- | --- | --- |
+| 本人任务与并发 | [V2-002 多入口权限与待办](#v2-002) | [多入口共享待办](../architecture/technical-proposal.md#多入口共享待办) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **方向已签核**，V2-1 浏览器复验 |
+| 本人任务与并发 | [V2-013 执行历史与并发控制](#v2-013) | [执行记录与并发](../architecture/technical-proposal.md#执行记录与并发) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **方向已签核**，V2-1 真实库复验 |
+| 服务划分与方案确认 | [V2-007 方案确认与执行边界](#v2-007) | [方案确认放在哪里](../architecture/technical-proposal.md#方案确认放在哪里) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **方向已签核**（采用独立预确认 + Outbox） |
+| 服务划分与方案确认 | [V2-003 流程发布与执行策略](#v2-003) | [流程与策略版本](../architecture/technical-proposal.md#流程与策略版本) · [RFC §3.1](../architecture/rfc-core-design.md#31-v2-003-流程发布与执行策略) | 二轮草案，待实测与签核 |
+| 仓库与执行节点 | [V2-004 仓库授权与写入](#v2-004) | [逐仓写入](../architecture/technical-proposal.md#逐仓写入) · [RFC §3.2](../architecture/rfc-core-design.md#32-v2-004-仓库授权与逐仓写入拦截) | 二轮草案，待实测与签核 |
+| 仓库与执行节点 | [V2-005 执行节点、工作区与恢复](#v2-005) | [执行节点与恢复](../architecture/technical-proposal.md#执行节点与恢复) · [RFC §3.3](../architecture/rfc-core-design.md#33-v2-005-执行节点工作区恢复与停写栅栏) | 二轮草案，待实测与签核 |
+| 测试修复与独立审查 | [V2-009 测试中断与修复计数](#v2-009) | [自动修复计数](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.4](../architecture/rfc-core-design.md#34-v2-009-测试故障三分类与跨仓自动修复精确计次) | 二轮草案，待实测与签核 |
+| 测试修复与独立审查 | [V2-008 独立审查与交付确认的有效性](#v2-008) | [独立审查与交付依据](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.5](../architecture/rfc-core-design.md#35-v2-008-独立审查隔离与交付确认强绑定) | 二轮草案，待实测与签核 |
+| 测试服务与证据 | [V2-010 测试服务与原版本重启](#v2-010) | [测试服务与证据](../architecture/technical-proposal.md#测试服务与证据) · [RFC §3.6](../architecture/rfc-core-design.md#36-v2-010-测试服务隔离与原版本重启) | 二轮草案，待实测与签核 |
+| 测试服务与证据 | [V2-011 跨轮证据与脱敏](#v2-011) | [证据访问与隔离](../architecture/technical-proposal.md#证据访问与隔离) · [RFC §3.7](../architecture/rfc-core-design.md#37-v2-011-跨轮证据链自动脱敏与隔离原件复查) | 二轮草案，待实测与签核 |
+| 真实交付与再交付 | [V2-006 代码托管与远端核对](#v2-006) | [多仓交付如何避免重复写入](../architecture/technical-proposal.md#多仓交付如何避免重复写入) · [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核) | **方向已签核**（内置 Git Push + GitLab API） |
+| 真实交付与再交付 | [V2-012 再交付与 MR 关联](#v2-012) | [再交付与原 MR](../architecture/technical-proposal.md#再交付与原-mr) · [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机) | 二轮草案，待实测与签核 |
+
+S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输入和预期。重启、丢失回执、乱序、模板发布等技术实验需另记实际观察。试点初值见[产品决策](architecture-decisions.md#试点默认值)。
+
+<a id="v2-产品提案待决策"></a>
+
+## 本人任务与并发
+
+### V2-002
+
+**多入口权限与待办**　比较主动刷新与事件通知后重读。怎样让任务、材料、待办和提醒只向有权用户展示，并拒绝他人代办？
+
+**核对证据**　同项目两张单只能由各自创建人决定。验证同一外部单号、直达链接、双窗口、撤权和离线重读。对照两个账号的任务列表、可见材料、通知和操作记录，确认只读、运维及审计权限不产生代办权。
+
+参考场景　[S01](../product/review-scenarios.md#s01)、[S02](../product/review-scenarios.md#s02)、[S04](../product/review-scenarios.md#s04)、[S05](../product/review-scenarios.md#s05)、[S30](../product/review-scenarios.md#s30)、[S51](../product/review-scenarios.md#s51)　·　产品依据　[V2-035](architecture-decisions.md#v2-035) 至 [V2-037](architecture-decisions.md#v2-037)、[V2-075](architecture-decisions.md#v2-075)、[V2-101](architecture-decisions.md#v2-101)、[V2-102](architecture-decisions.md#v2-102)
+
+**首轮取舍**　王工的 TASK-1024 待确认方案，李工的 TASK-1025 待验收。即使同源，李工拿到查询单链接也不能替王工确认，王工缺席不阻塞导出单的验收。主动重读便于断线恢复，单用它无法及时处理一直打开的窗口。建议另传失效提示。若撤权后旧页面仍可读受限材料或提交决定，本项不能通过。通知协议待验证。
+
+### V2-013
+
+**执行历史与并发控制**　如何关联来源、任务、版本和执行，保证并发启动、恢复、重做和重开互不混淆？
+
+**核对证据**　保留任务、需求版本、执行和操作标识。对照同一人多单、同来源多人各一单、暂停与重做。重放重复启动、并发确认、回执丢失和旧事件，核对启动次数、已生效结果及当前状态。可恢复的暂停仍占本单名额。
+
+参考场景　[S03](../product/review-scenarios.md#s03)、[S06](../product/review-scenarios.md#s06)、[S38](../product/review-scenarios.md#s38)、[S39](../product/review-scenarios.md#s39)、[S40](../product/review-scenarios.md#s40)、[S43](../product/review-scenarios.md#s43)、[S73](../product/review-scenarios.md#s73)　·　产品依据　[V2-001](architecture-decisions.md#v2-001)、[V2-039](architecture-decisions.md#v2-039)、[V2-049](architecture-decisions.md#v2-049) 至 [V2-059](architecture-decisions.md#v2-059)、[V2-095](architecture-decisions.md#v2-095) 至 [V2-097](architecture-decisions.md#v2-097)、[V2-102](architecture-decisions.md#v2-102)
+
+**首轮取舍**　按项目或负责人互斥会挡住其他任务，按需求版本互斥又会让同单两版并行。建议按任务限制活动执行，暂停、取消未核实均保留名额。恢复沿用原执行，安全结束且本人确认重做后才另建。同一操作重试由操作标识去重，不同操作竞争由流程状态版本裁决，见[并发模型推演](#并发模型推演)。
+
+## 服务划分与方案确认
+
+### V2-007
+
+**方案确认与执行边界**　比较编排内持久等待和控制面独立预确认两种方式。退回重拟、基线变化和恢复时，如何关联方案与执行？
+
+**核对证据**　用同一任务和相同用例分别走两种候选路径。记录重拟前后版本及等待时重启的恢复点，核对方案、用例、仓库与基线。确认前业务代码写入为零，过期或重复决定不能启动实现。
+
+参考场景　[S07](../product/review-scenarios.md#s07)、[S08](../product/review-scenarios.md#s08)、[S35](../product/review-scenarios.md#s35)、[S36](../product/review-scenarios.md#s36)、[S66](../product/review-scenarios.md#s66)、[S67](../product/review-scenarios.md#s67)、[S68](../product/review-scenarios.md#s68)　·　产品依据　[V2-041](architecture-decisions.md#v2-041)、[V2-042](architecture-decisions.md#v2-042)、[V2-044](architecture-decisions.md#v2-044)、[V2-046](architecture-decisions.md#v2-046) 至 [V2-048](architecture-decisions.md#v2-048)、[V2-058](architecture-decisions.md#v2-058) 至 [V2-063](architecture-decisions.md#v2-063)
+
+**首轮取舍**　优先验证控制面独立预确认，便于在业务库追溯退回、改版和重启前后的待办。代价是必须核对已确认记录与开发命令，防止漏发或错用新版。编排内持久等待可以沿用同一等待点，需核实编排恢复后与业务待办一致。若任一路径丢失退回记录、重复开工或确认前改码，就排除该实现。
+
+### V2-003
+
+**流程发布与执行策略**　如何划分服务、编排与执行职责，分离流程模板和执行策略，校验发布与恢复？是否需要独立工具？Julep 仅为候选。
+
+**核对证据**　用相同样例回放发布前后任务，保存流程、策略和权限版本及恢复记录。新模板不改变在途执行，紧急停用即时生效。对照服务与编排的职责边界，说明确认前无写入如何保证。
+
+参考场景　[S14](../product/review-scenarios.md#s14)、[S64](../product/review-scenarios.md#s64)、[S65](../product/review-scenarios.md#s65)　·　产品依据　[V2-029](architecture-decisions.md#v2-029)、[V2-041](architecture-decisions.md#v2-041)、[V2-098](architecture-decisions.md#v2-098)
+
+**二轮走查取舍（草案）**　建议采用控制面内嵌的不可变 `WorkflowRelease` 与 `PolicyPack`（不引入 Julep 独立编排服务），通过编译期校验禁止关闭平台必做 4 项，在首次进入规划时冻结 `pinned_policy_release_id`；紧急停用通过独立实时拦截表 `emergency_halts` 旁路阻断而不改写固定版本。详见 [RFC §3.1](../architecture/rfc-core-design.md#31-v2-003-流程发布与执行策略)。
+
+## 仓库与执行节点
+
+### V2-004
+
+**仓库授权与写入**　如何在实际写入时按仓库、需求版本和操作范围校验授权？
+
+**核对证据**　分别验证已授权但未确认、已确认但未授权、授权过期或撤销、修复时涉及其他必要文件。保存各仓实际写入范围、拒绝原因和已有改动，核对补充授权不能跨需求版本沿用。
+
+参考场景　[S09](../product/review-scenarios.md#s09)、[S10](../product/review-scenarios.md#s10)、[S11](../product/review-scenarios.md#s11)、[S76](../product/review-scenarios.md#s76)、[S80](../product/review-scenarios.md#s80)　·　产品依据　[V2-020](architecture-decisions.md#v2-020)、[V2-042](architecture-decisions.md#v2-042)、[V2-044](architecture-decisions.md#v2-044)、[V2-045](architecture-decisions.md#v2-045)、[V2-067](architecture-decisions.md#v2-067)、[V2-068](architecture-decisions.md#v2-068)、[V2-099](architecture-decisions.md#v2-099)
+
+**二轮走查取舍（草案）**　建议以“已确认仓库 ∩ 本需求版本有效授权 ∩ 实时外部写权限”三者交集作为有效可写集合，`repo_write_grants` 物理绑定 `revision_id` 防止跨版沿用；执行节点只为交集内仓库挂载可写 Worktree，仅联调仓库保持只读并在工具写入钩子层二次拦截。详见 [RFC §3.2](../architecture/rfc-core-design.md#32-v2-004-仓库授权与逐仓写入拦截)。
+
+### V2-005
+
+**执行节点、工作区与恢复**　比较绑定能力匹配的节点与集中调度。如何恢复工作区和会话，证明旧执行不能再写？
+
+**核对证据**　保存节点、工作区、检查点与停写证据。节点离线不静默改投，旧执行不能再写。本人接手期间 Agent 全单停写，交还后逐仓核对差异和冲突，不丢人工改动。
+
+参考场景　[S12](../product/review-scenarios.md#s12)、[S13](../product/review-scenarios.md#s13)、[S43](../product/review-scenarios.md#s43)、[S44](../product/review-scenarios.md#s44)、[S45](../product/review-scenarios.md#s45)、[S46](../product/review-scenarios.md#s46)　·　产品依据　[V2-022](architecture-decisions.md#v2-022)、[V2-055](architecture-decisions.md#v2-055) 至 [V2-059](architecture-decisions.md#v2-059)、[V2-064](architecture-decisions.md#v2-064) 至 [V2-066](architecture-decisions.md#v2-066)
+
+**二轮走查取舍（草案）**　首版建议采用能力匹配 + 原节点粘性绑定（跨节点切换延期至 V2-4）；通过单调递增的 `attempt_fence_token` 与停写回执保证本人接手与 Agent 严格互斥；取消失联必须取得“未发外部写入 + 独立停机/运维核实留据”方释放名额。详见 [RFC §3.3](../architecture/rfc-core-design.md#33-v2-005-执行节点工作区恢复与停写栅栏)。
+
+<a id="v2-自动化测试待决策"></a>
+
+## 测试修复与独立审查
+
+### V2-009
+
+**测试中断与修复计数**　如何分类故障并在跨仓、跨执行和恢复时准确计数？
+
+**核对证据**　对照功能失败、环境中断与缺证据三类记录。跨仓同一轮自动改码只扣一次，重试、补证与环境恢复不扣，重做不重置。次数耗尽后仅本人有权时接手，交还后仍完整复测。
+
+参考场景　[S15](../product/review-scenarios.md#s15)、[S16](../product/review-scenarios.md#s16)、[S48](../product/review-scenarios.md#s48)、[S79](../product/review-scenarios.md#s79)　·　产品依据　[V2-069](architecture-decisions.md#v2-069) 至 [V2-072](architecture-decisions.md#v2-072)、[V2-091](architecture-decisions.md#v2-091)
+
+**二轮走查取舍（草案）**　建议按 `FUNCTIONAL_FAILURE`、`ENV_INTERRUPTED`、`EVIDENCE_INCOMPLETE` 三态严格分流；以 `fix_round_ledger(UNIQUE(revision_id, round_no))` 在 Agent 本轮首次实际写码前原子落账，同轮跨仓共享 `round_no` 只扣 1 次，环境重试（最多 1 次）、补证与人工改码不入账，耗尽 3 轮后锁止自动写码通道。详见 [RFC §3.4](../architecture/rfc-core-design.md#34-v2-009-测试故障三分类与跨仓自动修复精确计次)。
+
+### V2-008
+
+**独立审查与交付确认的有效性**　如何隔离开发与审查 Agent，将本人确认交付绑定到整单受测提交、目标、权限和检查依据？
+
+**核对证据**　核对开发和审查 Agent 的身份、访问范围、两仓受测提交、人工改动和检查证据。验证自查、缺权、他人操作、争议未解、提交变化和批准过期不能放行。本人三次决定分别留据。
+
+参考场景　[S17](../product/review-scenarios.md#s17)、[S18](../product/review-scenarios.md#s18)、[S22](../product/review-scenarios.md#s22)、[S25](../product/review-scenarios.md#s25)、[S50](../product/review-scenarios.md#s50)　·　产品依据　[V2-017](architecture-decisions.md#v2-017)、[V2-018](architecture-decisions.md#v2-018)、[V2-023](architecture-decisions.md#v2-023) 至 [V2-025](architecture-decisions.md#v2-025)、[V2-030](architecture-decisions.md#v2-030)、[V2-073](architecture-decisions.md#v2-073)、[V2-075](architecture-decisions.md#v2-075)、[V2-082](architecture-decisions.md#v2-082) 至 [V2-085](architecture-decisions.md#v2-085)、[V2-102](architecture-decisions.md#v2-102)
+
+**二轮走查取舍（草案）**　建议为独立审查注册只读 `AgentProfile` 与隔离会话，强制核对包含人工改动的全量逐仓提交，异议须走独立复审不可人工改判；本人整单交付确认生成强绑定的 `binding_hash`（含各仓受测提交、目标 Head、测试/审查摘要与规则版本），每次远端写入前重算比对，失效即阻断。详见 [RFC §3.5](../architecture/rfc-core-design.md#35-v2-008-独立审查隔离与交付确认强绑定)。
+
+## 测试服务与证据
+
+### V2-010
+
+**测试服务与原版本重启**　如何隔离各任务的端口、数据和访问权限，分别管理服务与证据？
+
+**核对证据**　并行运行两项任务，核对各自的端口、数据与访问范围。停服后报告仍可查。记录重启前后提交、配置、数据和就绪时间。权限变化、节点离线或材料缺失时不得以其他版本替代。
+
+参考场景　[S01](../product/review-scenarios.md#s01)、[S61](../product/review-scenarios.md#s61)、[S62](../product/review-scenarios.md#s62)　·　产品依据　[V2-030](architecture-decisions.md#v2-030)、[V2-031](architecture-decisions.md#v2-031)、[V2-089](architecture-decisions.md#v2-089)、[V2-090](architecture-decisions.md#v2-090)
+
+**二轮走查取舍（草案）**　建议按 Run 隔离容器网络并经平台鉴权反代仅向任务本人暴露验收入口；`test_service_leases` 独立维护自 `ready_at` 起算的 24h 时钟，到期仅停容器并保留 `snapshot_manifest_ref`；重启强制按原提交、配置与数据快照还原，无法还原则标明阻塞不替代最新分支。详见 [RFC §3.6](../architecture/rfc-core-design.md#36-v2-010-测试服务隔离与原版本重启)。
+
+### V2-011
+
+**跨轮证据与脱敏**　如何关联首次测试、退回和复测，核验敏感字段识别、隔离存储与副本复查？
+
+**核对证据**　从原验收条件追到用例、失败提交和复测证据。验证原件在普通入口不可见，合格副本对应原步骤和提交。保留复查、访问变化和清理依据，技术评审记录不附隔离原件。
+
+参考场景　[S19](../product/review-scenarios.md#s19)、[S20](../product/review-scenarios.md#s20)、[S31](../product/review-scenarios.md#s31)、[S86](../product/review-scenarios.md#s86)　·　产品依据　[V2-032](architecture-decisions.md#v2-032) 至 [V2-034](architecture-decisions.md#v2-034)、[V2-091](architecture-decisions.md#v2-091)、[V2-100](architecture-decisions.md#v2-100)
+
+**二轮走查取舍（草案）**　建议采用 `evidence-clean`（合格脱敏桶）与 `evidence-quarantine`（隔离原件桶）物理双桶架构，产物绑定 `(revision_id, run_id, round_no, ac_id, step_id, tested_commits_hash)` 实现跨轮回溯；脱敏存疑自动入隔离桶并优先原版补采，独立安全人员仅受限只读且强制 `no-store`，本人 90d 与审计 365d 分别控制。详见 [RFC §3.7](../architecture/rfc-core-design.md#37-v2-011-跨轮证据链自动脱敏与隔离原件复查)。
+
+## 真实交付与再交付
+
+### V2-006
+
+**代码托管与远端核对**　比较托管平台、状态同步和故障恢复方式。内部 GitLab 仅为候选。
+
+**核对证据**　区分模拟和获准的真实交付。核对模拟写入数为零，真实写入前逐仓复核批准和远端策略。保留响应丢失、部分成功及刷新合并状态时的远端记录，证明未重复写入或误判结果。
+
+参考场景　[S23](../product/review-scenarios.md#s23)、[S26](../product/review-scenarios.md#s26)、[S27](../product/review-scenarios.md#s27)、[S58](../product/review-scenarios.md#s58)、[S84](../product/review-scenarios.md#s84)　·　产品依据　[V2-018](architecture-decisions.md#v2-018)、[V2-019](architecture-decisions.md#v2-019)、[V2-086](architecture-decisions.md#v2-086) 至 [V2-088](architecture-decisions.md#v2-088)
+
+**签核结论（2026-12-25 需求提出人确认）**　取消外部 `internal_gitlab` MCP 进程依赖，在 V2 后端直接内置受控 Git CLI 推送 + 内部 GitLab REST API（创建/更新/核实 MR），凭据由 V2 交付服务受控注入且不暴露给 Agent 或工作区；维持 `GitDeliveryPort` 模拟与真实物理隔离、逐仓幂等副作用账本、未知先对账与不执行 Merge（[V2-019](architecture-decisions.md#v2-019)）。详见 [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核)。真实 GitLab 集成压测在 `V2-3` 补齐。
+
+### V2-012
+
+**再交付与 MR 关联**　如何识别分支归属、他人提交和原 MR 状态，避免中断或重复请求产生重复操作？
+
+**核对证据**　覆盖开放、已合并、关闭未合并和结果未知的 MR。逐轮对照报告、本人确认、实际提交及新旧 MR 关系，证明旧批准不能放行新提交，不覆盖他人改动。
+
+参考场景　[S31](../product/review-scenarios.md#s31)、[S57](../product/review-scenarios.md#s57)、[S60](../product/review-scenarios.md#s60)、[S63](../product/review-scenarios.md#s63)　·　产品依据　[V2-084](architecture-decisions.md#v2-084)、[V2-085](architecture-decisions.md#v2-085)、[V2-087](architecture-decisions.md#v2-087)、[V2-088](architecture-decisions.md#v2-088)、[V2-092](architecture-decisions.md#v2-092)
+
+**二轮走查取舍（草案）**　建议再交付前逐仓读取原 MR 实时状态与源分支 Head，严格按“开放且无他人改动则更新 / 已合并则基于合入结果另建 / 关闭未合并则新分支另建不重开 / 含他人改动或未知则阻塞”四分支处理，保留新旧 MR 关联与独立批准记录。详见 [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机)。
+
+## 评审记录
+
+按[分阶段验证计划](../architecture/verification-plan.md#分阶段取得证据)准备材料。在对应议题下追加记录，保留前次结果。只有证据支持且经需求提出人确认，才把对应议题标为已确认。未验证的候选继续保留，模拟结果单列。
+
+| 记录项 | 填写内容 |
+| --- | --- |
+| 评审对象 | 日期、V2 编号、S 编号、候选方案和比较范围 |
+| 验证过程 | 环境、输入、是否模拟、预期、实际结果和可复查的脱敏证据链接 |
+| 结论 | 适用范围、局限、未解决问题、建议、确认人及确认日期 |
+
+### 2026-12-25 · V2-0 首轮隔离验证记录（V1 底座证据核对 + V2 增量实测）
+
+- **评审对象**：2026-12-25 · `V2-002`、`V2-013`、`V2-007` · 场景 `S02`、`S03`、`S04`、`S06`、`S07`、`S08`、`S10`、`S35`、`S36`、`S39`、`S43`、`S44`、`S51`、`S66`、`S67`、`S68`、`S73`；对照 V1 固定提交 `e450d1ce9235c5ecd7eb1efe1c78c3a41a8de0ef` 与 V2 新增增量（独立预确认 vs 编排内持久等待）。
+- **验证过程**：
+  1. **V1 已跑通底座证据（真实 PostgreSQL 16.13 + Temporal 1.31.2 + MinIO + 内部 GitLab）**：经授权查阅[V1 复用参考图](../references/v1-reuse-map.md#2026-12-25-v1-底座验证核对与-v2-复用评估记录)，确认 V1 已实测通过 Temporal 恢复/Replay、Stage Attempt Fencing、Operation Intent 幂等、SSE 断点续传、Docker Sandbox、执行节点粘性冻结及真实 GitLab Push/MR 对账。
+  2. **V2 独有增量隔离实验（本地 SQLite WAL 事务 + 多线程并发 + 磁盘重启 + 模拟执行端，真实远端写入为 0）**：执行 [run_verification.py](../../experiments/v2-0-isolation/run_verification.py)，全部 5 组增量实验通过（`all_passed: true`），脱敏结果留存于 [evidence-2026-12-25.json](../../experiments/v2-0-isolation/evidence-2026-12-25.json)：
+     - `V2-002`：李工无权及只读权访问王工 `TASK-1024` 均无法代办（代办生效数 `0`）；王工撤权后推送无敏感正文失效信号（`1` 条），随后读取与旧窗口提交均返回 `403`，恢复权限后重读返回 `200`。
+     - `V2-013`：同操作键 8 线程并发仅建 `1` 个 Run，同键异载荷返回 `409`；额外 10 线程争抢启动全部被部分唯一索引拦截（`10/10` 返回 `409`），同时李工 `TASK-1025` 并行启动成功；20 轮双窗口竞争“确认方案 vs 正式切版”双接受数为 `0`；暂停与失联均保持占位，缺独立证据被拒（`422`），运维留据后重做新建 `RUN-TASK-1024-2` 且 `fix_rounds_used=1` 未重置；12 种乱序与旧执行迟到事件排列错判数为 `0`。
+     - `V2-007`：方案 A（控制面独立预确认 + Outbox）与方案 B（编排内持久等待）在确认前写入数均为 `0`、退回重拟与回执丢失重启后开发启动均为 `1` 次；但方案 A 无需跨端维护等待令牌与业务待办双向对账，综合复杂度更低。首次写入门禁拦截过期待办（`409`）、单仓缺写权（写入 `0`）、仅联调仓 `mall-gateway`（写入 `0`）、基线有影响/未知均暂停；`S68` 仅重确认完整 `A3` 并沿用 `A1/A2` 与方案。
+- **结论与边界**：
+  - **建议采纳方向**：① `V2-002` 采用服务端单一待办 + 无敏感正文失效通知 + 每次读写实时鉴权；② `V2-013` 采用 `Task → TaskRevision → Run` 三层结构 + 部分唯一索引单活动 Run + 乐观锁 `state_version` + 连续序列归档；③ `V2-007` 优先采用**控制面独立预确认 + 事务 Outbox 幂等投递**，并按[复用评估](../references/v1-reuse-map.md#2026-12-25-v1-底座验证核对与-v2-复用评估记录)改造复用 V1 已验证的 PostgreSQL/Temporal/MinIO/SSE 底座。
+  - **局限与签核状态**：2026-12-25 需求提出人已签核 `V2-002`、`V2-006`（内置受控 Git 推送 + 内部 GitLab REST API，取消外部 MCP）、`V2-007`（控制面独立预确认 + Outbox）与 `V2-013` 的架构方向并批准启动 `V2-1` 工程脚手架；真实 PostgreSQL + 浏览器 SSE 联调在 `V2-1` 复验，真实 GitLab 交付在 `V2-3` 复验。
+
+### 建议评审安排
+
+下表沿用已有分工建议。其余议题按验证阶段准备材料。
+
+| 议题 | 建议牵头与时点 |
+| --- | --- |
+| [V2-002](#v2-002) | 产品与运维负责人，V2-0 |
+| [V2-003](#v2-003) | 编排负责人，新模板发布前，V2-4 前复评 |
+| [V2-004](#v2-004) | 项目与安全负责人，V2-2 前 |
+| [V2-005](#v2-005) | 基础设施负责人，V2-2 前核对节点要求，V2-4 前评估切换 |
+| [V2-006](#v2-006) | 交付与安全负责人，V2-3 前 |
+| [V2-007](#v2-007) | 产品与编排负责人，V2-0 核对体验，V2-2 前评审契约 |
+| [V2-008](#v2-008) | 产品、安全与架构负责人，V2-2 前 |
+| [V2-013](#v2-013) | 架构与编排负责人，V2-1 前核对历史映射，V2-2 前验证并发控制 |

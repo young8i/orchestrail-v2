@@ -1,0 +1,260 @@
+"""V2 后端内置受控 Git 推送与内部 GitLab REST API 交付服务（无外部 MCP 进程）。
+
+安全不变量：
+1. 仅允许非强推（禁止 --force / --force-with-lease 覆盖他人提交）；
+2. 凭据通过独立凭据提供器在内存与临时 0700 GIT_ASKPASS 中注入，用完即销毁，绝不写入 .git/config 或暴露给 Agent；
+3. 推送前校验本地 HEAD == tested_commit_sha，确保推送内容与已获批受测提交完全一致；
+4. 不提供 MR Merge 或生产部署方法（遵循 V2-019）。
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+
+from orchestrail_v2.delivery.port import RepoDeliveryRequest, RepoDeliveryResult
+from orchestrail_v2.domain.models import DeliveryMode, RepoDeliveryStatus
+
+
+CredentialProvider = Callable[[str], tuple[str, str]]  # repo_key -> (username, token)
+
+
+class DeliverySafetyError(RuntimeError):
+    """违反内置受控 Git 交付安全约束时抛出。"""
+
+
+class BuiltinGitLabDeliveryService:
+    """内置受控 Git CLI 推送 + 内部 GitLab REST API（创建/更新/只读对账 MR）。"""
+
+    def __init__(
+        self,
+        *,
+        gitlab_base_url: str,
+        credential_provider: CredentialProvider,
+        http_client: httpx.Client | None = None,
+        timeout_seconds: float = 30.0,
+    ) -> None:
+        self._gitlab_base_url = gitlab_base_url.rstrip("/")
+        self._credential_provider = credential_provider
+        self._http = http_client or httpx.Client(timeout=timeout_seconds)
+
+    def _verify_exact_local_head(self, worktree_path: str, expected_sha: str) -> str:
+        proc = subprocess.run(
+            ["git", "-C", worktree_path, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise DeliverySafetyError(f"无法读取工作区 HEAD: {proc.stderr.strip()}")
+        actual_sha = proc.stdout.strip()
+        if actual_sha != expected_sha:
+            raise DeliverySafetyError(
+                f"工作区 HEAD({actual_sha}) 与已获批受测提交({expected_sha}) 不一致，已阻止推送"
+            )
+        return actual_sha
+
+    def _run_controlled_git_push(
+        self,
+        *,
+        worktree_path: str,
+        remote_url: str,
+        commit_sha: str,
+        source_branch: str,
+        repo_key: str,
+    ) -> None:
+        if source_branch.startswith("+") or ":" in source_branch:
+            raise DeliverySafetyError("非法分支名：禁止强制 refspec 覆盖")
+
+        username, token = self._credential_provider(repo_key)
+        askpass_fd, askpass_path = tempfile.mkstemp(prefix="orchestrail-askpass-", suffix=".sh")
+        try:
+            os.fchmod(askpass_fd, stat.S_IRWXU)
+            with os.fdopen(askpass_fd, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\n")
+                fh.write('case "$1" in\n')
+                fh.write('  *Username*) printf "%s\\n" "$ORCHESTRAIL_GIT_USER" ;;\n')
+                fh.write('  *) printf "%s\\n" "$ORCHESTRAIL_GIT_TOKEN" ;;\n')
+                fh.write("esac\n")
+
+            env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": os.environ.get("HOME", ""),
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_ASKPASS": askpass_path,
+                "ORCHESTRAIL_GIT_USER": username,
+                "ORCHESTRAIL_GIT_TOKEN": token,
+            }
+            # 显式使用精确 SHA:refs/heads/<branch> 非强推，避免依赖本地分支名漂移或隐式配置
+            refspec = f"{commit_sha}:refs/heads/{source_branch}"
+            proc = subprocess.run(
+                ["git", "-C", worktree_path, "push", "--porcelain", remote_url, refspec],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                safe_err = proc.stderr.replace(token, "***") if token else proc.stderr
+                raise DeliverySafetyError(f"受控 Git 推送失败: {safe_err.strip()}")
+        finally:
+            Path(askpass_path).unlink(missing_ok=True)
+
+    def push_branch(self, req: RepoDeliveryRequest) -> RepoDeliveryResult:
+        if req.mode != DeliveryMode.REAL:
+            raise DeliverySafetyError("BuiltinGitLabDeliveryService 仅接受 REAL 模式请求")
+        self._verify_exact_local_head(req.worktree_path, req.tested_commit_sha)
+        self._run_controlled_git_push(
+            worktree_path=req.worktree_path,
+            remote_url=req.remote_url,
+            commit_sha=req.tested_commit_sha,
+            source_branch=req.source_branch,
+            repo_key=req.repo_key,
+        )
+        return RepoDeliveryResult(
+            repo_key=req.repo_key,
+            mode=DeliveryMode.REAL,
+            status=RepoDeliveryStatus.PUSHED,
+            effect_key=req.effect_keys.push_key,
+            tested_commit_sha=req.tested_commit_sha,
+            remote_head_sha=req.tested_commit_sha,
+            detail="受控非强推已完成，凭据未写入工作区配置。",
+            real_remote_writes=1,
+        )
+
+    def _gitlab_headers(self, repo_key: str) -> dict[str, str]:
+        _, token = self._credential_provider(repo_key)
+        return {"PRIVATE-TOKEN": token, "Content-Type": "application/json"}
+
+    def _list_open_mrs(self, req: RepoDeliveryRequest) -> list[dict]:
+        encoded_proj = quote(req.gitlab_project_path, safe="")
+        url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests"
+        resp = self._http.get(
+            url,
+            headers=self._gitlab_headers(req.repo_key),
+            params={
+                "source_branch": req.source_branch,
+                "target_branch": req.target_branch,
+                "state": "opened",
+            },
+        )
+        resp.raise_for_status()
+        return list(resp.json())
+
+    def upsert_mr(self, req: RepoDeliveryRequest) -> RepoDeliveryResult:
+        if req.mode != DeliveryMode.REAL:
+            raise DeliverySafetyError("BuiltinGitLabDeliveryService 仅接受 REAL 模式请求")
+        existing = self._list_open_mrs(req)
+        if len(existing) == 1:
+            mr = existing[0]
+            if mr.get("sha") == req.tested_commit_sha:
+                return RepoDeliveryResult(
+                    repo_key=req.repo_key,
+                    mode=DeliveryMode.REAL,
+                    status=RepoDeliveryStatus.MR_VERIFIED,
+                    effect_key=req.effect_keys.mr_key,
+                    tested_commit_sha=req.tested_commit_sha,
+                    remote_head_sha=mr.get("sha"),
+                    mr_ref=f"!{mr['iid']}",
+                    mr_url=mr.get("web_url"),
+                    merge_state=str(mr.get("state", "opened")).upper(),
+                    detail="幂等复用已有开放 MR，远端提交与受测提交一致。",
+                    real_remote_writes=0,
+                )
+            return RepoDeliveryResult(
+                repo_key=req.repo_key,
+                mode=DeliveryMode.REAL,
+                status=RepoDeliveryStatus.UNKNOWN,
+                effect_key=req.effect_keys.mr_key,
+                tested_commit_sha=req.tested_commit_sha,
+                remote_head_sha=mr.get("sha"),
+                mr_ref=f"!{mr['iid']}",
+                detail="远端开放 MR 提交与本轮受测提交不匹配，已暂停避免覆盖。",
+                real_remote_writes=0,
+            )
+        if len(existing) > 1:
+            return RepoDeliveryResult(
+                repo_key=req.repo_key,
+                mode=DeliveryMode.REAL,
+                status=RepoDeliveryStatus.UNKNOWN,
+                effect_key=req.effect_keys.mr_key,
+                tested_commit_sha=req.tested_commit_sha,
+                detail="检测到多个候选开放 MR，保持阻塞待人工核对。",
+                real_remote_writes=0,
+            )
+
+        encoded_proj = quote(req.gitlab_project_path, safe="")
+        url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests"
+        resp = self._http.post(
+            url,
+            headers=self._gitlab_headers(req.repo_key),
+            json={
+                "source_branch": req.source_branch,
+                "target_branch": req.target_branch,
+                "title": req.mr_title,
+                "description": req.mr_description,
+            },
+        )
+        resp.raise_for_status()
+        mr = resp.json()
+        return RepoDeliveryResult(
+            repo_key=req.repo_key,
+            mode=DeliveryMode.REAL,
+            status=RepoDeliveryStatus.MR_VERIFIED,
+            effect_key=req.effect_keys.mr_key,
+            tested_commit_sha=req.tested_commit_sha,
+            remote_head_sha=mr.get("sha", req.tested_commit_sha),
+            mr_ref=f"!{mr['iid']}",
+            mr_url=mr.get("web_url"),
+            merge_state=str(mr.get("state", "opened")).upper(),
+            detail="已通过内置 GitLab REST API 创建并核实 MR（不自动合并）。",
+            real_remote_writes=1,
+        )
+
+    def reconcile_repo(self, req: RepoDeliveryRequest) -> RepoDeliveryResult:
+        """写入超时或响应丢失时执行只读远端对账，绝不主动重推或新建 MR。"""
+        existing = self._list_open_mrs(req)
+        matched = [m for m in existing if m.get("sha") == req.tested_commit_sha]
+        if len(matched) == 1:
+            mr = matched[0]
+            return RepoDeliveryResult(
+                repo_key=req.repo_key,
+                mode=DeliveryMode.REAL,
+                status=RepoDeliveryStatus.MR_VERIFIED,
+                effect_key=req.effect_keys.mr_key,
+                tested_commit_sha=req.tested_commit_sha,
+                remote_head_sha=mr.get("sha"),
+                mr_ref=f"!{mr['iid']}",
+                mr_url=mr.get("web_url"),
+                merge_state=str(mr.get("state", "opened")).upper(),
+                detail="只读对账唯一匹配远端 MR，直接补记结果且零重复写入。",
+                real_remote_writes=0,
+            )
+        return RepoDeliveryResult(
+            repo_key=req.repo_key,
+            mode=DeliveryMode.REAL,
+            status=RepoDeliveryStatus.UNKNOWN,
+            effect_key=req.effect_keys.mr_key,
+            tested_commit_sha=req.tested_commit_sha,
+            detail="远端未找到唯一精确匹配 MR，保持待核对状态（严禁自动重发）。",
+            real_remote_writes=0,
+        )
+
+    def fetch_mr_observation(self, gitlab_project_path: str, mr_iid: int, *, repo_key: str = "default") -> dict[str, str]:
+        encoded_proj = quote(gitlab_project_path, safe="")
+        url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests/{mr_iid}"
+        resp = self._http.get(url, headers=self._gitlab_headers(repo_key))
+        resp.raise_for_status()
+        mr = resp.json()
+        return {
+            "mr_ref": f"!{mr['iid']}",
+            "merge_state": str(mr.get("state", "unknown")).upper(),
+            "sha": str(mr.get("sha", "")),
+        }

@@ -1,0 +1,93 @@
+{
+  "suite": "Orchestrail V2-0 Incremental Isolation Verification",
+  "executed_at_utc": "2026-12-25T07:59:32Z",
+  "script": "experiments/v2-0-isolation/run_verification.py",
+  "mode": "ISOLATED_LOCAL_SQLITE_WAL_AND_SIMULATED_EXECUTOR",
+  "v1_baseline_commit": "e450d1ce9235c5ecd7eb1efe1c78c3a41a8de0ef",
+  "real_remote_writes": 0,
+  "all_passed": true,
+  "results": [
+    {
+      "issue": "V2-002",
+      "scenarios": ["S02", "S04", "S51"],
+      "passed": true,
+      "observations": {
+        "li_proxy_decisions_accepted": 0,
+        "li_readonly_can_decide": false,
+        "invalidation_signal_sent": 1,
+        "invalidation_contains_sensitive_body": false,
+        "wang_read_after_revoke_status": 403,
+        "wang_submit_after_revoke_status": 403,
+        "wang_recovered_read_status": 200
+      }
+    },
+    {
+      "issue": "V2-013 (Concurrency)",
+      "scenarios": ["S03", "S06", "S08"],
+      "passed": true,
+      "observations": {
+        "same_op_8_threads_unique_runs": 1,
+        "same_op_different_payload_status": 409,
+        "extra_10_concurrent_starts_blocked": 10,
+        "li_parallel_task_1025_status": 200,
+        "li_run_id": "RUN-TASK-1025-1",
+        "confirm_vs_switch_20_races_double_accepts": 0
+      }
+    },
+    {
+      "issue": "V2-013 (Recovery & Out-of-Order Events)",
+      "scenarios": ["S39", "S43", "S44", "S73"],
+      "passed": true,
+      "observations": {
+        "paused_blocks_new_run_status": 409,
+        "resumed_same_run_id": true,
+        "lost_node_blocks_redo_status": 409,
+        "empty_evidence_rejected_status": 422,
+        "redo_new_run_id": "RUN-TASK-1024-2",
+        "fix_rounds_preserved_after_redo": 1,
+        "event_permutations_tested": 12,
+        "wrong_final_progress_count": 0
+      }
+    },
+    {
+      "issue": "V2-007 (Control-Plane Pre-Confirm vs In-Workflow Wait)",
+      "scenarios": ["S07", "S66"],
+      "passed": true,
+      "comparison": {
+        "option_a_independent_preconfirm": {
+          "pre_confirm_code_writes": 0,
+          "stale_plan1_decision_status": 409,
+          "dev_starts_after_ack_loss_and_restarts": 1,
+          "replan_versions_in_same_run": 2,
+          "cross_store_wait_reconcile_needed": false,
+          "assessment": "推荐优先：退回重拟、切版竞争与重启待办全部在业务事务内原子裁决，仅需保证 Outbox 幂等投递"
+        },
+        "option_b_in_workflow_wait": {
+          "pre_confirm_code_writes": 0,
+          "stale_signal_rejected": true,
+          "dev_starts_after_ack_loss_and_restarts": 1,
+          "replan_versions_in_same_run": 2,
+          "cross_store_wait_reconcile_needed": true,
+          "assessment": "可行备选：可复用编排等待点，但重拟、切版撤销与重启恢复时需维护编排等待令牌与业务待办双向对账"
+        }
+      }
+    },
+    {
+      "issue": "V2-007 (First-Write Gates & Step-Only Supplement)",
+      "scenarios": ["S10", "S35", "S36", "S67", "S68"],
+      "passed": true,
+      "observations": {
+        "expired_decision_status": 409,
+        "missing_grant_repo_result": "BLOCKED_NO_WRITE_GRANT",
+        "missing_grant_repo_writes": 0,
+        "integration_only_repo_result": "BLOCKED_INTEGRATION_ONLY",
+        "integration_only_repo_writes": 0,
+        "baseline_impacted_result": "PAUSED_BASELINE_RECONFIRM_REQUIRED",
+        "baseline_unknown_result": "PAUSED_BASELINE_IMPACT_UNKNOWN",
+        "baseline_none_result": "WRITTEN_IN_ISOLATED_SANDBOX",
+        "s68_reconfirmed_only": ["A3"],
+        "s68_inherited": ["A1", "A2", "plan_scope"]
+      }
+    }
+  ]
+}

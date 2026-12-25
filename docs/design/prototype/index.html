@@ -1,0 +1,2343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Orchestrail V2 · 研发受控交付工作台</title>
+<style>
+  :root {
+    --bg-canvas: #FFFFFF;
+    --bg-sidebar: #F7F8FA;
+    --bg-focus: #F7F9FC;
+    --bg-subtle: #EEF1F5;
+    --bg-hover: #E6EBF1;
+    --border-hairline: #E5E9F0;
+    --border-strong: #CBD3DF;
+
+    --text-primary: #111827;
+    --text-secondary: #374151;
+    --text-muted: #525B69;
+
+    --accent: #1D4ED8;
+    --accent-hover: #1E40AF;
+    --accent-soft: #EFF6FF;
+    --accent-border: #BFDBFE;
+
+    --ok: #0F766E;
+    --ok-soft: #ECFDF5;
+    --ok-border: #A7F3D0;
+
+    --warn: #B45309;
+    --warn-soft: #FFFBEB;
+    --warn-border: #FDE68A;
+
+    --danger: #B91C1C;
+    --danger-soft: #FEF2F2;
+    --danger-border: #FECACA;
+
+    --sim: #4338CA;
+    --sim-soft: #EEF2FF;
+    --sim-border: #C7D2FE;
+
+    --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 10px;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    font-size: 14px;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    background: none;
+    padding: 0;
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 120ms var(--ease), color 120ms var(--ease);
+  }
+
+  button:active:not(:disabled) { transform: scale(0.985); }
+  button:disabled { cursor: not-allowed; opacity: 0.48; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* App Shell */
+  .app-shell {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    min-height: 100vh;
+    background: var(--bg-canvas);
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-hairline);
+    padding: 14px 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    background: var(--text-primary);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .brand-name {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    line-height: 1.2;
+  }
+
+  .brand-tag {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-left: auto;
+  }
+
+  .nav-group { display: flex; flex-direction: column; gap: 2px; }
+
+  .nav-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    padding: 4px 10px 6px;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-weight: 500;
+    text-align: left;
+    width: 100%;
+  }
+
+  .nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .nav-badge {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .nav-item.active .nav-badge { color: var(--accent); font-weight: 600; }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 12px 8px 4px;
+    border-top: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--text-primary);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .avatar.li { background: #374151; }
+
+  .actor-meta { min-width: 0; }
+  .actor-name { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.3; }
+  .actor-role { font-size: 12px; color: var(--text-muted); line-height: 1.3; }
+
+  /* Main Column */
+  .main-col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-canvas);
+  }
+
+  /* Topbar */
+  .topbar {
+    min-height: 54px;
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--border-hairline);
+    padding: 8px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+  .menu-btn {
+    display: none;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-md);
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--text-muted);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .breadcrumb strong { color: var(--text-primary); font-weight: 600; }
+
+  .topbar-sandbox { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .sandbox-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg-subtle);
+    padding: 3px 4px 3px 8px;
+    border-radius: var(--radius-md);
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .seg-btn {
+    padding: 4px 10px;
+    min-height: 28px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+  .seg-btn.active {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
+  }
+
+  .scenario-select {
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-canvas);
+    font-size: 13px;
+    color: var(--text-primary);
+    max-width: 225px;
+  }
+
+  /* Content Area */
+  .content {
+    padding: 20px 28px 44px;
+    max-width: 1240px;
+    width: 100%;
+    margin: 0 auto;
+    animation: fadeIn 180ms var(--ease);
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Page Header */
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+
+  .page-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+  }
+
+  .page-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 8px 14px;
+    border-radius: var(--radius-md);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .btn-primary { background: var(--accent); color: #FFFFFF; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+  .btn-secondary {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+  }
+  .btn-secondary:hover:not(:disabled) { background: var(--bg-subtle); }
+
+  .btn-subtle { background: var(--bg-subtle); color: var(--text-primary); }
+  .btn-subtle:hover:not(:disabled) { background: var(--bg-hover); }
+
+  .btn-danger-outline {
+    background: var(--bg-canvas);
+    color: var(--danger);
+    border: 1px solid var(--danger-border);
+  }
+  .btn-danger-outline:hover:not(:disabled) { background: var(--danger-soft); }
+
+  .btn-sm { min-height: 32px; padding: 5px 10px; font-size: 13px; }
+  .btn-block { width: 100%; }
+
+  /* Minimal Badges & Clean Status Text */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  .badge-neutral { background: var(--bg-subtle); color: var(--text-secondary); }
+  .badge-accent  { background: var(--accent-soft); color: var(--accent); }
+  .badge-ok      { background: var(--ok-soft); color: var(--ok); }
+  .badge-warn    { background: var(--warn-soft); color: var(--warn); }
+  .badge-danger  { background: var(--danger-soft); color: var(--danger); }
+  .badge-sim     { background: var(--sim-soft); color: var(--sim); }
+
+  .st-ok     { color: var(--ok); font-weight: 500; white-space: nowrap; }
+  .st-muted  { color: var(--text-muted); white-space: nowrap; }
+  .st-accent { color: var(--accent); font-weight: 500; white-space: nowrap; }
+  .st-warn   { color: var(--warn); font-weight: 600; white-space: nowrap; }
+  .st-danger { color: var(--danger); font-weight: 600; white-space: nowrap; }
+  .st-sim    { color: var(--sim); font-weight: 600; white-space: nowrap; }
+
+  .code-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  /* Flat Sections on Pure White Canvas + Clean Top-Bar Focus Surface */
+  .flat-section {
+    padding-bottom: 22px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .flat-section:last-child { border-bottom: none; padding-bottom: 0; }
+
+  .focus-panel {
+    position: relative;
+    overflow: hidden;
+    background: var(--bg-focus);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-lg);
+    padding: 18px 20px;
+  }
+
+  .focus-panel.bar-accent::before,
+  .focus-panel.bar-warn::before,
+  .focus-panel.bar-danger::before,
+  .focus-panel.bar-ok::before,
+  .focus-panel.bar-sim::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+  }
+
+  .focus-panel.bar-accent::before { background: var(--accent); }
+  .focus-panel.bar-warn::before   { background: var(--warn); }
+  .focus-panel.bar-danger::before { background: var(--danger); }
+  .focus-panel.bar-ok::before     { background: var(--ok); }
+  .focus-panel.bar-sim::before    { background: var(--sim); }
+
+  .callout-strip {
+    background: var(--bg-focus);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .stack-12 { display: flex; flex-direction: column; gap: 12px; }
+  .stack-16 { display: flex; flex-direction: column; gap: 16px; }
+  .stack-20 { display: flex; flex-direction: column; gap: 22px; }
+
+  .section-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+
+  .section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  /* Guard Banners */
+  .guard-banner {
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .guard-banner.danger { background: var(--danger-soft); color: var(--danger); }
+  .guard-banner.warn   { background: var(--warn-soft); color: var(--warn); }
+  .guard-banner.sim    { background: var(--sim-soft); color: var(--sim); }
+
+  .guard-title { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+  .guard-desc  { font-size: 13px; color: var(--text-primary); margin: 0; }
+
+  /* Continuous Gate Rail */
+  .stepper {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--bg-focus);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    gap: 4px;
+    margin-bottom: 18px;
+  }
+
+  .step-item {
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .step-item:hover { background: var(--bg-hover); }
+  .step-item.active {
+    background: var(--bg-canvas);
+    box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
+  }
+
+  .step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .step-item.done .step-num   { background: var(--ok-soft); color: var(--ok); }
+  .step-item.active .step-num { background: var(--accent); color: #FFFFFF; }
+  .step-item.warn .step-num   { background: var(--warn-soft); color: var(--warn); }
+
+  .step-text { min-width: 0; }
+  .step-title { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.3; }
+  .step-sub   { font-size: 12px; color: var(--text-muted); line-height: 1.3; }
+
+  /* Task Detail 2-Column Workspace */
+  .task-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 356px;
+    gap: 28px;
+    align-items: start;
+  }
+
+  .decision-col {
+    position: sticky;
+    top: 70px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Mobile jump bar to decision after reviewing evidence */
+  .mobile-decision-jump {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--accent-soft);
+    border-radius: var(--radius-md);
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  /* Sub Tabs */
+  .sub-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--border-hairline);
+    margin-bottom: 18px;
+    overflow-x: auto;
+  }
+
+  .sub-tab {
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+  }
+  .sub-tab:hover { color: var(--text-primary); }
+  .sub-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+  /* Workbench List */
+  .filter-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .chip-btn {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    font-weight: 500;
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+  }
+  .chip-btn.active { background: var(--text-primary); color: #FFFFFF; }
+
+  .todo-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .todo-row {
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .todo-row-main {
+    min-width: 0;
+    flex: 1 1 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .todo-row-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.4;
+  }
+
+  /* Data Table */
+  .table-wrap { width: 100%; overflow-x: auto; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  th {
+    background: var(--bg-focus);
+    color: var(--text-muted);
+    font-weight: 500;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  th:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  th:last-child  { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+
+  td {
+    padding: 11px 10px;
+    border-bottom: 1px solid var(--border-hairline);
+    vertical-align: top;
+    color: var(--text-primary);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.clickable:hover { background: var(--bg-focus); }
+
+  /* Checklist & KV */
+  .check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 0;
+    border-top: 1px solid var(--border-hairline);
+    border-bottom: 1px solid var(--border-hairline);
+    list-style: none;
+  }
+
+  .check-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .kv-list {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 14px;
+    font-size: 13px;
+  }
+  .kv-k { color: var(--text-muted); white-space: nowrap; }
+  .kv-v { color: var(--text-primary); word-break: break-word; }
+
+  /* Symmetrical 3-in-1 Acceptance Trio */
+  .trio-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .trio-tile {
+    background: var(--bg-focus);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+  }
+
+  button.trio-tile:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+
+  .trio-label { font-size: 12px; color: var(--text-muted); }
+
+  .trio-main {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .trio-arrow { color: var(--accent); font-weight: 600; }
+
+  .mr-link-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 4px 6px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--text-primary);
+    text-align: left;
+  }
+  .mr-link-btn:hover { background: var(--accent-soft); }
+
+  .link-ext { color: var(--accent); font-weight: 500; white-space: nowrap; }
+
+  /* Screenshot Evidence Card */
+  .evidence-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 12px;
+  }
+
+  .evidence-box {
+    background: var(--bg-focus);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mock-screen {
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-sm);
+    padding: 10px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .mock-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px dashed var(--border-hairline);
+  }
+  .mock-row:last-child { border-bottom: none; }
+
+  .masked {
+    background: #111827;
+    color: #FFFFFF;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  /* Timeline */
+  .timeline { display: flex; flex-direction: column; gap: 12px; }
+  .tl-item {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .tl-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .tl-time { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); padding-top: 2px; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 60;
+  }
+  .modal-backdrop.open { display: flex; }
+
+  .modal {
+    background: var(--bg-canvas);
+    border-radius: var(--radius-lg);
+    width: 100%;
+    max-width: 540px;
+    max-height: 88vh;
+    overflow-y: auto;
+    padding: 20px 22px;
+    box-shadow: 0 18px 40px rgba(17, 24, 39, 0.18);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .field label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+
+  .input, .textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-canvas);
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+  .textarea { min-height: 78px; resize: vertical; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #111827;
+    color: #FFFFFF;
+    padding: 11px 16px;
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    box-shadow: 0 10px 24px rgba(17, 24, 39, 0.22);
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    z-index: 80;
+    max-width: 380px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Mobile Drawer & Responsive */
+  .drawer-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.35);
+    z-index: 45;
+  }
+
+  @media (max-width: 1024px) {
+    .app-shell { grid-template-columns: minmax(0, 1fr); }
+
+    .sidebar {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 248px;
+      z-index: 50;
+      transform: translateX(-100%);
+      visibility: hidden;
+      transition: transform 180ms var(--ease), visibility 180ms var(--ease);
+    }
+    .sidebar.open { transform: translateX(0); visibility: visible; }
+    .drawer-backdrop.open { display: block; }
+    .menu-btn { display: inline-flex; }
+
+    .topbar { padding: 8px 14px; flex-wrap: wrap; gap: 8px; }
+    .breadcrumb-prefix { display: none; }
+    .content { padding: 14px 14px 36px; }
+
+    /* Evidence before Decision on mobile */
+    .task-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+
+    .decision-col {
+      position: static;
+    }
+
+    .mobile-decision-jump {
+      display: flex;
+    }
+
+    .head-id-dup { display: none; }
+    .head-back-btn { display: none; }
+
+    .stepper {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin-bottom: 12px;
+    }
+    .step-sub { display: none; }
+    .trio-grid { grid-template-columns: minmax(0, 1fr); }
+
+    .scenario-select, .input, .textarea { font-size: 16px; }
+    .scenario-select { max-width: 195px; height: 36px; }
+  }
+
+  @media (max-width: 520px) {
+    .topbar-sandbox { width: 100%; justify-content: space-between; }
+    .sandbox-label { display: none; }
+    .page-meta-extra { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="toggleDrawer(false)"></div>
+
+  <div class="app-shell">
+    <!-- Left Navigation -->
+    <aside class="sidebar" id="sidebar" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">
+            <rect x="2" y="2" width="5" height="5" />
+            <rect x="9" y="2" width="5" height="5" />
+            <rect x="2" y="9" width="5" height="5" />
+            <path d="M9 11.5H14M11.5 9V14" />
+          </svg>
+        </span>
+        <span class="brand-name">Orchestrail</span>
+        <span class="brand-tag">V2</span>
+      </div>
+
+      <nav class="nav-group">
+        <div class="nav-label">本人工作区</div>
+        <button class="nav-item" data-view="workbench" onclick="setView('workbench')">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="12" height="5"/></svg>
+          <span>工作台</span>
+          <span class="nav-badge" id="navTodoCount">1</span>
+        </button>
+        <button class="nav-item" data-view="task" onclick="setView('task')">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M3 3h10v10H3z"/><path d="M5.5 6.5h5M5.5 9.5h3.5"/></svg>
+          <span>研发任务</span>
+          <span class="nav-badge" id="navTaskCount">1</span>
+        </button>
+        <button class="nav-item" data-view="delivery" onclick="setView('delivery')">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M4 3v10M4 10c0-2 8-2 8-5V3"/><circle cx="4" cy="3" r="1.5"/><circle cx="12" cy="3" r="1.5"/><circle cx="4" cy="13" r="1.5"/></svg>
+          <span>交付中心</span>
+          <span class="nav-badge" id="navDeliveryCount">0</span>
+        </button>
+      </nav>
+
+      <nav class="nav-group">
+        <div class="nav-label">项目与运维</div>
+        <button class="nav-item" data-view="project" onclick="setView('project')">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M2 4h5l1.5 2H14v7H2z"/></svg>
+          <span>项目空间</span>
+        </button>
+        <button class="nav-item" data-view="admin" onclick="setView('admin')">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M8 2l5 2v4c0 3.2-2.2 5.2-5 6-2.8-.8-5-2.8-5-6V4l5-2z"/></svg>
+          <span>管理中心</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer" id="sidebarActor"></div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-btn" aria-label="打开导航菜单" onclick="toggleDrawer(true)">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+          </button>
+          <div class="breadcrumb" id="breadcrumb"></div>
+        </div>
+
+        <div class="topbar-sandbox" aria-label="演练沙箱控制">
+          <div class="sandbox-pill" role="group" aria-label="切换演练账号">
+            <span class="sandbox-label">演练账号</span>
+            <button class="seg-btn" id="actorWangBtn" onclick="setActor('wang')">王工</button>
+            <button class="seg-btn" id="actorLiBtn" onclick="setActor('li')">李工</button>
+          </div>
+          <select class="scenario-select" id="scenarioSelect" aria-label="切换演练场景" onchange="setScenario(this.value)">
+            <option value="normal">主路径演练</option>
+            <option value="s02">S02 · 他人直达拒绝代办</option>
+            <option value="revoked">S04 · 撤权与离线保护</option>
+            <option value="sim">S23 · 模拟交付（零写入）</option>
+            <option value="partial">S27 · 部分交付待核对</option>
+            <option value="returned">S31 · 验收退回（漏单）</option>
+          </select>
+        </div>
+      </header>
+
+      <main class="content" id="appMain" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- New Task Modal -->
+  <div class="modal-backdrop" id="newTaskModal" role="dialog" aria-modal="true" aria-labelledby="newTaskTitle">
+    <div class="modal">
+      <div class="section-bar">
+        <h2 class="section-title" id="newTaskTitle">新建研发任务（草稿）</h2>
+        <button class="btn btn-sm btn-subtle" onclick="closeModal('newTaskModal')">关闭</button>
+      </div>
+      <div class="callout-strip" style="margin-bottom:14px;">
+        创建人自动绑定为唯一负责人（<strong id="modalOwnerName">王工</strong>），不设指派或选人步骤。填写项目与简要目标即可保存草稿。
+      </div>
+      <form onsubmit="submitNewTask(event)">
+        <div class="field">
+          <label for="ntProject">所属项目</label>
+          <select class="input" id="ntProject">
+            <option value="mall-core">核心商城项目（mall-core · 已就绪）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ntSource">外部单号（主来源，可选）</label>
+          <input class="input mono" id="ntSource" value="JIRA-4812" oninput="checkDupSource()" />
+          <div id="dupSourceHint" style="font-size:12px;color:var(--warn);margin-top:4px;">
+            提示：您有权查看的记录中已有同源任务（TASK-1024），若为有意拆单请说明原因；外部单据不会自动回写。
+          </div>
+        </div>
+        <div class="field">
+          <label for="ntTitle">任务目标（一句话概括交付结果）</label>
+          <input class="input" id="ntTitle" placeholder="例如：订单详情页增加售后状态只读展示" required />
+        </div>
+        <div class="field">
+          <label for="ntAc">首条可验证验收条件（进入规划前可继续补齐）</label>
+          <textarea class="textarea" id="ntAc" placeholder="例如：已申请退货的订单在详情页顶部明确显示当前售后节点，未申请时不显示占位块"></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('newTaskModal')">取消</button>
+          <button type="submit" class="btn btn-primary">保存草稿</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Return / Reject Acceptance Modal -->
+  <div class="modal-backdrop" id="rejectModal" role="dialog" aria-modal="true" aria-labelledby="rejectTitle">
+    <div class="modal">
+      <div class="section-bar">
+        <h2 class="section-title" id="rejectTitle">验收不通过 · 在原需求版本补充失败场景</h2>
+        <button class="btn btn-sm btn-subtle" onclick="closeModal('rejectModal')">关闭</button>
+      </div>
+      <div class="callout-strip" style="margin-bottom:14px;">
+        将在 <strong>需求版本 v1</strong> 下补充复现步骤与差异，保留历史通过记录；修复后须完整复测、重新独立审查并重新确认整单交付。当前自动修复剩余 <strong class="mono" id="rejectQuotaLeft">2/3</strong> 轮。
+      </div>
+      <form onsubmit="confirmRejectAcceptance(event)">
+        <div class="field">
+          <label for="rjCase">新增或关联失败场景名称</label>
+          <input class="input" id="rjCase" value="A4 · 从订单列表第二页输入完整订单号精确查询" required />
+        </div>
+        <div class="field">
+          <label for="rjSteps">复现步骤与预期/实际差异</label>
+          <textarea class="textarea" id="rjSteps" required>1. 在订单列表翻到第 2 页；2. 输入订单号 1001 点击查询。预期：重置页码到第 1 页并返回订单 1001；实际：请求仍带 page=2 导致返回空列表漏单。</textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('rejectModal')">取消</button>
+          <button type="submit" class="btn btn-primary">确认补充场景并退回修复</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Simulated Business System Preview Modal -->
+  <div class="modal-backdrop" id="bizPreviewModal" role="dialog" aria-modal="true" aria-labelledby="bizPreviewTitle">
+    <div class="modal">
+      <div class="section-bar">
+        <h2 class="section-title" id="bizPreviewTitle">受测业务系统 · 订单列表（验收环境预览）</h2>
+        <button class="btn btn-sm btn-subtle" onclick="closeModal('bizPreviewModal')">关闭</button>
+      </div>
+      <div class="callout-strip" style="margin-bottom:12px;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+        <span>受测提交：<span class="mono">shop-web@a31f02c</span> + <span class="mono">order-api@87ca410</span></span>
+        <span class="st-ok">服务运行中 · 剩余 23h 18m</span>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <input class="input mono" id="bizOrderInput" value="1001" placeholder="输入完整订单号，如 1001 或 9999" />
+        <button class="btn btn-primary btn-sm" onclick="runBizSearch()">查询</button>
+        <button class="btn btn-secondary btn-sm" onclick="clearBizSearch()">清空</button>
+      </div>
+      <div id="bizSearchResult" class="mock-screen"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const ACTORS = {
+  wang: { id: 'wang', name: '王工', initials: '王', dept: '订单交易组' },
+  li:   { id: 'li',   name: '李工', initials: '李', dept: '订单交易组' }
+};
+
+const STATE = {
+  view: 'task',
+  actor: 'wang',
+  activeTaskId: 'TASK-1024',
+  taskTab: 'overview',
+  scenario: 'normal',
+  workbenchFilter: 'all',
+  deliveryFilter: 'all',
+  tasks: {
+    'TASK-1024': {
+      id: 'TASK-1024',
+      title: '订单列表按完整订单号精确查询',
+      project: '核心商城项目（mall-core）',
+      owner: 'wang',
+      ownerName: '王工',
+      revision: 'v1',
+      runId: 'RUN-01',
+      policyVersion: 'policy-v2.4',
+      externalSource: 'JIRA-4812（订单搜索与导出优化）',
+      updatedAt: '今天 10:28',
+      stage: 'plan',
+      fixUsed: 1,
+      fixLimit: 3,
+      todoVersion: 7,
+      a3Supplemented: false,
+      returnReason: '',
+      mergedCount: 1,
+      repos: [
+        { name: 'shop-web', role: '拟修改', base: 'main @ 9f20b18', commit: 'a31f02c', target: 'main', mr: '!83', mrStatus: '已核实', mergeState: '已合并', summary: '提交完整订单号，清空条件时重置页码' },
+        { name: 'order-api', role: '拟修改', base: 'main @ 4d81c02', commit: '87ca410', target: 'main', mr: '!42', mrStatus: '已核实', mergeState: '待合并', summary: '按完整订单号精确匹配，避免搜 1001 返回 10010' },
+        { name: 'mall-gateway', role: '仅联调', base: 'main @ 2c11f90', commit: '—', target: 'main', mr: '无需创建', mrStatus: '只读联调', mergeState: '—', summary: '复用现有请求转发能力，本次不修改' }
+      ],
+      acs: [
+        { id: 'A1', title: '输入完整订单号只返回该订单', method: '逐仓请求参数与精确匹配断言', evidence: '前后端用例通过 + 跨仓接口审查通过', status: '通过' },
+        { id: 'A2', title: '输入不存在的订单号时，区分“未找到订单”与“查询服务异常”', method: '空列表与故障注入对比截图', evidence: '已补采脱敏合格副本（原件手机号已隔离）', status: '通过' },
+        { id: 'A3', title: '清空查询条件后恢复默认列表第一页', method: '前端清空参数与后端默认分页回归', evidence: '首轮失败 → 自动修复 1/3 后完整复测通过', status: '通过' }
+      ],
+      timeline: [
+        { time: '10:28', tag: '审查', title: '独立 Agent 代码审查通过', detail: '未参与开发的只读审查 Agent 核对 shop-web@a31f02c、order-api@87ca410 与跨仓接口，无阻断项。' },
+        { time: '10:21', tag: '复测', title: '自动修复第 1/3 轮完成并全量复测通过', detail: '修复 shop-web 清空查询仍残留旧 orderNo 参数的问题，A1–A3 全量用例通过，手机号截图经隔离并补采脱敏副本。' },
+        { time: '10:12', tag: '失败', title: '首次自动化测试发现 A3 失败', detail: 'Ego 浏览器在执行节点工作空间运行：输入框已清空但列表仍展示空结果。未扣环境重试，触发第 1 轮自动修复。' },
+        { time: '09:56', tag: '规划', title: '固定项目检查规则 policy-v2.4 并生成方案与用例', detail: '区分拟修改仓库（shop-web、order-api）与仅联调服务（mall-gateway），等待本人确认。' }
+      ]
+    },
+    'TASK-1025': {
+      id: 'TASK-1025',
+      title: '导出当前筛选结果（订单列表 CSV）',
+      project: '核心商城项目（mall-core）',
+      owner: 'li',
+      ownerName: '李工',
+      revision: 'v1',
+      runId: 'RUN-01',
+      policyVersion: 'policy-v2.4',
+      externalSource: 'JIRA-4812（同源显式拆单：导出独立交付）',
+      updatedAt: '今天 10:19',
+      stage: 'accept',
+      fixUsed: 0,
+      fixLimit: 3,
+      todoVersion: 4,
+      a3Supplemented: false,
+      returnReason: '',
+      mergedCount: 0,
+      repos: [
+        { name: 'order-api', role: '拟修改', base: 'main @ 4d81c02', commit: 'c94e11b', target: 'main', mr: '!89', mrStatus: '已核实', mergeState: '待合并', summary: '新增按当前筛选条件分页流式导出接口，保留字段脱敏' }
+      ],
+      acs: [
+        { id: 'A1', title: '仅导出当前筛选条件命中的订单行', method: '条件组合断言与 CSV 行数核对', evidence: '导出接口回归报告 + 样本校验通过', status: '通过' },
+        { id: 'A2', title: '导出结果自动隐藏客户手机号中间四位', method: '脱敏规则校验与正则断言', evidence: '脱敏检查通过，无原件隔离', status: '通过' }
+      ],
+      timeline: [
+        { time: '10:19', tag: '待验收', title: '全部必要 MR 已核实（1/1），进入待用户验收', detail: 'order-api MR !89 与受测提交 c94e11b 核实一致，李工权限核验通过。' },
+        { time: '10:14', tag: '交付', title: '李工一次确认整单交付', detail: '单仓变更，受控适配器完成推送并核实 MR !89。' },
+        { time: '10:02', tag: '通过', title: '自动化测试与独立审查一次通过', detail: '自动修复已用 0/3 轮，无需改码。' }
+      ]
+    }
+  }
+};
+
+function parseQuery() {
+  const p = new URLSearchParams(window.location.search);
+  const v = p.get('view');
+  const a = p.get('actor');
+  const st = p.get('stage');
+  const sc = p.get('scenario');
+  const tb = p.get('tab');
+  const tk = p.get('task');
+  if (a && ACTORS[a]) STATE.actor = a;
+  if (v && ['workbench', 'task', 'delivery', 'project', 'admin'].includes(v)) STATE.view = v;
+  if (tk && STATE.tasks[tk]) STATE.activeTaskId = tk;
+  if (st && ['plan', 'deliver', 'accept', 'done', 'returned'].includes(st)) {
+    STATE.tasks['TASK-1024'].stage = st;
+    if (st === 'returned') {
+      STATE.tasks['TASK-1024'].returnReason = '从订单列表第二页输入 1001 仍带 page=2 导致漏单';
+    }
+  }
+  if (tb && ['overview', 'plan', 'verify', 'delivery', 'timeline'].includes(tb)) STATE.taskTab = tb;
+  if (sc && ['normal', 's02', 'revoked', 'sim', 'partial', 'returned'].includes(sc)) {
+    applyScenarioState(sc, false);
+  }
+}
+
+function applyScenarioState(sc, announce = true) {
+  STATE.scenario = sc;
+  const t = STATE.tasks['TASK-1024'];
+  if (sc === 's02') {
+    STATE.actor = 'li';
+    STATE.view = 'task';
+    STATE.activeTaskId = 'TASK-1024';
+  } else if (sc === 'revoked') {
+    STATE.actor = 'wang';
+    STATE.view = 'task';
+    STATE.activeTaskId = 'TASK-1024';
+  } else if (sc === 'sim' || sc === 'partial') {
+    STATE.actor = 'wang';
+    STATE.view = 'task';
+    STATE.activeTaskId = 'TASK-1024';
+    t.stage = 'deliver';
+  } else if (sc === 'returned') {
+    STATE.actor = 'wang';
+    STATE.view = 'task';
+    STATE.activeTaskId = 'TASK-1024';
+    t.stage = 'returned';
+    t.returnReason = '从订单列表第二页输入 1001 查询时请求仍带 page=2，返回空列表漏单';
+  } else if (sc === 'normal' && announce) {
+    if (STATE.actor === 'li' && STATE.activeTaskId === 'TASK-1024') {
+      STATE.activeTaskId = 'TASK-1025';
+    } else if (t.stage === 'returned') {
+      t.stage = 'accept';
+    }
+  }
+  if (announce) {
+    const names = {
+      normal: '已切回主路径演练',
+      s02: '已切换为李工直达王工任务链接：验证内容隐藏与拒绝代办',
+      revoked: '已模拟权限撤销与连接中断：旧页面立即隐藏受限材料并禁用提交',
+      sim: '已模拟受控开发模拟交付：零真实远端写入，不可进入正式验收',
+      partial: '已模拟部分交付待核对：前端 MR !83 已核实，后端超时待对账',
+      returned: '已模拟验收退回：在需求版本 v1 补充第二页漏单场景'
+    };
+    showToast(names[sc]);
+  }
+}
+
+function setScenario(val) { applyScenarioState(val, true); render(); }
+function setActor(actorId) {
+  STATE.actor = actorId;
+  if (STATE.scenario === 's02') STATE.scenario = 'normal';
+  if (STATE.view === 'task') {
+    STATE.activeTaskId = actorId === 'wang' ? 'TASK-1024' : 'TASK-1025';
+  }
+  showToast(`已切换演练账号为 ${ACTORS[actorId].name}，待办与列表已按本人权限重读`);
+  render();
+}
+function setView(view) {
+  STATE.view = view;
+  if (view === 'task' && STATE.scenario !== 's02') {
+    const cur = STATE.tasks[STATE.activeTaskId];
+    if (cur.owner !== STATE.actor) {
+      const firstMine = myTasks()[0];
+      if (firstMine) STATE.activeTaskId = firstMine.id;
+    }
+  }
+  toggleDrawer(false);
+  render();
+}
+function openTask(taskId, tab = 'overview') {
+  STATE.activeTaskId = taskId;
+  STATE.taskTab = tab;
+  STATE.view = 'task';
+  render();
+}
+function setTaskTab(tab) { STATE.taskTab = tab; render(); }
+
+function setTaskStage(stage) {
+  const t = STATE.tasks[STATE.activeTaskId];
+  if (t.owner !== STATE.actor) {
+    showToast(`操作被拒绝：${t.id} 由 ${t.ownerName} 独立负责，他人无权代办`);
+    return;
+  }
+  if (STATE.scenario === 'revoked') {
+    showToast('当前权限已撤销或页面未同步，禁止提交决定');
+    return;
+  }
+  t.stage = stage;
+  if (stage !== 'returned' && STATE.scenario === 'returned') STATE.scenario = 'normal';
+  render();
+}
+
+function toggleDrawer(open) {
+  document.getElementById('sidebar').classList.toggle('open', open);
+  document.getElementById('drawerBackdrop').classList.toggle('open', open);
+}
+
+function scrollToDecision() {
+  const el = document.getElementById('decisionPanel');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function openModal(id) {
+  if (id === 'newTaskModal') document.getElementById('modalOwnerName').textContent = ACTORS[STATE.actor].name;
+  if (id === 'rejectModal') {
+    const t = STATE.tasks[STATE.activeTaskId];
+    document.getElementById('rejectQuotaLeft').textContent = `${t.fixLimit - t.fixUsed}/${t.fixLimit}`;
+  }
+  if (id === 'bizPreviewModal') runBizSearch();
+  document.getElementById(id).classList.add('open');
+}
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+}
+
+function supplementA3() {
+  const t = STATE.tasks['TASK-1024'];
+  if (t.a3Supplemented) return;
+  t.a3Supplemented = true;
+  t.todoVersion += 1;
+  t.acs[2].title = '先查不存在的订单号，再清空查询条件后恢复默认列表第一页';
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '补步骤',
+    title: '王工补充 A3 用例步骤（待办版本更新为 #' + t.todoVersion + '）',
+    detail: '确认前补充“先查不存在订单号再清空”步骤，目标与范围未变，旧窗口需重读后方可确认。'
+  });
+  showToast('已更新 A3 用例步骤，服务端待办版本推进至 #' + t.todoVersion);
+  render();
+}
+
+function confirmPlanAction() {
+  const t = STATE.tasks[STATE.activeTaskId];
+  t.stage = 'deliver';
+  t.todoVersion += 1;
+  t.updatedAt = '刚刚';
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '已确认',
+    title: `${t.ownerName} 确认方案、用例与首轮仓库范围`,
+    detail: '一次确认 A1–A3 及 shop-web、order-api 范围；开发、自动测试、1/3 轮修复与独立审查已完成，生成“待确认交付”待办。'
+  });
+  showToast('① 方案与用例已确认，开发、测修与独立审查已就绪，请核对整单交付');
+  render();
+}
+
+function confirmDeliveryAction() {
+  const t = STATE.tasks[STATE.activeTaskId];
+  if (STATE.scenario === 'sim') {
+    showToast('模拟交付已完成：真实远端写入为 0，不生成 MR，不进入正式验收');
+    return;
+  }
+  if (STATE.scenario === 'partial') {
+    showToast('后端结果仍待核对：已暂停后续写入，严禁重复推送或提前验收');
+    return;
+  }
+  t.stage = 'accept';
+  t.todoVersion += 1;
+  t.updatedAt = '刚刚';
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '已交付',
+    title: `${t.ownerName} 一次确认整单交付，全部必要 MR 核实通过`,
+    detail: '受控适配器已逐仓推送并核实前端 !83（a31f02c）与后端 !42（87ca410），验收服务 24h 时钟启动。'
+  });
+  showToast('② 整单交付已确认，全部 MR 核实通过，进入待用户验收');
+  render();
+}
+
+function reconcilePartialDelivery() {
+  STATE.scenario = 'normal';
+  const t = STATE.tasks['TASK-1024'];
+  t.stage = 'accept';
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '对账完成',
+    title: '远端对账查明后端 MR !42 已创建且提交 87ca410 吻合',
+    detail: '直接补记远端结果，未重复推送或重建 MR；全部必要 MR（2/2）核实完成，进入待用户验收。'
+  });
+  showToast('对账完成：已查明后端 MR !42 并补记，未产生重复写入，现可亲自验收');
+  render();
+}
+
+function confirmAcceptPass() {
+  const t = STATE.tasks[STATE.activeTaskId];
+  t.stage = 'done';
+  t.todoVersion += 1;
+  t.updatedAt = '刚刚';
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '完成',
+    title: `${t.ownerName} 验收通过，任务完成`,
+    detail: '验收服务已自动停止，脱敏证据保留 90 天（审计 365 天）。合并与发布由团队在既有系统处理。'
+  });
+  showToast('③ 验收通过！任务已完成，可在交付记录只读跟踪 MR 合并进度');
+  render();
+}
+
+function confirmRejectAcceptance(e) {
+  e.preventDefault();
+  const t = STATE.tasks[STATE.activeTaskId];
+  const caseName = document.getElementById('rjCase').value.trim();
+  const steps = document.getElementById('rjSteps').value.trim();
+  t.stage = 'returned';
+  t.returnReason = steps;
+  if (t.fixUsed < t.fixLimit) t.fixUsed += 1;
+  if (!t.acs.some(a => a.id === 'A4')) {
+    t.acs.push({ id: 'A4', title: caseName.replace(/^A4\s*·\s*/, ''), method: '第 2 页精确查询补测用例', evidence: '已复现漏单，等待复测与重新独立审查', status: '未通过' });
+  }
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '退回',
+    title: `${t.ownerName} 验收不通过，在原需求版本 ${t.revision} 补充失败场景`,
+    detail: `新增 ${caseName}；保留原通过记录，已消耗自动修复第 ${t.fixUsed}/${t.fixLimit} 轮。`
+  });
+  closeModal('rejectModal');
+  showToast('已退回原需求版本 v1 修复，保留历史证据并触发补测流程');
+  render();
+}
+
+function finishReturnFix() {
+  const t = STATE.tasks[STATE.activeTaskId];
+  STATE.scenario = 'normal';
+  const a4 = t.acs.find(a => a.id === 'A4');
+  if (a4) {
+    a4.status = '通过';
+    a4.evidence = '第 2 页发起查询自动重置 page=1，全量复测与重新独立审查通过';
+  }
+  t.repos[0].commit = 'f18c904';
+  t.stage = 'deliver';
+  t.timeline.unshift({
+    time: '刚刚',
+    tag: '复测通过',
+    title: '退回缺陷修复完成：全量复测与重新独立审查通过',
+    detail: '前端新提交 f18c904 已覆盖 A1–A4，待本人重新确认整单交付后更新原开放 MR !83。'
+  });
+  showToast('退回缺陷已复测并通过重新审查，请本人重新确认整单交付');
+  render();
+}
+
+function checkDupSource() {
+  const val = document.getElementById('ntSource').value.trim();
+  document.getElementById('dupSourceHint').style.display = val.toUpperCase() === 'JIRA-4812' ? 'block' : 'none';
+}
+
+function submitNewTask(e) {
+  e.preventDefault();
+  const title = document.getElementById('ntTitle').value.trim();
+  const source = document.getElementById('ntSource').value.trim() || '手工提单';
+  const ac = document.getElementById('ntAc').value.trim() || '待进入规划前补齐可验证验收条件';
+  const id = 'TASK-' + (1026 + Object.keys(STATE.tasks).length - 2);
+  STATE.tasks[id] = {
+    id,
+    title,
+    project: '核心商城项目（mall-core）',
+    owner: STATE.actor,
+    ownerName: ACTORS[STATE.actor].name,
+    revision: 'v1',
+    runId: '待准入',
+    policyVersion: '跟随当前规则（policy-v2.4）',
+    externalSource: source,
+    updatedAt: '刚刚',
+    stage: 'plan',
+    fixUsed: 0,
+    fixLimit: 3,
+    todoVersion: 1,
+    a3Supplemented: false,
+    returnReason: '',
+    mergedCount: 0,
+    repos: [
+      { name: 'shop-web', role: '拟修改', base: 'main @ 9f20b18', commit: '待开发', target: 'main', mr: '待交付', mrStatus: '未开始', mergeState: '—', summary: '待规划确认修改范围' }
+    ],
+    acs: [{ id: 'A1', title: ac, method: '规划阶段生成验证方式', evidence: '草稿已保存，尚未开测', status: '未执行' }],
+    timeline: [{ time: '刚刚', tag: '草稿', title: `${ACTORS[STATE.actor].name} 创建任务并保存草稿`, detail: `已绑定唯一负责人 ${ACTORS[STATE.actor].name}，外部来源：${source}。` }]
+  };
+  document.getElementById('ntTitle').value = '';
+  document.getElementById('ntAc').value = '';
+  closeModal('newTaskModal');
+  showToast(`草稿 ${id} 已保存（服务端回执已确认）`);
+  openTask(id, 'overview');
+}
+
+function runBizSearch() {
+  const q = document.getElementById('bizOrderInput').value.trim();
+  const box = document.getElementById('bizSearchResult');
+  if (q === '1001') {
+    box.innerHTML = `
+      <div class="mock-row"><strong>订单号</strong><strong>客户手机（受测脱敏）</strong><strong>金额</strong><strong>状态</strong></div>
+      <div class="mock-row"><span class="mono">1001</span><span class="mono">138****4921</span><span class="mono">¥318.00</span><span class="st-ok">已发货</span></div>
+      <div style="margin-top:8px;color:var(--ok);">精确匹配命中 1 条，未误返回 10010。</div>
+    `;
+  } else if (q === '') {
+    box.innerHTML = `
+      <div class="mock-row"><strong>订单号</strong><strong>客户手机</strong><strong>金额</strong><strong>状态</strong></div>
+      <div class="mock-row"><span class="mono">1001</span><span class="mono">138****4921</span><span class="mono">¥318.00</span><span>已发货</span></div>
+      <div class="mock-row"><span class="mono">10010</span><span class="mono">139****1044</span><span class="mono">¥89.50</span><span>待支付</span></div>
+      <div class="mock-row"><span class="mono">10011</span><span class="mono">136****7720</span><span class="mono">¥540.00</span><span>已完成</span></div>
+      <div style="margin-top:8px;color:var(--text-muted);">默认列表第 1 页（已清空查询条件）。</div>
+    `;
+  } else {
+    box.innerHTML = `<div style="padding:10px 4px;color:var(--text-secondary);">未找到订单 <span class="mono">${q}</span>（与“查询服务异常”区分展示）。</div>`;
+  }
+}
+
+function clearBizSearch() {
+  document.getElementById('bizOrderInput').value = '';
+  runBizSearch();
+}
+
+function stageLabel(t) {
+  if (STATE.scenario === 'revoked' && t.id === 'TASK-1024') return { text: '权限撤销 · 受阻', cls: 'badge-danger' };
+  if (STATE.scenario === 'sim' && t.id === 'TASK-1024') return { text: '模拟交付（零写入）', cls: 'badge-sim' };
+  if (STATE.scenario === 'partial' && t.id === 'TASK-1024') return { text: '部分交付 · 1/2 待核对', cls: 'badge-warn' };
+  const map = {
+    plan:     { text: '待确认方案与用例', cls: 'badge-accent' },
+    deliver:  { text: '待确认整单交付', cls: 'badge-accent' },
+    accept:   { text: '待用户验收', cls: 'badge-accent' },
+    done:     { text: '已验收 · 任务完成', cls: 'badge-ok' },
+    returned: { text: '验收退回 · 修复中', cls: 'badge-danger' }
+  };
+  return map[t.stage];
+}
+
+function myTasks() { return Object.values(STATE.tasks).filter(t => t.owner === STATE.actor); }
+
+function renderChrome() {
+  const actor = ACTORS[STATE.actor];
+  const mine = myTasks();
+  document.getElementById('navTodoCount').textContent = mine.filter(t => t.stage !== 'done').length;
+  document.getElementById('navTaskCount').textContent = mine.length;
+  document.getElementById('navDeliveryCount').textContent = mine.filter(t => ['deliver', 'accept', 'done'].includes(t.stage)).length;
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === STATE.view);
+  });
+
+  document.getElementById('actorWangBtn').classList.toggle('active', STATE.actor === 'wang');
+  document.getElementById('actorLiBtn').classList.toggle('active', STATE.actor === 'li');
+  document.getElementById('scenarioSelect').value = STATE.scenario;
+
+  document.getElementById('sidebarActor').innerHTML = `
+    <span class="avatar ${actor.id === 'li' ? 'li' : ''}">${actor.initials}</span>
+    <div class="actor-meta">
+      <div class="actor-name">${actor.name}</div>
+      <div class="actor-role">${actor.dept}</div>
+    </div>
+  `;
+
+  const crumbs = {
+    workbench: `<strong>工作台</strong> <span class="breadcrumb-prefix">/ ${actor.name}的本人待办</span>`,
+    task:      `<span class="breadcrumb-prefix">研发任务 /</span> <strong class="mono">${STATE.activeTaskId}</strong> <span class="mono">· ${STATE.tasks[STATE.activeTaskId].revision}</span>`,
+    delivery:  `<strong>交付中心</strong> <span class="breadcrumb-prefix">/ 本人逐仓结果</span>`,
+    project:   `<strong>项目空间</strong> <span class="breadcrumb-prefix">/ 核心商城项目</span>`,
+    admin:     `<strong>管理中心</strong> <span class="breadcrumb-prefix">/ 运维与审计</span>`
+  };
+  document.getElementById('breadcrumb').innerHTML = crumbs[STATE.view];
+}
+
+function renderWorkbench() {
+  const actor = ACTORS[STATE.actor];
+  const mine = myTasks();
+  const filtered = mine.filter(t => {
+    if (STATE.workbenchFilter === 'todo') return t.stage !== 'done';
+    if (STATE.workbenchFilter === 'done') return t.stage === 'done';
+    return true;
+  });
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">${actor.name}的工作台</h1>
+        <div class="page-meta">
+          <span>仅展示由本人创建并负责的任务，多人任务互不干扰</span>
+          <span class="code-chip">核心商城项目</span>
+        </div>
+      </div>
+      <button class="btn btn-secondary" onclick="openModal('newTaskModal')">新建研发任务</button>
+    </div>
+
+    ${STATE.scenario === 'revoked' && STATE.actor === 'wang' ? `
+      <div class="guard-banner danger">
+        <div>
+          <div class="guard-title">权限已撤销 · 连接待同步</div>
+          <p class="guard-desc">服务端检测到 order-api 访问权限已撤回，旧窗口已隐藏受限正文并禁止提交。恢复权限并重新登录后按最新状态读取。</p>
+        </div>
+        <button class="btn btn-sm btn-secondary" onclick="setScenario('normal')">恢复正常状态</button>
+      </div>
+    ` : ''}
+
+    <section class="flat-section">
+      <div class="section-bar">
+        <h2 class="section-title">本人任务与待办（${mine.filter(t => t.stage !== 'done').length} 项待处理）</h2>
+        <div class="filter-chips">
+          <button class="chip-btn ${STATE.workbenchFilter === 'all' ? 'active' : ''}" onclick="STATE.workbenchFilter='all';render()">全部（${mine.length}）</button>
+          <button class="chip-btn ${STATE.workbenchFilter === 'todo' ? 'active' : ''}" onclick="STATE.workbenchFilter='todo';render()">待处理</button>
+          <button class="chip-btn ${STATE.workbenchFilter === 'done' ? 'active' : ''}" onclick="STATE.workbenchFilter='done';render()">已完成</button>
+        </div>
+      </div>
+
+      <div class="todo-list">
+        ${filtered.map(t => {
+          const st = stageLabel(t);
+          const actionLabel = t.stage === 'plan' ? '核对方案与用例' : t.stage === 'deliver' ? '核对证据并确认交付' : t.stage === 'accept' ? '打开三合一验收' : t.stage === 'returned' ? '查看退回修复进度' : '查看交付与合并记录';
+          const stageMeta = t.stage === 'plan'
+            ? `规则 ${t.policyVersion} · 尚未开始开发`
+            : `自动修复 ${t.fixUsed}/${t.fixLimit}`;
+          return `
+            <article class="todo-row">
+              <div class="todo-row-main">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="code-chip">${t.id}</span>
+                  <span class="code-chip">${t.revision}</span>
+                  <span class="badge ${st.cls}">${st.text}</span>
+                  <span style="font-size:12px;color:var(--text-muted);">${t.updatedAt}</span>
+                </div>
+                <h3 class="todo-row-title">${t.title}</h3>
+                <div style="font-size:13px;color:var(--text-secondary);">
+                  ${t.project} · 来源 <span class="mono">${t.externalSource.split('（')[0]}</span> · 涉及 ${t.repos.filter(r => r.role === '拟修改').length} 仓 · ${stageMeta}
+                </div>
+              </div>
+              <button class="btn btn-sm ${t.stage !== 'done' ? 'btn-primary' : 'btn-secondary'}" onclick="openTask('${t.id}')">${actionLabel}</button>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderTaskDetail() {
+  const t = STATE.tasks[STATE.activeTaskId];
+  const isOwner = t.owner === STATE.actor;
+  const isRevoked = STATE.scenario === 'revoked' && t.id === 'TASK-1024';
+  const isSim = STATE.scenario === 'sim' && t.id === 'TASK-1024';
+  const isPartial = STATE.scenario === 'partial' && t.id === 'TASK-1024';
+  const st = stageLabel(t);
+
+  if (!isOwner) {
+    return `
+      <div class="page-head">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span class="code-chip head-id-dup">${t.id}</span>
+            <span class="badge badge-danger">无权限访问与代办</span>
+          </div>
+          <h1 class="page-title">访问受限：该任务由 ${t.ownerName} 独立负责</h1>
+        </div>
+        <button class="btn btn-primary" onclick="setView('workbench')">返回${ACTORS[STATE.actor].name}的工作台</button>
+      </div>
+
+      <div class="guard-banner danger">
+        <div>
+          <div class="guard-title">禁止代办与越权查看</div>
+          <p class="guard-desc">当前登录账号为 <strong>${ACTORS[STATE.actor].name}</strong>，并非 ${t.id} 的创建人。即使同属核心商城项目或引用同一外部单号 <span class="mono">JIRA-4812</span>，平台不展示受限正文、截图证据或内部地址，且所有确认、接手、交付与验收动作均已阻断。</p>
+        </div>
+      </div>
+
+      <div class="focus-panel">
+        <div class="section-bar">
+          <h2 class="section-title">访问拦截记录</h2>
+          <span class="st-muted" style="font-size:12px;">原任务待办与状态未发生任何变更</span>
+        </div>
+        <div class="kv-list">
+          <div class="kv-k">请求主体</div><div class="kv-v">${ACTORS[STATE.actor].name}（同项目成员）</div>
+          <div class="kv-k">任务归属</div><div class="kv-v">${t.ownerName}（唯一负责人，不可转派或代办）</div>
+          <div class="kv-k">受限内容</div><div class="kv-v">已隐藏需求正文、Diff、脱敏报告、测试服务入口与 MR 内部地址</div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (isRevoked) {
+    return `
+      <div class="page-head">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span class="code-chip head-id-dup">${t.id}</span>
+            <span class="code-chip head-id-dup">${t.revision}</span>
+            <span class="badge badge-danger">撤权阻断 · 待同步</span>
+          </div>
+          <h1 class="page-title">${t.title}</h1>
+        </div>
+        <button class="btn btn-secondary" onclick="setScenario('normal')">恢复权限并重读</button>
+      </div>
+
+      <div class="guard-banner danger">
+        <div>
+          <div class="guard-title">检测到权限撤销与页面失联，已即时隐藏受限材料</div>
+          <p class="guard-desc">您的 <span class="mono">order-api</span> 仓库与材料访问权限已失效。系统已在已打开页面立即遮蔽代码 Diff、测试报告与受测入口，并禁用全部决定按钮，禁止离线提交或沿用旧页面状态。</p>
+        </div>
+      </div>
+
+      <div class="focus-panel">
+        <div class="kv-list">
+          <div class="kv-k">受限材料</div><div class="kv-v">方案细节、截图证据、MR 地址与测试服务链接已隐藏</div>
+          <div class="kv-k">原待办处理</div><div class="kv-v">原待办保留在您的名下，不转交他人、不超时通过</div>
+          <div class="kv-k">恢复路径</div><div class="kv-v">在既有权限系统恢复 <span class="mono">order-api</span> 访问权后，重新加载本页并复核当前批准与证据有效性</div>
+        </div>
+      </div>
+    `;
+  }
+
+  const stageOrder = ['plan', 'deliver', 'accept', 'done'];
+  const curIdx = t.stage === 'returned' ? 1 : stageOrder.indexOf(t.stage);
+
+  const stepMeta = [
+    { id: 'plan',    num: '1', title: '确认方案与用例', sub: '范围、用例与基线' },
+    { id: 'deliver', num: '2', title: '开发验证与确认交付', sub: '测修、独立审查、整单确认' },
+    { id: 'accept',  num: '3', title: '三合一亲自验收', sub: '系统 + 报告 + 逐仓 MR' },
+    { id: 'done',    num: '4', title: '已验收完成', sub: '只读跟踪合并进度' }
+  ];
+
+  // Right Sticky Decision Card (clean ::before top bar, unified status semantics)
+  let decisionCardHtml = '';
+  let mobileJumpLabel = '前往决定区';
+  if (t.stage === 'plan') {
+    mobileJumpLabel = '核对完证据后前往：第 ① 次决定（确认方案）';
+    decisionCardHtml = `
+      <div class="focus-panel bar-accent stack-12" id="decisionPanel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="badge badge-accent">第 ① 次决定 · 待确认</span>
+          <span class="mono" style="font-size:12px;color:var(--text-muted);">待办 #${t.todoVersion}</span>
+        </div>
+        <h2 class="section-title">确认方案、用例与首轮仓库</h2>
+        <p style="margin:0;font-size:13px;color:var(--text-secondary);">生效前业务代码写入为 0；确认后按授权范围修改 <span class="mono">shop-web</span> 与 <span class="mono">order-api</span>，网关仅联调不可改。</p>
+        <ul class="check-list">
+          <li class="check-row"><span>验收条件与用例</span><span class="st-ok">✓ A1–A3 已齐备</span></li>
+          <li class="check-row"><span>固定项目规则</span><span class="mono">${t.policyVersion}</span></li>
+          <li class="check-row"><span>逐仓写权限预检</span><span class="st-ok">✓ 2/2 有效</span></li>
+        </ul>
+        <button class="btn btn-primary btn-block" onclick="confirmPlanAction()">确认方案和用例并开始实现</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="btn btn-secondary btn-sm" onclick="supplementA3()" ${t.a3Supplemented ? 'disabled' : ''}>${t.a3Supplemented ? '已补充 A3 步骤' : '补充 A3 步骤'}</button>
+          <button class="btn btn-subtle btn-sm" onclick="showToast('已记录退回意见：在原需求版本 v1 直接重拟方案')">退回重拟</button>
+        </div>
+      </div>
+    `;
+  } else if (t.stage === 'deliver') {
+    mobileJumpLabel = isPartial ? '核对完证据后前往：对账未完成仓库' : '核对完证据后前往：第 ② 次决定（确认交付）';
+    const barCls = isSim ? 'bar-sim' : isPartial ? 'bar-warn' : 'bar-accent';
+    decisionCardHtml = `
+      <div class="focus-panel ${barCls} stack-12" id="decisionPanel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="badge ${isSim ? 'badge-sim' : isPartial ? 'badge-warn' : 'badge-accent'}">${isSim ? '模拟交付模式' : isPartial ? '部分交付 · 暂停写入' : '第 ② 次决定 · 待确认交付'}</span>
+          <span class="mono" style="font-size:12px;color:var(--text-muted);">${isPartial ? '已核实 1/2' : '有效期 24h'}</span>
+        </div>
+        <h2 class="section-title">${isPartial ? '后端 MR 响应超时，先核对远端' : isSim ? '模拟交付（零真实仓库写入）' : '一次确认整单交付两个仓库'}</h2>
+        <div style="font-size:12px;display:flex;flex-direction:column;gap:5px;color:var(--text-secondary);">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <span class="mono">shop-web · ${t.repos[0].commit}</span>
+            <span class="${isPartial ? 'st-ok' : 'mono'}">${isPartial ? '✓ !83 已核实' : '→ main'}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <span class="mono">order-api · ${t.repos[1].commit}</span>
+            <span class="${isPartial ? 'st-warn' : 'mono'}">${isPartial ? '响应超时 · 待核对' : '→ main'}</span>
+          </div>
+        </div>
+        <ul class="check-list">
+          <li class="check-row"><span>自动化测试（含复测）</span><span class="st-ok">✓ 全部必测通过</span></li>
+          <li class="check-row"><span>独立 Agent 代码审查</span><span class="st-ok">✓ 已通过 · 无阻断</span></li>
+          <li class="check-row"><span>敏感截图脱敏复查</span><span class="st-ok">✓ 合格副本就绪</span></li>
+          <li class="check-row"><span>交付与验收访问资格</span><span class="st-ok">✓ 本人全齐</span></li>
+        </ul>
+        ${isPartial ? `
+          <button class="btn btn-primary btn-block" onclick="reconcilePartialDelivery()">核对未完成仓库（order-api）</button>
+          <button class="btn btn-secondary btn-block btn-sm" disabled>重复推送 / 发起验收（结果未知禁止）</button>
+        ` : `
+          <button class="btn btn-primary btn-block" onclick="confirmDeliveryAction()">${isSim ? '执行模拟交付（无远端写入）' : '确认交付两个仓库'}</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="btn btn-secondary btn-sm" onclick="setTaskStage('plan')">返回修改</button>
+            <button class="btn btn-subtle btn-sm" onclick="showToast('已说明原因取消本轮交付，代码与证据完整保留')">取消本轮</button>
+          </div>
+        `}
+      </div>
+    `;
+  } else if (t.stage === 'accept') {
+    mobileJumpLabel = '核对完证据后前往：第 ③ 次决定（亲自验收）';
+    decisionCardHtml = `
+      <div class="focus-panel bar-accent stack-12" id="decisionPanel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="badge badge-accent">第 ③ 次决定 · 待用户验收</span>
+          <span class="mono" style="font-size:12px;color:var(--text-muted);">服务余 23h 18m</span>
+        </div>
+        <h2 class="section-title">亲自试用并决定是否通过</h2>
+        <p style="margin:0;font-size:13px;color:var(--text-secondary);">全部必要 MR 已核实且与本轮受测提交一致。请打开受测系统、脱敏报告与 MR 后作出最终决定。</p>
+        <ul class="check-list">
+          <li class="check-row"><span>MR 核实进度</span><span class="st-ok">✓ ${t.repos.filter(r => r.role === '拟修改').length}/${t.repos.filter(r => r.role === '拟修改').length} 已核实</span></li>
+          <li class="check-row"><span>测试服务状态</span><span class="st-ok">运行中 · 原受测版本</span></li>
+          <li class="check-row"><span>到期处理</span><span>仅停服务，可按原版重启</span></li>
+        </ul>
+        <button class="btn btn-primary btn-block" onclick="confirmAcceptPass()">验收通过，完成任务</button>
+        <button class="btn btn-danger-outline btn-block btn-sm" onclick="openModal('rejectModal')">验收不通过，补充失败场景</button>
+      </div>
+    `;
+  } else if (t.stage === 'returned') {
+    mobileJumpLabel = '核对完退回记录后前往：退回修复操作';
+    decisionCardHtml = `
+      <div class="focus-panel bar-danger stack-12" id="decisionPanel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="badge badge-danger">验收退回 · 原版本修复</span>
+          <span class="mono" style="font-size:12px;color:var(--text-muted);">修复 ${t.fixUsed}/${t.fixLimit}</span>
+        </div>
+        <h2 class="section-title">补充场景已关联至需求版本 ${t.revision}</h2>
+        <p style="margin:0;font-size:13px;color:var(--text-secondary);">原验收通过记录已保留。修复完成后须全量复测、重新独立审查、由本人重新确认交付并核对原 MR。</p>
+        <button class="btn btn-primary btn-block" onclick="finishReturnFix()">模拟完成修复与全量复测 → 重新确认交付</button>
+        <button class="btn btn-secondary btn-block btn-sm" onclick="showToast('已请求本人接手代码：等待 Agent 全单停写后解锁编辑')">请求本人接手修复</button>
+      </div>
+    `;
+  } else {
+    mobileJumpLabel = '查看验收与合并结论';
+    decisionCardHtml = `
+      <div class="focus-panel bar-ok stack-12" id="decisionPanel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="badge badge-ok">已验收 · 任务完成</span>
+          <span class="mono" style="font-size:12px;color:var(--text-muted);">证据留存 90d</span>
+        </div>
+        <h2 class="section-title">本轮交付已验收通过</h2>
+        <p style="margin:0;font-size:13px;color:var(--text-secondary);">测试服务已停止，脱敏报告与截图按权限保留 90 天。代码合并与生产发布请前往托管与发布系统处理。</p>
+        <ul class="check-list">
+          <li class="check-row"><span>MR 已交付</span><strong class="mono">${t.repos.filter(r => r.role === '拟修改').length}/${t.repos.filter(r => r.role === '拟修改').length}</strong></li>
+          <li class="check-row"><span>远端已合并（只读）</span><strong class="mono">${t.mergedCount}/${t.repos.filter(r => r.role === '拟修改').length}</strong></li>
+        </ul>
+        <button class="btn btn-secondary btn-block btn-sm" onclick="showToast('已只读刷新远端合并状态（最近核实：刚刚）')">刷新远端合并状态</button>
+        <button class="btn btn-subtle btn-block btn-sm" onclick="setTaskStage('accept')">演示：重开回验收态</button>
+      </div>
+    `;
+  }
+
+  let tabContent = '';
+  if (STATE.taskTab === 'overview') {
+    const modRepos = t.repos.filter(r => r.role === '拟修改');
+    tabContent = `
+      ${t.stage === 'accept' ? `
+        <section class="flat-section stack-12">
+          <div class="section-bar" style="margin-bottom:0;">
+            <h2 class="section-title">三合一用户验收入口</h2>
+            <span class="st-ok" style="font-size:12px;">✓ 全部绑定同一轮受测提交</span>
+          </div>
+          <div class="trio-grid">
+            <button class="trio-tile" onclick="openModal('bizPreviewModal')">
+              <span class="trio-label">入口 1 · 受测业务系统</span>
+              <span class="trio-main"><span>打开订单查询页</span><span class="trio-arrow" aria-hidden="true">↗</span></span>
+              <span style="font-size:12px;color:var(--text-secondary);">按原受测提交启动，可亲自试用</span>
+            </button>
+            <button class="trio-tile" onclick="setTaskTab('verify')">
+              <span class="trio-label">入口 2 · 自动化测试报告</span>
+              <span class="trio-main"><span>查看 A1–A3 报告</span><span class="trio-arrow" aria-hidden="true">→</span></span>
+              <span style="font-size:12px;color:var(--text-secondary);">含首轮失败、1/3 修复与脱敏截图</span>
+            </button>
+            <div class="trio-tile">
+              <span class="trio-label">入口 3 · 变更仓库 MR（${modRepos.length}/${modRepos.length} 已核实）</span>
+              ${modRepos.map(r => `
+                <button class="mr-link-btn" onclick="showToast('打开外部托管平台 ${r.name} MR ${r.mr}（提交 ${r.commit}）')">
+                  <span class="mono"><strong>${r.name} ${r.mr}</strong></span>
+                  <span class="mono link-ext">${r.commit} ↗</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </section>
+      ` : ''}
+
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">验收条件与验证状态（${t.revision}）</h2>
+          <span style="font-size:12px;color:var(--text-muted);">${t.stage === 'plan' ? '确认后自动开测 · 默认修复上限 3 轮' : `自动修复已用 <span class="mono">${t.fixUsed}/${t.fixLimit}</span>（剩余 ${t.fixLimit - t.fixUsed} 轮）`}</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>编号</th><th>用户可验证结果</th><th>${t.stage === 'plan' ? '拟验证方式' : '验证依据与复测记录'}</th><th>当前状态</th></tr>
+            </thead>
+            <tbody>
+              ${t.acs.map(ac => {
+                let statusHtml = '<span class="st-muted">待确认开测</span>';
+                if (t.stage !== 'plan') {
+                  if (ac.status === '通过') statusHtml = '<span class="st-ok">✓ 通过</span>';
+                  else if (ac.status === '未通过') statusHtml = '<span class="st-danger">× 未通过</span>';
+                  else statusHtml = `<span class="st-muted">${ac.status}</span>`;
+                }
+                return `
+                  <tr>
+                    <td class="mono"><strong>${ac.id}</strong></td>
+                    <td><strong>${ac.title}</strong></td>
+                    <td>${t.stage === 'plan' ? ac.method : ac.evidence}</td>
+                    <td>${statusHtml}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">涉及仓库与当前交付核对</h2>
+          <span style="font-size:12px;color:var(--text-muted);">仅联调仓库保持只读，不创建空 MR</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>仓库</th><th>用途</th><th>${t.stage === 'plan' ? '冻结基线' : '受测提交'}</th><th>MR 与状态</th><th>变更说明</th></tr>
+            </thead>
+            <tbody>
+              ${t.repos.map((r, idx) => {
+                let statusHtml = `<span class="st-muted">${r.mrStatus}</span>`;
+                if (isPartial && idx === 0) {
+                  statusHtml = `<span class="st-ok">✓ ${r.mr} · 已核实</span>`;
+                } else if (isPartial && idx === 1) {
+                  statusHtml = `<span class="st-warn">响应超时 · 待核对</span>`;
+                } else if (isSim && r.role === '拟修改') {
+                  statusHtml = `<span class="st-sim">模拟完成 · 无 MR</span>`;
+                } else if (t.stage === 'done' && r.role === '拟修改') {
+                  statusHtml = `<span class="${r.mergeState === '已合并' ? 'st-ok' : 'st-accent'}">${r.mr} · ${r.mergeState}</span>`;
+                } else if (['accept', 'returned'].includes(t.stage) && r.role === '拟修改') {
+                  statusHtml = `<span class="st-ok">✓ ${r.mr} · 已核实</span>`;
+                } else if (t.stage === 'plan' && r.role === '拟修改') {
+                  statusHtml = `<span class="st-muted">待确认范围</span>`;
+                } else if (t.stage === 'deliver' && r.role === '拟修改') {
+                  statusHtml = `<span class="st-accent">待确认创建 MR</span>`;
+                }
+                return `
+                  <tr>
+                    <td class="mono"><strong>${r.name}</strong></td>
+                    <td><span class="${r.role === '拟修改' ? 'st-accent' : 'st-muted'}">${r.role}</span></td>
+                    <td class="mono">${t.stage === 'plan' ? r.base : r.commit}</td>
+                    <td>${statusHtml}</td>
+                    <td>${r.summary}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  } else if (STATE.taskTab === 'plan') {
+    tabContent = `
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">实施方案与仓库基线（${t.policyVersion}）</h2>
+          ${t.stage === 'plan' ? `<button class="btn btn-sm btn-secondary" onclick="supplementA3()" ${t.a3Supplemented ? 'disabled' : ''}>${t.a3Supplemented ? 'A3 已补充' : '补充 A3 清空前步骤'}</button>` : ''}
+        </div>
+        <div class="callout-strip">
+          首轮开发在已确认且授权的仓库内按需增改文件，无需逐文件审批；仅联调服务（<span class="mono">mall-gateway</span>）禁止写入，若后续需改网关须单独确认并复核写权限。
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>仓库 / 服务</th><th>用途</th><th>冻结基线</th><th>拟改动依据</th></tr></thead>
+            <tbody>
+              ${t.repos.map(r => `
+                <tr>
+                  <td class="mono"><strong>${r.name}</strong></td>
+                  <td><span class="${r.role === '拟修改' ? 'st-accent' : 'st-muted'}">${r.role}</span></td>
+                  <td class="mono">${r.base}</td>
+                  <td>${r.summary}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  } else if (STATE.taskTab === 'verify') {
+    tabContent = `
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">自动化测试与复测对照（Ego 浏览器）</h2>
+          <span class="st-ok" style="font-size:13px;">✓ 独立 Agent 审查已通过</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>轮次</th><th>受测提交</th><th>预期结果</th><th>实际结果</th><th>失败原因与修复计数</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>首次测试</td>
+                <td class="mono">a31f02c-pre / 87ca410</td>
+                <td>清空后恢复默认列表第 1 页</td>
+                <td><span class="st-danger">× 未通过</span></td>
+                <td>前端清空未重置旧 orderNo 参数（触发第 1/3 轮自动修复）</td>
+              </tr>
+              <tr>
+                <td>修复后复测</td>
+                <td class="mono">${t.repos[0].commit} / 87ca410</td>
+                <td>清空后恢复默认列表第 1 页</td>
+                <td><span class="st-ok">✓ 全部通过</span></td>
+                <td>同轮跨仓只计 1 次；环境重试与补证不扣额度</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="section-title" style="font-size:14px;margin-top:8px;">关键步骤脱敏截图证据</h3>
+        <div class="evidence-grid">
+          <div class="evidence-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:13px;">A2 · 空结果与异常提示对照</strong>
+              <span class="st-ok" style="font-size:12px;">✓ 脱敏复查通过</span>
+            </div>
+            <div class="mock-screen">
+              <div class="mock-row"><span>输入单号</span><span class="masked">ORD-****8812</span></div>
+              <div class="mock-row"><span>客户手机</span><span class="masked">138****4921</span></div>
+              <div class="mock-row"><span>页面提示</span><span>“未找到对应订单”（非服务异常）</span></div>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);">原件含明文手机号已隔离，本图为按原版补采并经复查的合格副本。</div>
+          </div>
+          <div class="evidence-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:13px;">A3 · 清空条件恢复默认列表</strong>
+              <span class="st-ok" style="font-size:12px;">✓ 复测通过</span>
+            </div>
+            <div class="mock-screen">
+              <div class="mock-row"><span>请求参数</span><span class="mono">GET /orders?page=1&size=20</span></div>
+              <div class="mock-row"><span>响应状态</span><span class="mono st-ok">200 OK · 20 items</span></div>
+              <div class="mock-row"><span>对应提交</span><span class="mono">${t.repos[0].commit}</span></div>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);">保留首次失败证据，当前交付仅引用本轮完整复测报告。</div>
+          </div>
+        </div>
+      </section>
+    `;
+  } else if (STATE.taskTab === 'delivery') {
+    tabContent = `
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">逐仓 MR 交付台账与只读合并进度</h2>
+          <button class="btn btn-sm btn-secondary" onclick="showToast('已向受控适配器核对远端状态（刚刚）')">刷新远端核对</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>仓库</th><th>精确提交</th><th>目标分支</th><th>MR 核实状态</th><th>只读合并状态</th></tr></thead>
+            <tbody>
+              ${t.repos.filter(r => r.role === '拟修改').map((r, idx) => `
+                <tr>
+                  <td class="mono"><strong>${r.name}</strong></td>
+                  <td class="mono">${r.commit}</td>
+                  <td class="mono">${r.target}</td>
+                  <td>${isSim ? '<span class="st-sim">模拟交付 · 零写入</span>' : isPartial && idx === 0 ? `<span class="st-ok">✓ ${r.mr} · 已核实</span>` : isPartial && idx === 1 ? '<span class="st-warn">响应超时 · 待核对</span>' : `<span class="st-ok">✓ ${r.mr} · 已核实</span>`}</td>
+                  <td>${t.stage === 'done' ? `<span class="${r.mergeState === '已合并' ? 'st-ok' : 'st-muted'}">${r.mergeState}</span>` : '<span class="st-muted">待验收后在托管平台合并</span>'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  } else {
+    tabContent = `
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">执行时间线（${t.revision} · ${t.runId}）</h2>
+          <span class="st-muted" style="font-size:12px;">同一任务同时最多 1 次活动执行</span>
+        </div>
+        <div class="timeline">
+          ${t.timeline.map(item => `
+            <div class="tl-item">
+              <div class="tl-time">${item.time}</div>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px;">
+                  <span class="badge badge-neutral">${item.tag}</span>
+                  <strong>${item.title}</strong>
+                </div>
+                <div style="font-size:13px;color:var(--text-secondary);">${item.detail}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  return `
+    <div class="page-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <span class="code-chip head-id-dup">${t.id}</span>
+          <span class="code-chip head-id-dup">${t.revision}</span>
+          <span class="badge ${st.cls}">${st.text}</span>
+          <span style="font-size:13px;color:var(--text-muted);">负责人 · ${t.ownerName}</span>
+        </div>
+        <h1 class="page-title">${t.title}</h1>
+        <div class="page-meta">
+          <span>${t.project}</span>
+          <span class="page-meta-extra">· 来源 <span class="mono">${t.externalSource}</span></span>
+          <span class="page-meta-extra">· 规则 <span class="mono">${t.policyVersion}</span></span>
+        </div>
+      </div>
+      <button class="btn btn-sm btn-secondary head-back-btn" onclick="setView('workbench')">返回工作台</button>
+    </div>
+
+    ${isSim ? `
+      <div class="guard-banner sim">
+        <div>
+          <div class="guard-title">受控开发模拟交付模式</div>
+          <p class="guard-desc">本次任务已标记为模拟模式：真实代码仓库写入为 0，不会创建 MR，不能进入正式验收，也不计入成功交付。</p>
+        </div>
+        <button class="btn btn-sm btn-secondary" onclick="setScenario('normal')">切回真实交付</button>
+      </div>
+    ` : ''}
+
+    ${isPartial ? `
+      <div class="guard-banner warn">
+        <div>
+          <div class="guard-title">部分交付结果未知：已核实 1/2，后端 order-api 待核对</div>
+          <p class="guard-desc">前端 MR !83 已核实，后端创建 MR 请求超时。系统已暂停后续写入，严禁盲目重推或提前发起验收，请通过右侧决策区先核对远端结果。</p>
+        </div>
+      </div>
+    ` : ''}
+
+    ${t.stage === 'returned' ? `
+      <div class="guard-banner danger">
+        <div>
+          <div class="guard-title">用户验收退回（保留原需求版本 ${t.revision}）</div>
+          <p class="guard-desc">退回事实：${t.returnReason || '从订单列表第二页发起精确查询漏单'}。已在原版保留历次通过记录，修复后须完整复测与重新独立审查。</p>
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- Continuous 4-Step Gate Rail -->
+    <div class="stepper" role="tablist" aria-label="任务交付阶段">
+      ${stepMeta.map((s, idx) => {
+        const cls = idx < curIdx ? 'done' : idx === curIdx ? (t.stage === 'returned' || isPartial ? 'warn active' : 'active') : '';
+        return `
+          <button class="step-item ${cls}" onclick="setTaskStage('${s.id}')" title="点击可查看该阶段">
+            <span class="step-num">${idx < curIdx ? '✓' : s.num}</span>
+            <span class="step-text">
+              <div class="step-title">${s.title}</div>
+              <div class="step-sub">${s.sub}</div>
+            </span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+
+    <button class="mobile-decision-jump" onclick="scrollToDecision()">
+      <span>${mobileJumpLabel}</span>
+      <span aria-hidden="true">↓</span>
+    </button>
+
+    <div class="task-grid">
+      <div class="stack-20" style="min-width:0;">
+        <div>
+          <div class="sub-tabs" role="tablist">
+            <button class="sub-tab ${STATE.taskTab === 'overview' ? 'active' : ''}" onclick="setTaskTab('overview')">概览</button>
+            <button class="sub-tab ${STATE.taskTab === 'plan' ? 'active' : ''}" onclick="setTaskTab('plan')">方案与用例</button>
+            <button class="sub-tab ${STATE.taskTab === 'verify' ? 'active' : ''}" onclick="setTaskTab('verify')">变更与验证</button>
+            <button class="sub-tab ${STATE.taskTab === 'delivery' ? 'active' : ''}" onclick="setTaskTab('delivery')">交付记录</button>
+            <button class="sub-tab ${STATE.taskTab === 'timeline' ? 'active' : ''}" onclick="setTaskTab('timeline')">执行时间线</button>
+          </div>
+          <div class="stack-20">${tabContent}</div>
+        </div>
+      </div>
+
+      <aside class="decision-col" aria-label="当前决定与依据">
+        ${decisionCardHtml}
+        <div style="padding:12px 4px;border-top:1px solid var(--border-hairline);">
+          <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;">任务边界与执行信息</div>
+          <div class="kv-list">
+            <div class="kv-k">执行归属</div><div class="kv-v">${t.ownerName}（单人负责）</div>
+            <div class="kv-k">活动执行</div><div class="kv-v mono">1 / 1（${t.runId}）</div>
+            <div class="kv-k">人工接手</div><div class="kv-v">Agent 停写后可接手</div>
+            <div class="kv-k">证据留存</div><div class="kv-v">本人 90 天 / 审计 365 天</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  `;
+}
+
+function renderDeliveryCenter() {
+  const mine = myTasks();
+  return `
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">交付中心</h1>
+        <div class="page-meta"><span>仅索引 ${ACTORS[STATE.actor].name} 本人任务的逐仓交付结果，与任务详情共用同一待办对象</span></div>
+      </div>
+    </div>
+
+    <div class="stack-16">
+      <div class="filter-chips">
+        <button class="chip-btn ${STATE.deliveryFilter === 'all' ? 'active' : ''}" onclick="STATE.deliveryFilter='all';render()">全部（${mine.length}）</button>
+        <button class="chip-btn ${STATE.deliveryFilter === 'pending' ? 'active' : ''}" onclick="STATE.deliveryFilter='pending';render()">待确认交付 / 待核对</button>
+        <button class="chip-btn ${STATE.deliveryFilter === 'mr' ? 'active' : ''}" onclick="STATE.deliveryFilter='mr';render()">已交付到 MR</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>任务</th><th>需求版本</th><th>变更仓库与提交</th><th>交付与核实状态</th><th>只读合并进度</th><th>操作</th></tr></thead>
+          <tbody>
+            ${mine.filter(t => {
+              if (STATE.deliveryFilter === 'pending') return ['plan', 'deliver', 'returned'].includes(t.stage);
+              if (STATE.deliveryFilter === 'mr') return ['accept', 'done'].includes(t.stage);
+              return true;
+            }).map(t => {
+              const st = stageLabel(t);
+              const modRepos = t.repos.filter(r => r.role === '拟修改');
+              return `
+                <tr class="clickable">
+                  <td><span class="code-chip">${t.id}</span> <strong style="margin-left:6px;">${t.title}</strong></td>
+                  <td class="mono">${t.revision}</td>
+                  <td class="mono">${modRepos.map(r => `${r.name}@${t.stage === 'plan' ? '待开发' : r.commit}`).join('<br>')}</td>
+                  <td><span class="badge ${st.cls}">${st.text}</span></td>
+                  <td class="mono">${t.stage === 'done' ? `${t.mergedCount}/${modRepos.length} 已合并` : '待验收后跟踪'}</td>
+                  <td><button class="btn btn-sm btn-secondary" onclick="openTask('${t.id}','delivery')">进入核对</button></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderProjectSpace() {
+  return `
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">项目空间 · 核心商城项目（mall-core）</h1>
+        <div class="page-meta">
+          <span class="st-ok">✓ 可提单 · 环境就绪</span>
+          <span>当前生效规则：<span class="code-chip">policy-v2.4</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="stack-20">
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">逐仓环境与基线就绪度</h2>
+          <span style="font-size:12px;color:var(--text-muted);">最近校验：今天 09:45</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>仓库</th><th>默认目标分支</th><th>受控执行节点</th><th>验证命令状态</th><th>就绪态</th></tr></thead>
+            <tbody>
+              <tr><td class="mono"><strong>shop-web</strong></td><td class="mono">main</td><td class="mono">runner-sh-02</td><td>离线单测 + Ego 浏览器已配置</td><td><span class="st-ok">✓ 就绪</span></td></tr>
+              <tr><td class="mono"><strong>order-api</strong></td><td class="mono">main</td><td class="mono">runner-sh-02</td><td>Go 单测 + 联调沙箱已配置</td><td><span class="st-ok">✓ 就绪</span></td></tr>
+              <tr><td class="mono"><strong>mall-gateway</strong></td><td class="mono">main</td><td class="mono">runner-sh-02</td><td>联调依赖（只读路由）</td><td><span class="st-muted">联调可用</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">平台必做检查与项目加选自动检查</h2>
+          <span class="st-muted" style="font-size:12px;">配置权与任务决定权互不授予</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>检查项</th><th>类型</th><th>状态</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td><strong>自动化测试（Ego 浏览器）</strong></td><td><span class="st-accent">平台必做</span></td><td><span class="st-ok">✓ 强制开启</span></td><td>不可关闭、不可用人工试用替代</td></tr>
+              <tr><td><strong>独立 Agent 代码审查</strong></td><td><span class="st-accent">平台必做</span></td><td><span class="st-ok">✓ 强制开启</span></td><td>未参与开发的只读 Agent 执行，覆盖人工接手改动</td></tr>
+              <tr><td><strong>本人一次确认整单交付与验收</strong></td><td><span class="st-accent">平台必做</span></td><td><span class="st-ok">✓ 强制开启</span></td><td>无额外人工代码复核或同事签字待办</td></tr>
+              <tr><td><strong>跨仓接口契约静态校验</strong></td><td><span class="st-muted">项目加选</span></td><td><span class="st-ok">✓ 已启用</span></td><td>首次进入规划时固定规则版本，新配置不改在途任务</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function renderAdminCenter() {
+  return `
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">管理中心 · 运维、安全隔离与审计</h1>
+        <div class="page-meta"><span class="badge badge-warn">只读与运维/安全角色不授予任务业务代办权</span></div>
+      </div>
+    </div>
+
+    <div class="stack-20">
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">受控执行节点状态</h2>
+          <span style="font-size:12px;color:var(--text-muted);">失联不静默改投，需独立证据核实安全结束</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>节点标识</th><th>绑定能力</th><th>当前工作区</th><th>心跳状态</th></tr></thead>
+            <tbody>
+              <tr><td class="mono"><strong>runner-sh-02</strong></td><td>shop-web / order-api / Ego 浏览器</td><td class="mono">2 活动（TASK-1024, TASK-1025）</td><td><span class="st-ok">✓ 在线 · 2s 前</span></td></tr>
+              <tr><td class="mono"><strong>runner-sh-03</strong></td><td>order-api 离线验证</td><td class="mono">0 活动</td><td><span class="st-muted">维护中</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="flat-section stack-12">
+        <div class="section-bar" style="margin-bottom:0;">
+          <h2 class="section-title">脱敏存疑与原件隔离台账</h2>
+          <span class="st-muted" style="font-size:12px;">原件禁止在普通入口展示或下载</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>关联任务</th><th>触发原因</th><th>隔离与补采状态</th><th>复查主体</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="mono">TASK-1024 · v1</td>
+                <td>A2 首次截图命中明文手机号</td>
+                <td><span class="st-ok">✓ 原件已隔离 · 已补采合格副本</span></td>
+                <td>自动脱敏复查通过（无需人工查看原件）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function render() {
+  renderChrome();
+  const main = document.getElementById('appMain');
+  if (STATE.view === 'workbench') main.innerHTML = renderWorkbench();
+  else if (STATE.view === 'task') main.innerHTML = renderTaskDetail();
+  else if (STATE.view === 'delivery') main.innerHTML = renderDeliveryCenter();
+  else if (STATE.view === 'project') main.innerHTML = renderProjectSpace();
+  else main.innerHTML = renderAdminCenter();
+}
+
+parseQuery();
+render();
+</script>
+</body>
+</html>
