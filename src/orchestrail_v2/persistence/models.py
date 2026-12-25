@@ -5,10 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -29,6 +31,8 @@ class Base(DeclarativeBase):
 
 class ProjectRow(Base):
     __tablename__ = "projects"
+    policy_updated_by: Mapped[str | None] = mapped_column(String(128))
+    policy_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     org_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -59,8 +63,14 @@ class TaskRow(Base):
 
 class TaskRevisionRow(Base):
     __tablename__ = "task_revisions"
+    parent_revision_id: Mapped[str | None] = mapped_column(ForeignKey("task_revisions.id"))
+    source_refs_json: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
-        CheckConstraint("fix_rounds_used <= fix_rounds_limit", name="ck_fix_rounds_bound"),
+        UniqueConstraint("task_id", "id"),
+        CheckConstraint(
+            "fix_rounds_used >= 0 AND fix_rounds_limit = 3 AND fix_rounds_used <= fix_rounds_limit",
+            name="ck_fix_rounds_bound",
+        ),
         UniqueConstraint("task_id", "revision_no", name="uq_task_revision_no"),
     )
 
@@ -76,13 +86,25 @@ class TaskRevisionRow(Base):
 
 class TaskRunRow(Base):
     __tablename__ = "task_runs"
+    workflow_exec_id: Mapped[str | None] = mapped_column(String(128))
+    safe_stop_evidence_ref: Mapped[str | None] = mapped_column(String(128))
+    last_event_seq: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (
+        UniqueConstraint("revision_id", "id"),
+        ForeignKeyConstraint(
+            ["task_id", "revision_id"], ["task_revisions.task_id", "task_revisions.id"]
+        ),
+        CheckConstraint("attempt_fence_token > 0"),
         Index(
             "uq_active_run_per_task",
             "task_id",
             unique=True,
-            sqlite_where=text("status IN ('PLANNING','WAITING_PLAN','RUNNING','PAUSED','CANCELLING','STOP_UNKNOWN')"),
-            postgresql_where=text("status IN ('PLANNING','WAITING_PLAN','RUNNING','PAUSED','CANCELLING','STOP_UNKNOWN')"),
+            sqlite_where=text(
+                "status IN ('PLANNING','WAITING_PLAN','RUNNING','PAUSED','CANCELLING','STOP_UNKNOWN')"
+            ),
+            postgresql_where=text(
+                "status IN ('PLANNING','WAITING_PLAN','RUNNING','PAUSED','CANCELLING','STOP_UNKNOWN')"
+            ),
         ),
     )
 
@@ -99,6 +121,10 @@ class TaskRunRow(Base):
 
 class DecisionRow(Base):
     __tablename__ = "decisions"
+    org_id: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    target_ref: Mapped[str | None] = mapped_column(String(128))
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), nullable=False, index=True)
@@ -114,6 +140,14 @@ class DecisionRow(Base):
 
 class ArtifactRow(Base):
     __tablename__ = "artifacts"
+    org_id: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (CheckConstraint("sanitization_status IN ('CLEAN','QUARANTINED','REPLACED')"),)
+    step_id: Mapped[str | None] = mapped_column(String(128))
+    storage_bucket: Mapped[str | None] = mapped_column(String(128))
+    object_key: Mapped[str | None] = mapped_column(String(128))
+    sha256: Mapped[str | None] = mapped_column(String(128))
+    user_access_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    audit_retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), nullable=False, index=True)
@@ -129,6 +163,14 @@ class ArtifactRow(Base):
 
 class DeliveryRepoRow(Base):
     __tablename__ = "delivery_repositories"
+    __table_args__ = (
+        UniqueConstraint("delivery_id", "repo_key"),
+        ForeignKeyConstraint(["delivery_id", "mode"], ["deliveries.id", "deliveries.mode"]),
+        CheckConstraint("action_kind IN ('CREATE_MR','UPDATE_MR','PLANNED_NOOP')"),
+    )
+    target_head: Mapped[str | None] = mapped_column(String(128))
+    previous_mr_ref: Mapped[str | None] = mapped_column(String(128))
+    verified_mr_ref: Mapped[str | None] = mapped_column(String(128))
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     delivery_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
@@ -161,12 +203,215 @@ class TaskTimelineEventRow(Base):
 
 
 class UserAccessRow(Base):
-    """实时权限控制表（模拟外部 IAM / 仓库访问权，支持撤权即时生效验证）。"""
+    """独立于项目角色的任务材料读取授权。"""
 
     __tablename__ = "user_access"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id"], ["users.id"]),
+        ForeignKeyConstraint(["task_id"], ["tasks.id"]),
+    )
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     can_read_material: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     revoke_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+
+class UserRow(Base):
+    __tablename__ = "users"
+    oidc_issuer: Mapped[str | None] = mapped_column(String(256))
+    oidc_subject: Mapped[str | None] = mapped_column(String(256))
+    __table_args__ = (UniqueConstraint("oidc_issuer", "oidc_subject"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    email: Mapped[str] = mapped_column(String(128))
+    dept: Mapped[str] = mapped_column(String(128))
+    org_id: Mapped[str] = mapped_column(String(128))
+
+
+class ProjectRoleRow(Base):
+    __tablename__ = "project_roles"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id"], ["users.id"]),
+        ForeignKeyConstraint(["project_id"], ["projects.id"]),
+    )
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class SessionRow(Base):
+    __tablename__ = "sessions"
+    sandbox: Mapped[bool] = mapped_column(Boolean, default=False)
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlanVersionRow(Base):
+    __tablename__ = "plan_versions"
+    __table_args__ = (
+        UniqueConstraint("run_id", "plan_no"),
+        CheckConstraint("plan_no > 0"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("task_runs.id"))
+    plan_no: Mapped[int] = mapped_column(Integer)
+    plan_artifact_ref: Mapped[str] = mapped_column(String(128))
+    testcase_artifact_ref: Mapped[str] = mapped_column(String(128))
+    repo_scope_json: Mapped[dict] = mapped_column(JSON)
+    repo_baselines_json: Mapped[dict] = mapped_column(JSON)
+    content_hash: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(128))
+
+
+class OperationRow(Base):
+    __tablename__ = "idempotency_operations"
+    __table_args__ = (CheckConstraint("http_status BETWEEN 100 AND 599"),)
+    org_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    operation_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    actor_user_id: Mapped[str] = mapped_column(String(128))
+    action: Mapped[str] = mapped_column(String(128))
+    target_id: Mapped[str] = mapped_column(String(128))
+    payload_hash: Mapped[str] = mapped_column(String(128))
+    http_status: Mapped[int] = mapped_column(Integer)
+    response_json: Mapped[dict] = mapped_column(JSON)
+
+
+class OutboxRow(Base):
+    __tablename__ = "outbox_commands"
+    __table_args__ = (UniqueConstraint("command_key"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    run_id: Mapped[str] = mapped_column(ForeignKey("task_runs.id"))
+    command_type: Mapped[str] = mapped_column(String(128))
+    command_key: Mapped[str] = mapped_column(String(128))
+    payload_json: Mapped[dict] = mapped_column(JSON)
+    dispatch_status: Mapped[str] = mapped_column(String(128))
+    ack_receipt_json: Mapped[dict | None] = mapped_column(JSON)
+
+
+class RepoWriteGrantRow(Base):
+    __tablename__ = "repo_write_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["task_id", "revision_id"], ["task_revisions.task_id", "task_revisions.id"]
+        ),
+        CheckConstraint("expires_at > granted_at"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    revision_id: Mapped[str] = mapped_column(ForeignKey("task_revisions.id"))
+    repo_key: Mapped[str] = mapped_column(String(128))
+    grant_scope: Mapped[str] = mapped_column(String(128))
+    source_ref: Mapped[str] = mapped_column(String(128))
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FixRoundRow(Base):
+    __tablename__ = "fix_round_ledger"
+    __table_args__ = (
+        UniqueConstraint("revision_id", "round_no"),
+        CheckConstraint("round_no BETWEEN 1 AND 3"),
+        ForeignKeyConstraint(["revision_id", "run_id"], ["task_runs.revision_id", "task_runs.id"]),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revision_id: Mapped[str] = mapped_column(ForeignKey("task_revisions.id"))
+    run_id: Mapped[str] = mapped_column(ForeignKey("task_runs.id"))
+    round_no: Mapped[int] = mapped_column(Integer)
+    trigger_source: Mapped[str] = mapped_column(String(128))
+    first_write_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    repos_touched_json: Mapped[dict] = mapped_column(JSON)
+    outcome: Mapped[str | None] = mapped_column(String(128))
+
+
+class TestServiceLeaseRow(Base):
+    __tablename__ = "test_service_leases"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["task_id", "revision_id"], ["task_revisions.task_id", "task_revisions.id"]
+        ),
+        ForeignKeyConstraint(["revision_id", "run_id"], ["task_runs.revision_id", "task_runs.id"]),
+        UniqueConstraint("endpoint_token_hash"),
+        CheckConstraint(
+            "(ready_at IS NULL AND expires_at IS NULL) OR (ready_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > ready_at)"
+        ),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    revision_id: Mapped[str] = mapped_column(ForeignKey("task_revisions.id"))
+    run_id: Mapped[str] = mapped_column(ForeignKey("task_runs.id"))
+    tested_commits_hash: Mapped[str] = mapped_column(String(128))
+    node_id: Mapped[str] = mapped_column(String(128))
+    endpoint_token_hash: Mapped[str] = mapped_column(String(128))
+    snapshot_manifest_ref: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(128))
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DeliveryRow(Base):
+    __tablename__ = "deliveries"
+    __table_args__ = (
+        UniqueConstraint("id", "mode"),
+        CheckConstraint("mode IN ('SIMULATION','REAL')"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("task_runs.id"))
+    decision_id: Mapped[str] = mapped_column(ForeignKey("decisions.id"))
+    mode: Mapped[str] = mapped_column(String(128))
+    binding_hash: Mapped[str] = mapped_column(String(128))
+
+
+class DeliveryAttemptRow(Base):
+    __tablename__ = "delivery_attempts"
+    __table_args__ = (UniqueConstraint("delivery_repo_id", "effect_type", "effect_key"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    delivery_repo_id: Mapped[str] = mapped_column(ForeignKey("delivery_repositories.id"))
+    effect_type: Mapped[str] = mapped_column(String(128))
+    effect_key: Mapped[str] = mapped_column(String(128))
+    attempt_status: Mapped[str] = mapped_column(String(128))
+    remote_ref: Mapped[str | None] = mapped_column(String(128))
+
+
+class DeliveryObservationRow(Base):
+    __tablename__ = "delivery_observations"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("delivery_attempts.id"))
+    remote_ref: Mapped[str] = mapped_column(String(128))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    merge_state: Mapped[str] = mapped_column(String(128))
+
+
+class PolicyPackRow(Base):
+    __tablename__ = "policy_packs"
+    __table_args__ = (
+        UniqueConstraint("project_id", "version"),
+        CheckConstraint("version > 0"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    optional_checks_json: Mapped[dict] = mapped_column(JSON)
+    change_reason: Mapped[str] = mapped_column(String(128))
+    updated_by: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EmergencyHaltRow(Base):
+    __tablename__ = "emergency_halts"
+    __table_args__ = (
+        UniqueConstraint("scope_type", "scope_id"),
+        CheckConstraint("scope_type IN ('PROJECT','GLOBAL')"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    scope_type: Mapped[str] = mapped_column(String(128))
+    scope_id: Mapped[str] = mapped_column(String(128))
+    active: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str] = mapped_column(String(128))
+    actor_id: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

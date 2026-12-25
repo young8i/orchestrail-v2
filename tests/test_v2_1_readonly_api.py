@@ -11,7 +11,7 @@ from orchestrail_v2.api.app import create_app
 
 def make_client(tmp_path: Path) -> TestClient:
     db_file = tmp_path / "v2_1_test.db"
-    app = create_app(f"sqlite:///{db_file}")
+    app = create_app(f"sqlite:///{db_file}", env="test", allow_sandbox_auth=True)
     return TestClient(app)
 
 
@@ -19,7 +19,7 @@ def test_unauthenticated_denied_by_default(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     res = client.get("/v2/tasks")
     assert res.status_code == 401
-    assert res.json()["detail"]["code"] == "UNAUTHENTICATED"
+    assert res.json()["error"]["code"] == "UNAUTHENTICATED"
 
 
 def test_two_owners_see_only_own_tasks_and_inbox(tmp_path: Path) -> None:
@@ -36,11 +36,12 @@ def test_two_owners_see_only_own_tasks_and_inbox(tmp_path: Path) -> None:
     # 李工直达王工任务：默认无权，严禁暴露正文或允许代办
     s02 = client.get("/v2/tasks/TASK-1024", headers={"X-Actor-Id": "li"})
     assert s02.status_code == 403
-    assert s02.json()["detail"]["code"] == "OWNER_ONLY_FORBIDDEN"
+    assert s02.json()["error"]["code"] == "OWNER_ONLY_FORBIDDEN"
 
     # 即使给李工授予只读材料权，can_decide 仍严格为 False，且不展示王工的待办动作
     client.post(
         "/v2/_sandbox/access",
+        headers={"X-Actor-Id": "ops", "Idempotency-Key": "access-1"},
         json={"user_id": "li", "task_id": "TASK-1024", "can_read_material": True, "revoked": False},
     )
     li_ro = client.get("/v2/tasks/TASK-1024", headers={"X-Actor-Id": "li"})
@@ -88,6 +89,7 @@ def test_revocation_hides_materials_and_blocks_detail_and_sse(tmp_path: Path) ->
     # 撤权后列表隐藏受限标题，详情与 SSE 立刻 403 阻断
     client.post(
         "/v2/_sandbox/access",
+        headers={"X-Actor-Id": "ops", "Idempotency-Key": "access-1"},
         json={
             "user_id": "wang",
             "task_id": "TASK-1024",
@@ -102,7 +104,7 @@ def test_revocation_hides_materials_and_blocks_detail_and_sse(tmp_path: Path) ->
 
     detail_after = client.get("/v2/tasks/TASK-1024", headers={"X-Actor-Id": "wang"})
     assert detail_after.status_code == 403
-    assert detail_after.json()["detail"]["code"] == "PERMISSION_REVOKED"
+    assert detail_after.json()["error"]["code"] == "PERMISSION_REVOKED"
 
     inbox_after = client.get("/v2/inbox", headers={"X-Actor-Id": "wang"}).json()["items"]
     assert inbox_after == []
@@ -112,7 +114,7 @@ def test_v2_1_readonly_rejects_any_execution_or_write_decision(tmp_path: Path) -
     client = make_client(tmp_path)
     res = client.post("/v2/decisions/DEC-1024-DELIVER/resolve", headers={"X-Actor-Id": "wang"})
     assert res.status_code == 405
-    assert res.json()["detail"]["code"] == "READ_ONLY_MILESTONE_V2_1"
+    assert res.json()["error"]["code"] == "READ_ONLY_MILESTONE_V2_1"
 
     health = client.get("/v2/health").json()
     assert health["mode"] == "READ_ONLY_WORKSPACE"

@@ -1,0 +1,215 @@
+"""Only temporary private PG16 clusters, never an existing database URL."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
+from threading import Barrier
+
+import httpx
+import pytest
+from orchestrail_v2.persistence.concurrency import StaleStateVersion, advance_state
+from orchestrail_v2.persistence.models import Base
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+
+@pytest.fixture(scope="module")
+def cluster():
+    if (
+        not shutil.which("initdb")
+        or " 16." not in subprocess.check_output(["initdb", "--version"], text=True)
+        or os.getuid() == 0
+    ):
+        pytest.skip("requires PG16 bin on PATH and non-root user")
+    with tempfile.TemporaryDirectory(dir="/tmp") as root:
+        data = root + "/data"
+        subprocess.run(
+            ["initdb", "-D", data, "-U", "wave0", "-A", "trust", "--locale=C", "-E", "UTF8"], check=True
+        )
+        ctl = ["pg_ctl", "-D", data, "-w"]
+        subprocess.run(
+            [*ctl, "-l", root + "/log", "-o", f"-h '' -k {root} -p 55442", "start"], check=True
+        )
+        url = f"postgresql+psycopg://wave0@/postgres?host={root}&port=55442"
+        engine = create_engine(url)
+        try:
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("ORCHESTRAIL_", "PG"))}
+            env.update(
+                ORCHESTRAIL_DATABASE_URL=url,
+                ORCHESTRAIL_ENV="test",
+                ORCHESTRAIL_ALLOW_SANDBOX_AUTH="true",
+            )
+            for command in ("upgrade head", "upgrade head", "downgrade base", "upgrade head", "check"):
+                subprocess.run([sys.executable, "-m", "alembic", *command.split()], check=True, env=env)
+            with engine.connect() as conn:
+                assert conn.dialect.server_version_info[0] == 16
+                assert set(inspect(conn).get_table_names()) == set(Base.metadata.tables) | {
+                    "alembic_version"
+                }
+            yield engine, env
+        finally:
+            engine.dispose()
+            subprocess.run([*ctl, "stop", "-m", "fast"], check=True)
+
+
+@contextmanager
+def server(env):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        fd = sock.fileno()
+        process = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "orchestrail_v2.api.app:app", "--fd", str(fd)],
+            env=env,
+            pass_fds=(fd,),
+        )
+        try:
+            with httpx.Client(
+                base_url=f"http://127.0.0.1:{port}/v2/", timeout=5, trust_env=False
+            ) as client:
+                for _ in range(150):
+                    assert process.poll() is None
+                    try:
+                        if client.get("health").is_success:
+                            break
+                    except httpx.ConnectError:
+                        time.sleep(0.05)
+                else:
+                    pytest.fail("server startup timeout")
+                yield client
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def workers(cluster):
+    engine, env = cluster
+    with ExitStack() as stack:
+        yield engine, stack.enter_context(server(env)), stack.enter_context(server(env))
+
+
+def test_constraints_and_concurrent_cas(workers):
+    engine, _, _ = workers
+    with engine.begin() as conn:
+        version = conn.scalar(text("SELECT state_version FROM tasks WHERE id='TASK-1025'"))
+        conn.execute(text("UPDATE task_runs SET status='FAILED' WHERE task_id='TASK-1025'"))
+
+    def race(call):
+        gate = Barrier(2)
+
+        def run(i):
+            with Session(engine) as db:
+                db.connection()
+                gate.wait(timeout=5)
+                try:
+                    call(db, i)
+                    db.commit()
+                    return "ok"
+                except IntegrityError as exc:
+                    return exc.orig.diag.constraint_name
+                except StaleStateVersion as exc:
+                    assert exc.details["current_state_version"] == version + 1
+                    return str(exc)
+
+        with ThreadPoolExecutor(2) as pool:
+            return sorted(pool.map(run, [1, 2]))
+
+    assert race(lambda db, i: advance_state(db, "TASK-1025", version)) == ["STALE_STATE_VERSION", "ok"]
+    assert race(
+        lambda db, i: db.execute(
+            text(
+                "INSERT INTO task_runs(id,task_id,revision_id,run_no,node_id,status,attempt_fence_token,summary,created_at) VALUES (:id,'TASK-1025','REV-1025-1',:n,'n','RUNNING',1,'',now())"
+            ),
+            {"id": f"r{i}", "n": i + 1},
+        )
+    ) == ["ok", "uq_active_run_per_task"]
+    with pytest.raises(IntegrityError, match="ck_fix_rounds_bound"), engine.begin() as conn:
+        conn.execute(text("UPDATE task_revisions SET fix_rounds_used=4"))
+
+
+def test_cross_process_replay_and_revoke(workers):
+    engine, a, b = workers
+    assert a.post(
+        "auth/login", headers={"Idempotency-Key": "login"}, json={"user_id": "wang"}
+    ).is_success
+    b.cookies.update(a.cookies)
+    url = "tasks/TASK-1024/events"
+    history = b.get(url + "?follow=false", headers={"Last-Event-ID": "2"})
+    assert history.text.count("event: timeline_event") == 2
+    with a.stream("GET", url, headers={"Last-Event-ID": "4"}) as stream:
+        lines = stream.iter_lines()
+        assert next(lines) == ": heartbeat"
+        with engine.connect() as conn:
+            conn.execute(text("UPDATE user_access SET revoked=true WHERE user_id='wang'"))
+            conn.rollback()
+            conn.execute(
+                text("UPDATE decisions SET todo_version=todo_version+1 WHERE task_id='TASK-1024'")
+            )
+            conn.commit()
+
+        def event(name):
+            for line in lines:
+                if line.startswith("event:"):
+                    assert line == "event: " + name
+                    return json.loads(next(lines).removeprefix("data: "))
+            pytest.fail("stream ended early")
+
+        todo = event("todo_updated")
+        assert set(todo) == {"task_id", "decision_id", "state_version", "todo_version", "action"}
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO task_timeline_events VALUES ('e5','TASK-1024','RUN-1024-2',5,'SECRET','SECRET','SECRET','2026-12-25T00:00:00Z')"
+                )
+            )
+        data = event("timeline_event")
+        assert data["task_sequence"] == 5 and "SECRET" not in str(data)
+        replay = b.get(url + "?follow=false", headers={"Last-Event-ID": "4"})
+        assert (
+            replay.text.count("event:") == 1 and "id: 5" in replay.text and "SECRET" not in replay.text
+        )
+        start = time.monotonic()
+        r = b.post(
+            "_sandbox/access",
+            headers={"X-Actor-Id": "ops", "Idempotency-Key": "block"},
+            json={
+                "user_id": "wang",
+                "task_id": "TASK-1024",
+                "revoked": True,
+                "can_read_material": False,
+                "revoke_reason": "SECRET",
+            },
+        )
+        assert r.status_code == 200
+        payload = event("permission_invalidated")
+        assert time.monotonic() - start < 1.5
+        assert set(payload) == {"type", "task_id", "reason_code", "occurred_at"}
+        assert payload["reason_code"] == "PERMISSION_REVOKED"
+        assert list(lines) == [""]
+    for client in (a, b):
+        for path in (url + "?follow=false", "tasks/TASK-1024", "tasks/TASK-1024/timeline"):
+            assert client.get(path).status_code == 403
+
+
+def test_cross_process_logout(workers):
+    engine, a, b = workers
+    assert a.post(
+        "auth/login", headers={"Idempotency-Key": "li-login"}, json={"user_id": "li"}
+    ).is_success
+    b.cookies.clear()
+    b.cookies.update(a.cookies)
+    with a.stream("GET", "tasks/TASK-1025/events", headers={"Last-Event-ID": "1"}) as stream:
+        lines = stream.iter_lines()
+        assert next(lines) == ": heartbeat"
+        assert b.post("auth/logout", headers={"Idempotency-Key": "li-end"}).is_success
+        assert "event: permission_invalidated" in list(lines)
+    assert a.get("me").status_code == 401
