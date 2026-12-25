@@ -9,6 +9,7 @@ import type {
   TaskListResponse,
   TimelineResponse,
 } from './types';
+import type { AdminAuditLogRecord, AdminNodeRecord, TaskQueryParams } from './writeTypes';
 
 export interface ApiClientHooks {
   onError?: (error: ApiError, context: { path: string; taskId?: string }) => void;
@@ -22,10 +23,10 @@ export interface ReadOnlyApiClientOptions {
 }
 
 /**
- * V2-1 严格只读 API 客户端：
+ * 严格只读查询 API 客户端：
  * - 仅允许 GET 请求，底线拦截任何 POST/PUT/PATCH/DELETE 业务变更调用；
- * - 统一携带 credentials: 'include' 与 AuthClient 鉴权头；
- * - 统一拦截 401/403/405/409/422/428 并转换为语义化 ApiError。
+ * - 写操作统一由 ControlledWriteClient 承担，保持读写分层清晰；
+ * - 统一携带 credentials: 'include' 与 AuthClient 鉴权头。
  */
 export class ReadOnlyApiClient {
   private readonly authClient: AuthClient;
@@ -44,22 +45,21 @@ export class ReadOnlyApiClient {
     this.hooks = hooks;
   }
 
-  /**
-   * 底层请求入口：在 V2-1 只读阶段强制仅允许 GET。
-   */
   async requestReadOnly<T>(
     path: string,
-    options: { method?: string; signal?: AbortSignal; taskId?: string } = {},
+    options: { method?: string; signal?: AbortSignal; taskId?: string; silent?: boolean } = {},
   ): Promise<T> {
     const method = (options.method ?? 'GET').toUpperCase();
     if (method !== 'GET') {
       const readOnlyErr = normalizeApiError(405, {
         detail: {
           code: 'CLIENT_READ_ONLY_GUARD',
-          message: `V2-1 只读阶段前端已拦截非只读请求（${method} ${path}），严禁发起写提交或执行触发。`,
+          message: `只读查询客户端已拦截非只读请求（${method} ${path}），写操作须经受控写客户端发起。`,
         },
       });
-      this.hooks.onError?.(readOnlyErr, { path, taskId: options.taskId });
+      if (!options.silent) {
+        this.hooks.onError?.(readOnlyErr, { path, taskId: options.taskId });
+      }
       throw readOnlyErr;
     }
 
@@ -83,7 +83,9 @@ export class ReadOnlyApiClient {
           message: err instanceof Error ? err.message : '网络请求异常',
         },
       });
-      this.hooks.onError?.(networkErr, { path, taskId: options.taskId });
+      if (!options.silent) {
+        this.hooks.onError?.(networkErr, { path, taskId: options.taskId });
+      }
       throw networkErr;
     }
 
@@ -106,7 +108,9 @@ export class ReadOnlyApiClient {
 
     if (!response.ok) {
       const apiErr = normalizeApiError(response.status, parsedBody);
-      this.hooks.onError?.(apiErr, { path, taskId: options.taskId });
+      if (!options.silent) {
+        this.hooks.onError?.(apiErr, { path, taskId: options.taskId });
+      }
       throw apiErr;
     }
 
@@ -117,23 +121,36 @@ export class ReadOnlyApiClient {
     return this.requestReadOnly<HealthResponse>('/v2/health', { signal });
   }
 
-  getInbox(signal?: AbortSignal): Promise<InboxResponse> {
-    return this.requestReadOnly<InboxResponse>('/v2/inbox', { signal });
+  getInbox(projectId?: string, signal?: AbortSignal): Promise<InboxResponse> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return this.requestReadOnly<InboxResponse>(`/v2/inbox${query}`, { signal });
   }
 
-  getTasks(signal?: AbortSignal): Promise<TaskListResponse> {
-    return this.requestReadOnly<TaskListResponse>('/v2/tasks', { signal });
+  getTasks(params?: TaskQueryParams, signal?: AbortSignal): Promise<TaskListResponse> {
+    const search = new URLSearchParams();
+    if (params?.project_id) search.set('project_id', params.project_id);
+    if (params?.stage) search.set('stage', params.stage);
+    if (params?.q && params.q.trim()) search.set('q', params.q.trim());
+    if (params?.page && params.page > 1) search.set('page', String(params.page));
+    if (params?.page_size && params.page_size !== 20) {
+      search.set('page_size', String(params.page_size));
+    }
+    const qs = search.toString();
+    return this.requestReadOnly<TaskListResponse>(`/v2/tasks${qs ? `?${qs}` : ''}`, { signal });
   }
 
-  async getTaskDetail(taskId: string, signal?: AbortSignal): Promise<TaskDetailResponse> {
+  async getTaskDetail(
+    taskId: string,
+    options?: AbortSignal | { revisionId?: string; signal?: AbortSignal },
+  ): Promise<TaskDetailResponse> {
+    const isSignal = options instanceof AbortSignal;
+    const signal = isSignal ? options : options?.signal;
+    const revisionId = isSignal ? undefined : options?.revisionId;
+    const qs = revisionId ? `?revision_id=${encodeURIComponent(revisionId)}` : '';
     const raw = await this.requestReadOnly<TaskDetailResponse>(
-      `/v2/tasks/${encodeURIComponent(taskId)}`,
-      {
-        signal,
-        taskId,
-      },
+      `/v2/tasks/${encodeURIComponent(taskId)}${qs}`,
+      { signal, taskId },
     );
-    // 兼容当前 V2-1 revision 与 2715c10 Wave 0 契约 viewing_revision / current_revision
     const normalizedRevision = raw.viewing_revision ?? raw.current_revision ?? raw.revision ?? null;
     return {
       ...raw,
@@ -147,7 +164,8 @@ export class ReadOnlyApiClient {
     afterSequence = 0,
     signal?: AbortSignal,
   ): Promise<TimelineResponse> {
-    const query = afterSequence > 0 ? `?after_sequence=${encodeURIComponent(String(afterSequence))}` : '';
+    const query =
+      afterSequence > 0 ? `?after_sequence=${encodeURIComponent(String(afterSequence))}` : '';
     return this.requestReadOnly<TimelineResponse>(
       `/v2/tasks/${encodeURIComponent(taskId)}/timeline${query}`,
       { signal, taskId },
@@ -163,5 +181,30 @@ export class ReadOnlyApiClient {
       `/v2/projects/${encodeURIComponent(projectId)}/readiness`,
       { signal },
     );
+  }
+
+  async getAdminNodes(signal?: AbortSignal): Promise<AdminNodeRecord[]> {
+    const raw = await this.requestReadOnly<AdminNodeRecord[] | { nodes?: AdminNodeRecord[] }>(
+      '/v2/admin/nodes',
+      { signal, silent: true },
+    );
+    return Array.isArray(raw) ? raw : raw.nodes ?? [];
+  }
+
+  async getAdminAuditLogs(
+    params?: { task_id?: string; repo_key?: string; operation_id?: string; actor_id?: string },
+    signal?: AbortSignal,
+  ): Promise<AdminAuditLogRecord[]> {
+    const search = new URLSearchParams();
+    if (params?.task_id) search.set('task_id', params.task_id);
+    if (params?.repo_key) search.set('repo_key', params.repo_key);
+    if (params?.operation_id) search.set('operation_id', params.operation_id);
+    if (params?.actor_id) search.set('actor_id', params.actor_id);
+    const qs = search.toString();
+    const raw = await this.requestReadOnly<AdminAuditLogRecord[] | { items?: AdminAuditLogRecord[] }>(
+      `/v2/admin/audit-logs${qs ? `?${qs}` : ''}`,
+      { signal, silent: true },
+    );
+    return Array.isArray(raw) ? raw : raw.items ?? [];
   }
 }

@@ -15,8 +15,8 @@ const QUARANTINED_SAFE_PLACEHOLDER = '原始材料已隔离，普通入口不可
 /**
  * 固定四种验收条件状态：通过 / 未通过 / 证据不足 / 未执行（遵循 DESIGN.md §5.2）
  */
-export function formatACStatus(status: ACStatus): { label: string; className: string } {
-  const normalized = status.toUpperCase();
+export function formatACStatus(status?: ACStatus): { label: string; className: string } {
+  const normalized = (status ?? 'NOT_RUN').toUpperCase();
   if (normalized === 'PASS' || status === '通过') {
     return { label: '✓ 通过', className: 'st-ok' };
   }
@@ -88,7 +88,7 @@ export function ACMatrix({
                     <td>
                       <strong>{ac.title}</strong>
                     </td>
-                    <td>{ac.evidence ?? ac.method ?? '待执行验证'}</td>
+                    <td>{ac.evidence ?? ac.expected ?? ac.method ?? '待执行验证'}</td>
                     <td>
                       <span className={st.className}>{st.label}</span>
                     </td>

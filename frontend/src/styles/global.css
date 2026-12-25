@@ -425,6 +425,15 @@ a:hover {
   background: var(--danger-soft);
 }
 
+.btn-sim {
+  background: var(--sim);
+  color: #ffffff;
+}
+
+.btn-sim:hover:not(:disabled) {
+  background: #3730a3;
+}
+
 .btn-sm {
   min-height: 34px;
   padding: 5px 10px;
@@ -1044,6 +1053,192 @@ tbody tr.clickable:hover {
   color: var(--text-primary);
 }
 
+.input-error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.field-label {
+  font-size: var(--text-table);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.field-error {
+  font-size: var(--text-badge);
+  color: var(--danger);
+  font-weight: 500;
+}
+
+/* Wave 1 Layouts: Composer, Search, Pagination, Diff, Revision, Modals */
+.composer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 28px;
+  align-items: start;
+}
+
+.composer-actions {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.form-row-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.search-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+}
+
+.revision-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--bg-focus);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.structured-missing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.missing-item-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--text-table);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.rejection-quote {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: var(--text-table);
+  color: var(--text-primary);
+}
+
+.locked-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-badge);
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.diff-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-badge);
+}
+
+.diff-line {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  word-break: break-word;
+}
+
+.diff-line.added {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.diff-line.removed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.diff-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--text-table);
+}
+
+.switch-label.locked {
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+/* Accessible Modal Dialog */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.48);
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-toast);
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
 .empty-state {
   padding: 20px 16px;
   border-radius: var(--radius-md);
@@ -1109,9 +1304,15 @@ tbody tr.clickable:hover {
   }
 
   /* Evidence before Decision on mobile */
-  .task-grid {
+  .task-grid,
+  .composer-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
+  }
+
+  .form-row-2,
+  .form-row-4 {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .decision-col {
