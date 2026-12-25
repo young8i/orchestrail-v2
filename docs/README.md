@@ -11,7 +11,7 @@
 | 查什么 | 主要维护文档 |
 | --- | --- |
 | 首版完整需求、非目标与里程碑排期框架 | [整合版 PRD](product/orchestrail-v2-prd.md)汇总定位、权限、主流程、Non-goals 与 V2-0 ~ V2-4 排期框架 |
-| 研发拆分与验收颗粒度 | [首版功能清单](product/orchestrail-v2-feature-list.md)按 8 大能力域列出 45 项功能、规则依据、场景与里程碑（含 3 项待确认延期项） |
+| 研发拆分与验收颗粒度 | [首版功能清单](product/orchestrail-v2-feature-list.md)按 8 大能力域列出 45 项功能编号、规则依据、场景与里程碑（首版有效 42 项，3 项已正式后移 V2-4） |
 | 首版处理什么、从哪里进入 | [产品规格](product/orchestrail-v2-product-architecture-proposal.md)概括范围、入口和完成标准 |
 | 本人要做什么，何时需要另行处理 | [核心流程](product/core-workflow.md)说明正常路径和异常入口 |
 | 哪条规则适用、哪些条目停用 | [产品决策](decisions/architecture-decisions.md)按业务主题维护现行规则、编号和[试点默认值](decisions/architecture-decisions.md#试点默认值) |
@@ -24,11 +24,15 @@
 
 | 文档 | 用途 |
 | --- | --- |
-| [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的问题、产品依据、首轮/二轮走查草案与评审记录 |
-| [核心技术架构 RFC](architecture/rfc-core-design.md) | 详述物理数据模型草案、V2-003 至 V2-012 工程设计、增补 API 与候选组件矩阵 |
-| [候选技术架构](architecture/technical-proposal.md) | 比较服务与编排、数据、接口、权限及交付实现 |
+| [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的签核状态、技术栈锁定、RFC 入口与评审记录 |
+| [V2-1 收口与 V2-2 实施计划](plans/v2-1-exit-and-v2-2-plan.md) | 明确 Wave 0（V2-1 生产化短收口）与 Wave 1~3（V2-2 受控开发验证版）拆包、门禁、依赖与合并顺序 |
+| [V2-1/V2-2 API 与错误码契约](architecture/api-contract-v2-1-to-v2-2.md) | 固化 Wave 0 与 Wave 1~2 前后端联调接口、SSE 帧格式、幂等/乐观锁与统一错误码 |
+| [核心技术架构 RFC](architecture/rfc-core-design.md) | 详述物理数据模型草案、V2-003 至 V2-012 工程设计、增补 API 与组件矩阵 |
+| [候选技术架构](architecture/technical-proposal.md) | 保留总体部署边界、数据所有权与设计推演背景 |
 | [技术验证与试点计划](architecture/verification-plan.md) | 安排演练、区分模拟与真实交付，核对阶段退出条件和试点指标 |
 | [UI 设计规范（DESIGN.md）](design/DESIGN.md) | 定义视觉北极星、色彩与排版 Token、核心业务组件语法与响应式约束 |
+| [V2-2 核心交互流程规范](design/v2-2-ux-flows.md) | 定义 V2-2 写操作与全部异常恢复交互路径（`oil-ux` 交付物） |
+| [V2-2 增量界面规范](design/v2-2-ui-spec.md) | 继承 `DESIGN.md` 补充 V2-2 新增页面、高频组件布局与表单/错态/断线态规范（`oil-ui` 交付物） |
 | [V2-0 可交互高保真原型](design/prototype/index.html) | 自包含 HTML 原型，覆盖 5 大入口、双示例任务（王工/李工）及 S02/S04/S23/S27/S31 演练 |
 | [用户旅程与任务工作区](product/orchestrail-v2-user-journeys.md) | 用双仓订单查询评审页面与操作，数据和布局仅供评审 |
 | [业务验证场景](product/review-scenarios.md) | 按[首版必验](product/review-scenarios.md#首版必验)、[异常恢复](product/review-scenarios.md#异常恢复)、[扩展场景](product/review-scenarios.md#扩展场景)查预期行为，S 编号用于定位复现步骤 |

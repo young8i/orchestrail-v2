@@ -1,14 +1,14 @@
 # Orchestrail V2 候选技术架构
 
-[技术架构评审](../decisions/open-decisions.md) · [产品规格](../product/orchestrail-v2-product-architecture-proposal.md) · [验证计划](verification-plan.md)
+[技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](rfc-core-design.md) · [V2-1/V2-2 API 契约](api-contract-v2-1-to-v2-2.md) · [产品规格](../product/orchestrail-v2-product-architecture-proposal.md) · [验证计划](verification-plan.md)
 
-**待验证的工程提案。** 组件、接口、表结构和部署方式均是候选。首轮建议及证据见[技术架构评审](../decisions/open-decisions.md#首轮技术架构评审结论)。设计须符合[产品决策](../decisions/architecture-decisions.md)和[测试与验收需求](../product/orchestrail-v2-automated-testing.md)。目前无应用代码或运行环境。
+**架构总览与设计基线（2026-12-25 更新）。** 2026-12-25 需求提出人已签核 `V2-002`/`V2-006`/`V2-007`/`V2-013` 四项核心方向，锁定后端 **PostgreSQL 16 + Temporal + MinIO + Docker 沙箱** 与前端 **React + TypeScript + Vite**，并批准按 [核心架构 RFC](rfc-core-design.md) 推进 V2-2 实现（`V2-003`/`V2-004`/`V2-005`/`V2-008`/`V2-009`/`V2-011` 方向确认待 V2-2 实测签核，`V2-010` 隔离启动纳入 V2-2、24h 原版重启留 V2-3，`V2-012` 留 V2-3）。V2-1 工程脚手架已落盘于 `src/orchestrail_v2/` 并通过 8/8 单测，前后端正式联调接口与错误码以 [V2-1/V2-2 API 契约](api-contract-v2-1-to-v2-2.md) 为准。本文保留总体部署边界与设计推演背景，须持续符合[产品决策](../decisions/architecture-decisions.md)和[测试与验收需求](../product/orchestrail-v2-automated-testing.md)。
 
 [服务与部署](#技术架构与部署边界) · [确认位置](#方案确认放在哪里) · [关系与身份](#关系与身份) · [执行与并发](#执行记录与并发) · [共享待办](#多入口共享待办) · [数据归属](#哪些事实由谁保存) · [决定生效](#一次决定如何可靠生效) · [接口](#面向产品的候选接口) · [权限与交付](#人工决定权限与受控交付)
 
 ## 技术架构与部署边界
 
-**候选方案采用模块化控制面、独立 Worker 和受控适配器。** 任务、方案、决定与交付逻辑可以共享 V2 的 API 服务与业务数据库，后台执行单独隔离。图中实线表示命令、调用或存储，虚线表示查询、结果或投影。下文提到的 PostgreSQL、Temporal、MinIO 和 GitLab 用于说明一种可行组合，选型仍待评审。
+**已锁定架构采用模块化控制面、独立 Worker 和内置受控适配器。** 任务、方案、决定与交付逻辑共享 V2 的 API 服务与业务 PostgreSQL 16，后台执行由 Temporal 与隔离执行节点承接，代码交付通过 V2 内置受控 Git CLI 推送 + 内部 GitLab REST API 完成（已取消外部 MCP 依赖）。图中实线表示命令、调用或存储，虚线表示查询、结果或投影。
 
 ```mermaid
 flowchart TB
@@ -181,7 +181,7 @@ sequenceDiagram
 
 ### 面向产品的候选接口
 
-以下路径仅作接口示例，版本前缀和具体协议待评审。写命令必须有稳定操作标识，修改既有对象还须携带预期版本。由同一契约生成接口文档和前端类型。
+> **权威联调契约提示**：V2-1 Wave 0 收口与 V2-2 正式前后端联调路径、请求/响应体、SSE 帧格式与错误码定义已固化至 **[V2-1/V2-2 API 与错误码契约](api-contract-v2-1-to-v2-2.md)**；下表保留高层能力映射概览。写命令必须携带 `Idempotency-Key` / `operation_id`，修改既有对象须携带预期 `state_version`。
 
 | 资源或命令 | 作用 | 关键约束 |
 | --- | --- | --- |
