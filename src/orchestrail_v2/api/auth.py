@@ -163,9 +163,12 @@ def install_auth(app, get_db, oidc=None):
         return dict(
             user=actor,
             roles=assigned,
-            milestone="V2-2",
+            milestone="V2-3",
             server_time=utcnow(),
             capabilities=dict(
+                real_delivery_pilot_projects=["mall-core"]
+                if app.state.pilot and "DEVELOPER" in roles(db, actor, "mall-core")
+                else [],
                 can_create_task="DEVELOPER" in assigned,
                 can_manage_project_policy="PROJECT_POLICY_ADMIN" in assigned,
                 can_trigger_emergency_halt=bool(

@@ -143,8 +143,11 @@ def test_simulation(api):
 def test_real_and_drift(api):
     a = Run(api, "REAL")
     a.tick(2)
-    data = a.post("delivery-preflight")
-    assert not data["ready"] and not data["decision_id"]
+    error=a.post("delivery-preflight",status=422)["error"]
+    assert error["code"]=="REAL_DELIVERY_NOT_ENABLED"
+    with a.factory() as db:
+        assert not db.scalar(select(m.DecisionRow.id).filter_by(run_id=a.id,status="OPEN"))
+    data=dict(preflight_id="disabled",binding_hash="disabled")
     a.post(
         "deliveries/simulate",
         decision_id="bad",
@@ -518,6 +521,11 @@ def test_lease_cleanup_and_audit(api, monkeypatch):
     with a.factory() as db:
         lease = db.get(m.TestServiceLeaseRow, lease_id)
         assert lease.status == "STOPPED_EXPIRED" and lease.snapshot_manifest_ref
+    # Wave 3A permits REAL ledger writes. Exercise both original hard constraints
+    # against a real SIMULATION row instead of only the two legacy REAL seeds.
+    a.post("deliveries/simulate", **a.confirm())
+    with a.factory() as db:
+        assert db.scalar(select(m.DeliveryRow.id).filter_by(run_id=a.id, mode="SIMULATION"))
     with pytest.raises(DBAPIError), a.factory.begin() as db:
         db.execute(text("DELETE FROM control_audit"))
     with pytest.raises(DBAPIError), a.factory.begin() as db:

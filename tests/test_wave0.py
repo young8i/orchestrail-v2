@@ -129,10 +129,10 @@ def test_oidc_adapter_and_secure_cookie(monkeypatch):
 def test_capabilities_are_not_proxy_authority(client, user, expected):
     login(client, user)
     me = client.get("/v2/me").json()
-    assert len(me["capabilities"]) == 6
+    assert len(me["capabilities"]) == 7 and me["capabilities"]["real_delivery_pilot_projects"]==[]
     assert {k for k, v in me["capabilities"].items() if v} == {"can_" + name for name in expected}
     assert set(me["user"]) == {"id", "email", "name", "dept", "org_id"}
-    assert me["milestone"] == "V2-2" and me["server_time"].endswith("Z")
+    assert me["milestone"] == "V2-3" and me["server_time"].endswith("Z")
     assert client.get("/v2/projects/mall-core/readiness").is_success
     if user != "wang":
         assert not client.get("/v2/inbox").json()["items"]
@@ -207,7 +207,7 @@ def test_export():
     assert "202" in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     assert "405" not in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     stream = paths["/v2/tasks/{task_id}/events"]["get"]
-    assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated"}
+    assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated","delivery_repo_updated","acceptance_lease_updated"}
     assert set(stream["responses"]["200"]["content"]) == {"text/event-stream"}
     assert len(doc["components"]["schemas"]["Capabilities"]["required"]) == 6
     assert doc["components"]["securitySchemes"]["APIKeyCookie"]["in"] == "cookie"

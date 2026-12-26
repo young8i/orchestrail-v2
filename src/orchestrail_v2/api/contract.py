@@ -5,6 +5,15 @@ from .errors import CODES
 def configure_schema(app, sandbox):
     schema = app.openapi()
     if app.state.execution:
+        schema["x-wave3a"] = {
+            "client": "812d4f8",
+            "enable": "ORCHESTRAIL_LOCAL_PILOT=true + sandbox + execution + temporary lab and database",
+            "cursor": "Only timeline_event advances the numeric Last-Event-ID. del-* and lease-* are replayable notifications.",
+            "refresh": "{delivery_id,repositories,operation_id}",
+            "approval": "Use resolve.state_version for execute, never the preflight version. Retain server IDs for resume_missing_only.",
+            "resume": "task.delivery_decision_id, task.delivery_preflight_id, task.delivery_binding_hash. PUSHED needs MR only.",
+            "local_mr": "Same-origin read-only /v2/_sandbox/mrs/{delivery_id}/{repo_key} requires an authorized session.",
+        }
         schema["x-wave2"] = {
             "enable": "ORCHESTRAIL_EXECUTION=true",
             "client": "bf28437",
@@ -20,6 +29,12 @@ def configure_schema(app, sandbox):
                 "ADD_REPO_CONFIRM": ["CONFIRM", "REJECT"],
                 "BASELINE_IMPACT_CONFIRM": ["CONFIRM_ADJUSTMENT", "REPLAN"],
                 "BIZ_IMPACT_CONFIRM": ["SELECT_OPTION", "PAUSE_TASK"],
+                "DELIVERY_CONFIRM_REAL": [
+                    "CONFIRM_REAL_DELIVERY",
+                    "RETURN_TO_FIX",
+                    "CANCEL_DELIVERY",
+                ],
+                "ACCEPTANCE_DECIDE": ["ACCEPT_PASS", "REJECT_RETURN", "ABANDON_ACCEPTANCE"],
                 "DELIVERY_CONFIRM_SIMULATION": [
                     "CONFIRM_SIMULATION",
                     "RETURN_TO_FIX",

@@ -123,6 +123,36 @@ class DeliveryBinding(Input):
     binding_hash: Text
 
 
+class Legacy(Input):
+    repo_key: Id
+    mr_ref: Id
+
+
+class LegacyPlan(Input):
+    acknowledged_legacy_mrs: list[Legacy]
+    followup_plan: Text
+
+
+class Scenario(Input):
+    id: Id
+    ac_id: Id
+    title: Text
+    steps: list[Text] = Field(min_length=1)
+    expected_result: Text
+
+
+class Rejection(Input):
+    failed_ac_ids: list[Id] = Field(min_length=1)
+    repro_steps: Text
+    expected_behavior: Text
+    actual_behavior: Text
+    updated_testcases: list[Scenario] = Field(min_length=1)
+
+
+class AcceptanceNote(Input):
+    acceptance_note: Text | None = None
+
+
 class Resolve(TodoExpected):
     action: Literal[
         "CONFIRM",
@@ -136,11 +166,17 @@ class Resolve(TodoExpected):
         "RETURN_CLARIFY",
         "PAUSE_TASK",
         "CONFIRM_SIMULATION",
+        "CONFIRM_REAL_DELIVERY",
+        "ACCEPT_PASS",
+        "REJECT_RETURN",
+        "ABANDON_ACCEPTANCE",
         "RETURN_TO_FIX",
         "CANCEL_DELIVERY",
     ]
     reason: Text | None = None
-    payload: Binding | ImpactBinding | DeliveryBinding | None = None
+    payload: (
+        Binding | ImpactBinding | DeliveryBinding | Rejection | AcceptanceNote | LegacyPlan | None
+    ) = None
 
 
 class Toggle(Input):
@@ -203,6 +239,9 @@ class Edited(Saved):
 
 
 class Resolved(BaseModel):
+    delivery_id: str | None = None
+    approved_at: AwareDatetime | None = None
+    expires_at: AwareDatetime | None = None
     decision_id: str
     resolution_id: str
     status: Literal["ACCEPTED", "APPLIED"]

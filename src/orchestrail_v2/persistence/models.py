@@ -204,6 +204,7 @@ class DeliveryRepoRow(Base):
 
 
 class TaskTimelineEventRow(Base):
+    notice: Mapped[dict | None] = mapped_column(JSON)
     __tablename__ = "task_timeline_events"
     __table_args__ = (UniqueConstraint("task_id", "task_sequence", name="uq_task_seq"),)
 
@@ -370,13 +371,27 @@ class TestServiceLeaseRow(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class PilotRecord(Base):
+    __tablename__ = "pilot_records"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    kind: Mapped[str] = mapped_column(String(48))
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
 class DeliveryRow(Base):
+    status: Mapped[str | None] = mapped_column(String(48))
+    context: Mapped[dict | None] = mapped_column(JSON)
     real_remote_writes = mapped_column(Integer, nullable=False, server_default="0")
     can_enter_acceptance = mapped_column(Boolean, nullable=False, server_default=text("false"))
     __tablename__ = "deliveries"
     __table_args__ = (
         UniqueConstraint("id", "mode"),
-        CheckConstraint("real_remote_writes=0 AND NOT can_enter_acceptance", name="zero_remote"),
+        CheckConstraint(
+            "mode='REAL' OR (mode='SIMULATION' AND real_remote_writes=0 AND NOT can_enter_acceptance)",
+            name="ck_delivery_mode_guard",
+        ),
         CheckConstraint("mode IN ('SIMULATION','REAL')"),
     )
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -392,7 +407,7 @@ class DeliveryAttemptRow(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     delivery_repo_id: Mapped[str] = mapped_column(ForeignKey("delivery_repositories.id"))
     effect_type: Mapped[str] = mapped_column(String(128))
-    effect_key: Mapped[str] = mapped_column(String(128))
+    effect_key: Mapped[str] = mapped_column(String(512))
     attempt_status: Mapped[str] = mapped_column(String(128))
     remote_ref: Mapped[str | None] = mapped_column(String(128))
 

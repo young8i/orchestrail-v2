@@ -207,7 +207,9 @@ def next_draft(task_id: i.Id, body: i.NextDraft, w: Tx) -> i.Saved:
                 status="OPEN",
             )
             .where(
-                m.DecisionRow.decision_type.in_(["PLAN_CONFIRM", "OWNER_ACCEPTANCE"]),
+                m.DecisionRow.decision_type.in_(
+                    ["PLAN_CONFIRM", "OWNER_ACCEPTANCE", "ACCEPTANCE_DECIDE"]
+                ),
                 (m.DecisionRow.expires_at.is_(None)) | (m.DecisionRow.expires_at > m.utcnow()),
             )
         ):
@@ -226,6 +228,8 @@ def in_flight(db, t):
 
 
 def stop_local(db, t):
+    if t.stage_label in ("DELIVERING", "WAITING_ACCEPTANCE"):
+        fail(409, "ACTIVE_RUN_CONFLICT")
     if in_flight(db, t):
         fail(409, "ACTIVE_RUN_CONFLICT")
     if not t.active_run_id:

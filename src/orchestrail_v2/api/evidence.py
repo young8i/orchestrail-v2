@@ -45,7 +45,7 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
             not lease
             or lease.status != "READY"
             or expired(lease.expires_at)
-            or path not in ("", "api/order")
+            or path not in ("", "api/order", "api/order/2", "api/order/3", "api/order/4")
         ):
             fail(404)
         t, owner = assert_task_read_access(db, actor, lease.task_id)
@@ -58,6 +58,25 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
             or not engine.online(db, db.get(m.TaskRunRow, lease.run_id))
         ):
             fail(404)
+        if path.startswith("api/order/") and not lease.snapshot_manifest_ref.startswith("snap://"):
+            fail(404)
+        if lease.snapshot_manifest_ref.startswith("snap://"):
+            from .lifecycle import restore
+            from .control import owner_access
+
+            owner_access(db, actor, t)
+            if not request.app.state.pilot or not (
+                db.get(m.ProjectRow, t.project_id).admission or {}
+            ).get("preview", True):
+                fail(403, "ACCEPTANCE_ACCESS_MISSING", missing_access_items=["preview"])
+            files = restore(db, lease, restart=False)
+            if "/" + path not in files:
+                fail(404)
+            with lab.serve(lease.id, files) as url:
+                res = httpx.get(url + "/" + path, trust_env=False, follow_redirects=False)
+            if lab.SENSITIVE.search(res.text):
+                fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
+            return Response(res.content, media_type=res.headers["content-type"], headers=HEADERS)
         commits = next(
             (a["tested_commits_map"] for a in x.data["reports"] if a["lease_id"] == lease_id), None
         )
@@ -89,10 +108,25 @@ def clean(artifact_id: i.Id, request: Request, actor: Actor):
             not a
             or a.storage_bucket != "evidence-clean"
             or a.sanitization_status != "CLEAN"
-            or expired(a.user_access_until)
+            or not a.object_key
         ):
             fail(404)
-        assert_task_read_access(db, actor, a.task_id)
+        from .lifecycle import retention
+
+        t = db.get(m.TaskRow, a.task_id)
+        history = retention(db, t)
+        if actor["id"] == t.owner_user_id and not (
+            db.get(m.ProjectRow, t.project_id).admission or {}
+        ).get("report", True):
+            fail(403, "ACCEPTANCE_ACCESS_MISSING", missing_access_items=["report"])
+        if "AUDITOR" not in roles(db, actor, t.project_id) or actor["org_id"] != t.org_id:
+            assert_task_read_access(db, actor, a.task_id)
+            if expired(a.user_access_until):
+                if history["closed_at"]:
+                    fail(403, "EVIDENCE_RETENTION_EXPIRED", **history)
+                fail(404)
+        elif expired(a.audit_retain_until) and not history["audit_hold"]:
+            fail(404)
         return Response(read(a), media_type="image/png", headers=HEADERS)
 
 
@@ -144,8 +178,7 @@ def queue(request: Request, actor: Actor) -> list[RestrictedArtifact]:
         200: {
             "content": {"image/png": {}},
             "headers": {
-                name: {"schema": {"type": "string", "const": value}}
-                for name, value in HEADERS.items()
+                name: {"schema": {"type": "string", "const": value}} for name, value in HEADERS.items()
             },
         }
     },

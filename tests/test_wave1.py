@@ -375,8 +375,8 @@ def test_local_only_real_mode_and_project_gate(api, monkeypatch):
 
 def test_schema_controls_and_legacy_routes(api):
     paths = api.app.openapi()["paths"]
-    assert api.get("health").json()["milestone"] == "V2-2"
-    assert api.get("me", headers={"X-Actor-Id": "wang"}).json()["milestone"] == "V2-2"
+    assert api.get("health").json()["milestone"] == "V2-3"
+    assert api.get("me", headers={"X-Actor-Id": "wang"}).json()["milestone"] == "V2-3"
     for path, methods in paths.items():
         for method, operation in methods.items():
             if method != "get":

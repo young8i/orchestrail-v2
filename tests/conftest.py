@@ -43,6 +43,8 @@ def cluster():
                 "downgrade base",
                 "upgrade 0001",
                 "upgrade head",
+                "downgrade 0003",
+                "upgrade head",
                 "check",
             ):
                 subprocess.run([sys.executable, "-m", "alembic", *command.split()], check=True, env=env)

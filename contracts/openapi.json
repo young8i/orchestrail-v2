@@ -86,6 +86,127 @@
         "title": "ACResult",
         "type": "object"
       },
+      "AcceptanceNote": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptance_note": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Note"
+          }
+        },
+        "title": "AcceptanceNote",
+        "type": "object"
+      },
+      "AcceptanceRepo": {
+        "properties": {
+          "action_kind": {
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "merge_state": {
+            "title": "Merge State",
+            "type": "string"
+          },
+          "mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Ref"
+          },
+          "mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Url"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "owner_can_access_mr": {
+            "title": "Owner Can Access Mr",
+            "type": "boolean"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "tested_commit": {
+            "title": "Tested Commit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "action_kind",
+          "tested_commit",
+          "mr_ref",
+          "mr_url",
+          "merge_state",
+          "observed_at",
+          "owner_can_access_mr"
+        ],
+        "title": "AcceptanceRepo",
+        "type": "object"
+      },
+      "Access": {
+        "properties": {
+          "all_required_mrs_accessible": {
+            "title": "All Required Mrs Accessible",
+            "type": "boolean"
+          },
+          "missing_access_items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Access Items",
+            "type": "array"
+          },
+          "preview_service_accessible": {
+            "title": "Preview Service Accessible",
+            "type": "boolean"
+          },
+          "test_report_accessible": {
+            "title": "Test Report Accessible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "preview_service_accessible",
+          "test_report_accessible",
+          "all_required_mrs_accessible",
+          "missing_access_items"
+        ],
+        "title": "Access",
+        "type": "object"
+      },
       "AccessResult": {
         "properties": {
           "updated": {
@@ -137,6 +258,36 @@
           "revoked"
         ],
         "title": "AccessToggleRequest",
+        "type": "object"
+      },
+      "Ack": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged": {
+            "title": "Acknowledged",
+            "type": "boolean"
+          },
+          "note": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Note",
+            "type": "string"
+          },
+          "strategy": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged",
+          "strategy",
+          "note"
+        ],
+        "title": "Ack",
         "type": "object"
       },
       "AddRepo": {
@@ -612,6 +763,14 @@
           "can_view_audit_logs": {
             "title": "Can View Audit Logs",
             "type": "boolean"
+          },
+          "real_delivery_pilot_projects": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Real Delivery Pilot Projects",
+            "type": "array"
           }
         },
         "required": [
@@ -776,7 +935,6 @@
             "type": "string"
           },
           "counts_as_success": {
-            "const": false,
             "title": "Counts As Success",
             "type": "boolean"
           },
@@ -785,7 +943,10 @@
               "PLANNED_NOOP",
               "CANCELLED",
               "FAILED",
-              "SIMULATED"
+              "SIMULATED",
+              "COMPLETED",
+              "ACCEPTANCE_ABANDONED",
+              "PARTIAL_TERMINATED"
             ],
             "title": "Kind",
             "type": "string"
@@ -1685,6 +1846,9 @@
               "PERMISSION_REVOKED",
               "ROLE_FORBIDDEN",
               "QUARANTINE_OWNER_FORBIDDEN",
+              "ACCEPTANCE_ACCESS_MISSING",
+              "REOPEN_PERMISSION_DENIED",
+              "EVIDENCE_RETENTION_EXPIRED",
               "RESOURCE_NOT_FOUND",
               "READ_ONLY_MILESTONE_V2_1",
               "STALE_STATE_VERSION",
@@ -1693,6 +1857,12 @@
               "ACTIVE_RUN_CONFLICT",
               "APPROVAL_BINDING_INVALIDATED",
               "AGENT_STOP_PENDING",
+              "APPROVAL_EXPIRED_24H",
+              "TARGET_BRANCH_ADVANCED",
+              "STOP_REQUIRES_RECONCILIATION",
+              "PARTIAL_DELIVERY_UNRECONCILED",
+              "PREVIOUS_MR_EXTERNAL_COMMITS",
+              "PREVIOUS_MR_STATE_UNKNOWN",
               "ADMISSION_BLOCKED",
               "MANDATORY_CHECK_LOCKED",
               "WRITE_GRANT_MISSING",
@@ -1701,6 +1871,11 @@
               "QUARANTINE_EVIDENCE_BLOCKED",
               "SAFE_STOP_EVIDENCE_REQUIRED",
               "EMERGENCY_HALT_ACTIVE",
+              "REAL_DELIVERY_NOT_ENABLED",
+              "DELIVERY_RESULT_UNKNOWN",
+              "ACCEPTANCE_MR_NOT_VERIFIED",
+              "SNAPSHOT_RESTORE_UNAVAILABLE",
+              "UNMERGED_MR_DEPENDENCY_REQUIRED",
               "SOFT_BUDGET_APPROVAL_REQUIRED",
               "INTERNAL_ERROR"
             ],
@@ -1777,6 +1952,68 @@
         "title": "Event",
         "type": "object"
       },
+      "Execute": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_hash": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Binding Hash",
+            "type": "string"
+          },
+          "decision_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "preflight_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Preflight Id",
+            "type": "string"
+          },
+          "repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Keys"
+          },
+          "resume_missing_only": {
+            "default": false,
+            "title": "Resume Missing Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "decision_id",
+          "preflight_id",
+          "binding_hash"
+        ],
+        "title": "Execute",
+        "type": "object"
+      },
       "ExecutionControl": {
         "properties": {
           "cancel_stages": {
@@ -1838,6 +2075,79 @@
           "run_status"
         ],
         "title": "ExecutionControl",
+        "type": "object"
+      },
+      "ExecutionResult": {
+        "properties": {
+          "acceptance_decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Decision Id"
+          },
+          "can_enter_acceptance": {
+            "title": "Can Enter Acceptance",
+            "type": "boolean"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "delivery_status": {
+            "enum": [
+              "APPROVED_PENDING_EXEC",
+              "IN_PROGRESS",
+              "ALL_VERIFIED",
+              "PAUSED_WRITE_UNKNOWN",
+              "PARTIAL_READY_FOR_DECISION",
+              "STOPPED_BEFORE_WRITE",
+              "PARTIAL_TERMINATED"
+            ],
+            "title": "Delivery Status",
+            "type": "string"
+          },
+          "mode": {
+            "const": "REAL",
+            "title": "Mode",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "real_remote_writes": {
+            "title": "Real Remote Writes",
+            "type": "integer"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/RepoResult"
+            },
+            "title": "Repositories",
+            "type": "array"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation_id",
+          "state_version",
+          "delivery_id",
+          "mode",
+          "delivery_status",
+          "real_remote_writes",
+          "can_enter_acceptance",
+          "acceptance_decision_id",
+          "repositories"
+        ],
+        "title": "ExecutionResult",
         "type": "object"
       },
       "ExecutionView": {
@@ -2179,7 +2489,7 @@
             "type": "string"
           },
           "milestone": {
-            "const": "V2-2",
+            "const": "V2-3",
             "title": "Milestone",
             "type": "string"
           },
@@ -2188,12 +2498,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "real_delivery_enabled": {
+            "title": "Real Delivery Enabled",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
+          "real_delivery_enabled",
           "status",
           "milestone",
           "mode",
@@ -2489,6 +2804,89 @@
         "title": "Item",
         "type": "object"
       },
+      "LeaseNotification": {
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "lease_id": {
+            "title": "Lease Id",
+            "type": "string"
+          },
+          "ready_at": {
+            "title": "Ready At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "lease_id",
+          "status",
+          "ready_at",
+          "expires_at"
+        ],
+        "title": "LeaseNotification",
+        "type": "object"
+      },
+      "Legacy": {
+        "additionalProperties": false,
+        "properties": {
+          "mr_ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Mr Ref",
+            "type": "string"
+          },
+          "repo_key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Repo Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "mr_ref"
+        ],
+        "title": "Legacy",
+        "type": "object"
+      },
+      "LegacyPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged_legacy_mrs": {
+            "items": {
+              "$ref": "#/components/schemas/Legacy"
+            },
+            "title": "Acknowledged Legacy Mrs",
+            "type": "array"
+          },
+          "followup_plan": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Followup Plan",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged_legacy_mrs",
+          "followup_plan"
+        ],
+        "title": "LegacyPlan",
+        "type": "object"
+      },
       "ListedTask": {
         "properties": {
           "access_revoked": {
@@ -2689,7 +3087,7 @@
             "$ref": "#/components/schemas/Capabilities"
           },
           "milestone": {
-            "const": "V2-2",
+            "const": "V2-3",
             "title": "Milestone",
             "type": "string"
           },
@@ -2924,6 +3322,68 @@
         "title": "ObjectionRecord",
         "type": "object"
       },
+      "Observation": {
+        "properties": {
+          "error_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Reason"
+          },
+          "last_verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verified At"
+          },
+          "merge_state": {
+            "enum": [
+              "OPENED",
+              "CLOSED",
+              "MERGED",
+              "UNKNOWN"
+            ],
+            "title": "Merge State",
+            "type": "string"
+          },
+          "mr_ref": {
+            "title": "Mr Ref",
+            "type": "string"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "refresh_succeeded": {
+            "title": "Refresh Succeeded",
+            "type": "boolean"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "mr_ref",
+          "merge_state",
+          "observed_at",
+          "last_verified_at",
+          "refresh_succeeded"
+        ],
+        "title": "Observation",
+        "type": "object"
+      },
       "Operation": {
         "additionalProperties": false,
         "properties": {
@@ -3051,6 +3511,34 @@
           "residual_risk"
         ],
         "title": "Option",
+        "type": "object"
+      },
+      "Overdue": {
+        "properties": {
+          "days_elapsed": {
+            "title": "Days Elapsed",
+            "type": "integer"
+          },
+          "is_overdue": {
+            "title": "Is Overdue",
+            "type": "boolean"
+          },
+          "reminder_stage": {
+            "title": "Reminder Stage",
+            "type": "string"
+          },
+          "waiting_since": {
+            "title": "Waiting Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "waiting_since",
+          "days_elapsed",
+          "reminder_stage",
+          "is_overdue"
+        ],
+        "title": "Overdue",
         "type": "object"
       },
       "Pagination": {
@@ -3379,6 +3867,17 @@
       },
       "Preflight": {
         "properties": {
+          "approval_ttl_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Ttl Seconds"
+          },
           "binding_hash": {
             "title": "Binding Hash",
             "type": "string"
@@ -3428,9 +3927,34 @@
             "title": "Expires At",
             "type": "string"
           },
+          "no_auto_merge_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Auto Merge Notice"
+          },
           "preflight_id": {
             "title": "Preflight Id",
             "type": "string"
+          },
+          "previous_delivery_context": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Delivery Context"
           },
           "ready": {
             "title": "Ready",
@@ -3442,6 +3966,11 @@
             },
             "title": "Repositories",
             "type": "array"
+          },
+          "reused_checks_from_stop_or_expiry": {
+            "default": false,
+            "title": "Reused Checks From Stop Or Expiry",
+            "type": "boolean"
           },
           "revision_id": {
             "title": "Revision Id",
@@ -3496,6 +4025,78 @@
           }
         },
         "title": "PreflightRequest",
+        "type": "object"
+      },
+      "Preview": {
+        "properties": {
+          "can_restart": {
+            "title": "Can Restart",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "lease_id": {
+            "title": "Lease Id",
+            "type": "string"
+          },
+          "preview_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Path"
+          },
+          "ready_at": {
+            "title": "Ready At",
+            "type": "string"
+          },
+          "remaining_seconds": {
+            "title": "Remaining Seconds",
+            "type": "integer"
+          },
+          "restore_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Unavailable Reason"
+          },
+          "snapshot_manifest_ref": {
+            "title": "Snapshot Manifest Ref",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_id",
+          "status",
+          "preview_path",
+          "tested_commits_hash",
+          "snapshot_manifest_ref",
+          "ready_at",
+          "expires_at",
+          "remaining_seconds",
+          "can_restart",
+          "restore_unavailable_reason"
+        ],
+        "title": "Preview",
         "type": "object"
       },
       "PreviewLease": {
@@ -3740,6 +4341,319 @@
         "title": "Readiness",
         "type": "object"
       },
+      "Reconciled": {
+        "properties": {
+          "can_enter_acceptance": {
+            "title": "Can Enter Acceptance",
+            "type": "boolean"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Ref"
+          },
+          "mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Url"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "real_remote_writes": {
+            "const": 0,
+            "title": "Real Remote Writes",
+            "type": "integer"
+          },
+          "reconcile_outcome": {
+            "enum": [
+              "MR_VERIFIED",
+              "CONFIRMED_NOT_APPLIED",
+              "UNKNOWN_BLOCKED"
+            ],
+            "title": "Reconcile Outcome",
+            "type": "string"
+          },
+          "remote_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Head Sha"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_status": {
+            "title": "Repo Status",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation_id",
+          "state_version",
+          "delivery_id",
+          "repo_key",
+          "reconcile_outcome",
+          "repo_status",
+          "mr_ref",
+          "mr_url",
+          "remote_head_sha",
+          "observed_at",
+          "real_remote_writes",
+          "can_enter_acceptance"
+        ],
+        "title": "Reconciled",
+        "type": "object"
+      },
+      "Refresh": {
+        "additionalProperties": false,
+        "properties": {
+          "repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Keys"
+          }
+        },
+        "title": "Refresh",
+        "type": "object"
+      },
+      "RefreshResult": {
+        "properties": {
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "title": "Repositories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "delivery_id",
+          "repositories",
+          "operation_id"
+        ],
+        "title": "RefreshResult",
+        "type": "object"
+      },
+      "Rejection": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_behavior": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Actual Behavior",
+            "type": "string"
+          },
+          "expected_behavior": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Expected Behavior",
+            "type": "string"
+          },
+          "failed_ac_ids": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Failed Ac Ids",
+            "type": "array"
+          },
+          "repro_steps": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Repro Steps",
+            "type": "string"
+          },
+          "updated_testcases": {
+            "items": {
+              "$ref": "#/components/schemas/Scenario"
+            },
+            "minItems": 1,
+            "title": "Updated Testcases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "failed_ac_ids",
+          "repro_steps",
+          "expected_behavior",
+          "actual_behavior",
+          "updated_testcases"
+        ],
+        "title": "Rejection",
+        "type": "object"
+      },
+      "Reopen": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "new_acceptance_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AC"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Acceptance Criteria"
+          },
+          "new_revision_goal": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Revision Goal"
+          },
+          "reason": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "reopen_mode": {
+            "enum": [
+              "FIX_ORIGINAL_REVISION",
+              "NEW_REVISION"
+            ],
+            "title": "Reopen Mode",
+            "type": "string"
+          },
+          "unmerged_mr_dependency_ack": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "reason",
+          "reopen_mode"
+        ],
+        "title": "Reopen",
+        "type": "object"
+      },
+      "Reopened": {
+        "properties": {
+          "active_revision_id": {
+            "title": "Active Revision Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "reopen_id": {
+            "title": "Reopen Id",
+            "type": "string"
+          },
+          "reopen_mode": {
+            "title": "Reopen Mode",
+            "type": "string"
+          },
+          "revision_no": {
+            "title": "Revision No",
+            "type": "integer"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "state_version",
+          "task_id",
+          "reopen_id",
+          "reopen_mode",
+          "active_revision_id",
+          "revision_no"
+        ],
+        "title": "Reopened",
+        "type": "object"
+      },
       "RepoChange": {
         "properties": {
           "affected_commits": {
@@ -3802,6 +4716,268 @@
         "title": "RepoGrant",
         "type": "object"
       },
+      "RepoNotification": {
+        "properties": {
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "delivery_status": {
+            "title": "Delivery Status",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_status": {
+            "title": "Repo Status",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "delivery_id",
+          "repo_key",
+          "repo_status",
+          "delivery_status",
+          "state_version"
+        ],
+        "title": "RepoNotification",
+        "type": "object"
+      },
+      "RepoResult": {
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "CREATE_MR",
+              "UPDATE_MR",
+              "PLANNED_NOOP"
+            ],
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "blocking_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocking Code"
+          },
+          "current_target_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Target Head"
+          },
+          "expected_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Source Head Sha"
+          },
+          "external_commit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Commit Count"
+          },
+          "frozen_target_head": {
+            "title": "Frozen Target Head",
+            "type": "string"
+          },
+          "has_acceptance_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Acceptance Access"
+          },
+          "has_delivery_permission": {
+            "title": "Has Delivery Permission",
+            "type": "boolean"
+          },
+          "merge_state": {
+            "title": "Merge State",
+            "type": "string"
+          },
+          "mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Ref"
+          },
+          "mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Url"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "previous_mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Ref"
+          },
+          "previous_mr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr State"
+          },
+          "previous_mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Url"
+          },
+          "re_delivery_branch": {
+            "anyOf": [
+              {
+                "enum": [
+                  "INITIAL_CREATE",
+                  "UPDATE_OPEN_MR",
+                  "CREATE_AFTER_MERGED",
+                  "CREATE_AFTER_CLOSED",
+                  "BLOCKED_EXTERNAL_COMMITS",
+                  "BLOCKED_UNKNOWN_OR_CONFLICT",
+                  "REUSE_UNCHANGED_MR"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Re Delivery Branch"
+          },
+          "real_remote_writes": {
+            "title": "Real Remote Writes",
+            "type": "integer"
+          },
+          "remote_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Source Head Sha"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_status": {
+            "title": "Repo Status",
+            "type": "string"
+          },
+          "source_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Branch"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          },
+          "tested_commit": {
+            "title": "Tested Commit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "action_kind",
+          "tested_commit",
+          "target_branch",
+          "frozen_target_head",
+          "has_delivery_permission",
+          "repo_status",
+          "real_remote_writes",
+          "mr_ref",
+          "mr_url",
+          "merge_state",
+          "observed_at"
+        ],
+        "title": "RepoResult",
+        "type": "object"
+      },
       "Reports": {
         "properties": {
           "fix_rounds_limit": {
@@ -3855,6 +5031,10 @@
               "RETURN_CLARIFY",
               "PAUSE_TASK",
               "CONFIRM_SIMULATION",
+              "CONFIRM_REAL_DELIVERY",
+              "ACCEPT_PASS",
+              "REJECT_RETURN",
+              "ABANDON_ACCEPTANCE",
               "RETURN_TO_FIX",
               "CANCEL_DELIVERY"
             ],
@@ -3883,6 +5063,15 @@
               },
               {
                 "$ref": "#/components/schemas/DeliveryBinding"
+              },
+              {
+                "$ref": "#/components/schemas/Rejection"
+              },
+              {
+                "$ref": "#/components/schemas/AcceptanceNote"
+              },
+              {
+                "$ref": "#/components/schemas/LegacyPlan"
               },
               {
                 "type": "null"
@@ -3915,9 +5104,44 @@
       },
       "Resolved": {
         "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
           "decision_id": {
             "title": "Decision Id",
             "type": "string"
+          },
+          "delivery_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Id"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "operation_id": {
             "title": "Operation Id",
@@ -3950,6 +5174,112 @@
         "title": "Resolved",
         "type": "object"
       },
+      "Restart": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "previous_lease_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Previous Lease Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "previous_lease_id"
+        ],
+        "title": "Restart",
+        "type": "object"
+      },
+      "Restarted": {
+        "properties": {
+          "can_restart": {
+            "title": "Can Restart",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "lease_id": {
+            "title": "Lease Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "preview_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Path"
+          },
+          "ready_at": {
+            "title": "Ready At",
+            "type": "string"
+          },
+          "remaining_seconds": {
+            "title": "Remaining Seconds",
+            "type": "integer"
+          },
+          "restore_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Unavailable Reason"
+          },
+          "snapshot_manifest_ref": {
+            "title": "Snapshot Manifest Ref",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_id",
+          "status",
+          "preview_path",
+          "tested_commits_hash",
+          "snapshot_manifest_ref",
+          "ready_at",
+          "expires_at",
+          "remaining_seconds",
+          "can_restart",
+          "restore_unavailable_reason",
+          "state_version",
+          "operation_id"
+        ],
+        "title": "Restarted",
+        "type": "object"
+      },
       "RestrictedArtifact": {
         "properties": {
           "artifact_id": {
@@ -3976,6 +5306,75 @@
           "tested_commits_hash"
         ],
         "title": "RestrictedArtifact",
+        "type": "object"
+      },
+      "Retention": {
+        "properties": {
+          "audit_hold": {
+            "title": "Audit Hold",
+            "type": "boolean"
+          },
+          "audit_retain_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Retain Until"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closure_state": {
+            "title": "Closure State",
+            "type": "string"
+          },
+          "policy_source": {
+            "title": "Policy Source",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "user_access_expired": {
+            "title": "User Access Expired",
+            "type": "boolean"
+          },
+          "user_access_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Access Until"
+          }
+        },
+        "required": [
+          "task_id",
+          "closure_state",
+          "closed_at",
+          "user_access_until",
+          "user_access_expired",
+          "audit_retain_until",
+          "audit_hold",
+          "policy_source"
+        ],
+        "title": "Retention",
         "type": "object"
       },
       "Return": {
@@ -4421,6 +5820,59 @@
         "title": "Saved",
         "type": "object"
       },
+      "Scenario": {
+        "additionalProperties": false,
+        "properties": {
+          "ac_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Ac Id",
+            "type": "string"
+          },
+          "expected_result": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Expected Result",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "maxLength": 10000,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ac_id",
+          "title",
+          "steps",
+          "expected_result"
+        ],
+        "title": "Scenario",
+        "type": "object"
+      },
       "Scope": {
         "additionalProperties": false,
         "properties": {
@@ -4480,14 +5932,70 @@
           "action_kind": {
             "enum": [
               "CREATE_MR",
+              "UPDATE_MR",
               "PLANNED_NOOP"
             ],
             "title": "Action Kind",
             "type": "string"
           },
+          "blocking_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocking Code"
+          },
+          "current_target_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Target Head"
+          },
+          "expected_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Source Head Sha"
+          },
+          "external_commit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Commit Count"
+          },
           "frozen_target_head": {
             "title": "Frozen Target Head",
             "type": "string"
+          },
+          "has_acceptance_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Acceptance Access"
           },
           "has_delivery_permission": {
             "title": "Has Delivery Permission",
@@ -4501,14 +6009,89 @@
             "title": "Mr Url",
             "type": "null"
           },
+          "previous_mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Ref"
+          },
+          "previous_mr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr State"
+          },
+          "previous_mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Url"
+          },
+          "re_delivery_branch": {
+            "anyOf": [
+              {
+                "enum": [
+                  "INITIAL_CREATE",
+                  "UPDATE_OPEN_MR",
+                  "CREATE_AFTER_MERGED",
+                  "CREATE_AFTER_CLOSED",
+                  "BLOCKED_EXTERNAL_COMMITS",
+                  "BLOCKED_UNKNOWN_OR_CONFLICT",
+                  "REUSE_UNCHANGED_MR"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Re Delivery Branch"
+          },
           "real_remote_writes": {
             "const": 0,
             "title": "Real Remote Writes",
             "type": "integer"
           },
+          "remote_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Source Head Sha"
+          },
           "repo_key": {
             "title": "Repo Key",
             "type": "string"
+          },
+          "source_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Branch"
           },
           "status": {
             "enum": [
@@ -4875,6 +6458,65 @@
         "title": "Stop",
         "type": "object"
       },
+      "StopBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "reason"
+        ],
+        "title": "StopBody",
+        "type": "object"
+      },
+      "Stopped": {
+        "properties": {
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "real_remote_writes": {
+            "const": 0,
+            "title": "Real Remote Writes",
+            "type": "integer"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "status": {
+            "const": "STOPPED_BEFORE_WRITE",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "state_version",
+          "delivery_id",
+          "status",
+          "real_remote_writes"
+        ],
+        "title": "Stopped",
+        "type": "object"
+      },
       "Submit": {
         "additionalProperties": false,
         "properties": {
@@ -5027,6 +6669,95 @@
           "tasks"
         ],
         "title": "Tasks",
+        "type": "object"
+      },
+      "Terminate": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged_legacy_mrs": {
+            "items": {
+              "$ref": "#/components/schemas/Legacy"
+            },
+            "title": "Acknowledged Legacy Mrs",
+            "type": "array"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "followup_plan": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Followup Plan",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged_legacy_mrs",
+          "followup_plan",
+          "expected_state_version",
+          "reason"
+        ],
+        "title": "Terminate",
+        "type": "object"
+      },
+      "Terminated": {
+        "properties": {
+          "can_enter_acceptance": {
+            "const": false,
+            "title": "Can Enter Acceptance",
+            "type": "boolean"
+          },
+          "counts_as_success": {
+            "const": false,
+            "title": "Counts As Success",
+            "type": "boolean"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "delivery_status": {
+            "const": "PARTIAL_TERMINATED",
+            "title": "Delivery Status",
+            "type": "string"
+          },
+          "legacy_mrs_preserved": {
+            "items": {
+              "$ref": "#/components/schemas/Legacy"
+            },
+            "title": "Legacy Mrs Preserved",
+            "type": "array"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation_id",
+          "state_version",
+          "delivery_id",
+          "delivery_status",
+          "counts_as_success",
+          "can_enter_acceptance",
+          "legacy_mrs_preserved"
+        ],
+        "title": "Terminated",
         "type": "object"
       },
       "TestcaseSummary": {
@@ -5323,6 +7054,17 @@
       },
       "ViewedTask": {
         "properties": {
+          "active_delivery_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Delivery Id"
+          },
           "active_run_id": {
             "anyOf": [
               {
@@ -5334,13 +7076,79 @@
             ],
             "title": "Active Run Id"
           },
+          "approval_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Expires At"
+          },
           "can_decide": {
             "title": "Can Decide",
             "type": "boolean"
           },
+          "closure_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure State"
+          },
           "current_revision_id": {
             "title": "Current Revision Id",
             "type": "string"
+          },
+          "delivery_binding_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Binding Hash"
+          },
+          "delivery_decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Decision Id"
+          },
+          "delivery_preflight_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Preflight Id"
+          },
+          "delivery_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Status"
           },
           "external_source": {
             "title": "External Source",
@@ -5349,6 +7157,28 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "is_overdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Overdue"
+          },
+          "overdue_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overdue Days"
           },
           "owner_name": {
             "title": "Owner Name",
@@ -5408,6 +7238,118 @@
         "title": "ViewedTask",
         "type": "object"
       },
+      "Workspace": {
+        "properties": {
+          "acceptance_decision_id": {
+            "title": "Acceptance Decision Id",
+            "type": "string"
+          },
+          "acceptance_todo_version": {
+            "title": "Acceptance Todo Version",
+            "type": "integer"
+          },
+          "access_checks": {
+            "$ref": "#/components/schemas/Access"
+          },
+          "can_submit_acceptance": {
+            "title": "Can Submit Acceptance",
+            "type": "boolean"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "next_revision_draft": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Next Revision Draft",
+            "type": "object"
+          },
+          "overdue_status": {
+            "$ref": "#/components/schemas/Overdue"
+          },
+          "preview_service": {
+            "$ref": "#/components/schemas/Preview"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceRepo"
+            },
+            "title": "Repositories",
+            "type": "array"
+          },
+          "review_summary": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Review Summary",
+            "type": "object"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "test_report_summary": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Test Report Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "task_id",
+          "revision_id",
+          "run_id",
+          "delivery_id",
+          "state_version",
+          "acceptance_decision_id",
+          "acceptance_todo_version",
+          "can_submit_acceptance",
+          "access_checks",
+          "preview_service",
+          "test_report_summary",
+          "review_summary",
+          "repositories",
+          "overdue_status",
+          "next_revision_draft"
+        ],
+        "title": "Workspace",
+        "type": "object"
+      },
       "orchestrail_v2__api__schemas__Repository": {
         "properties": {
           "action_kind": {
@@ -5422,6 +7364,50 @@
           "delivery_id": {
             "title": "Delivery Id",
             "type": "string"
+          },
+          "delivery_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Status"
+          },
+          "expected_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Source Head Sha"
+          },
+          "frozen_target_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen Target Head"
+          },
+          "last_verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verified At"
           },
           "merge_state": {
             "title": "Merge State",
@@ -5457,6 +7443,72 @@
             ],
             "title": "Mr Url"
           },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "owner_can_access_mr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Can Access Mr"
+          },
+          "previous_mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Ref"
+          },
+          "previous_mr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr State"
+          },
+          "re_delivery_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Re Delivery Branch"
+          },
+          "remote_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Source Head Sha"
+          },
           "repo_key": {
             "title": "Repo Key",
             "type": "string"
@@ -5464,6 +7516,17 @@
           "repo_status": {
             "title": "Repo Status",
             "type": "string"
+          },
+          "source_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Branch"
           },
           "summary": {
             "title": "Summary",
@@ -5504,22 +7567,153 @@
           "action_kind": {
             "enum": [
               "CREATE_MR",
+              "UPDATE_MR",
               "PLANNED_NOOP"
             ],
             "title": "Action Kind",
             "type": "string"
           },
+          "blocking_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocking Code"
+          },
+          "current_target_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Target Head"
+          },
+          "expected_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Source Head Sha"
+          },
+          "external_commit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Commit Count"
+          },
           "frozen_target_head": {
             "title": "Frozen Target Head",
             "type": "string"
+          },
+          "has_acceptance_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Acceptance Access"
           },
           "has_delivery_permission": {
             "title": "Has Delivery Permission",
             "type": "boolean"
           },
+          "previous_mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Ref"
+          },
+          "previous_mr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr State"
+          },
+          "previous_mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mr Url"
+          },
+          "re_delivery_branch": {
+            "anyOf": [
+              {
+                "enum": [
+                  "INITIAL_CREATE",
+                  "UPDATE_OPEN_MR",
+                  "CREATE_AFTER_MERGED",
+                  "CREATE_AFTER_CLOSED",
+                  "BLOCKED_EXTERNAL_COMMITS",
+                  "BLOCKED_UNKNOWN_OR_CONFLICT",
+                  "REUSE_UNCHANGED_MR"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Re Delivery Branch"
+          },
+          "remote_source_head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Source Head Sha"
+          },
           "repo_key": {
             "title": "Repo Key",
             "type": "string"
+          },
+          "source_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Branch"
           },
           "target_branch": {
             "title": "Target Branch",
@@ -5558,8 +7752,8 @@
   },
   "info": {
     "description": "生产使用 OIDC + HttpOnly Secure SameSite=Lax Cookie。仅 dev/test 且 ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true 可使用本地登录、X-Actor-Id 与沙箱撤权。写请求使用 Idempotency-Key。遇 409 请重读，428 需软预算审批。",
-    "title": "Orchestrail V2-2",
-    "version": "2.2"
+    "title": "Orchestrail V2-3",
+    "version": "2.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5615,7 +7809,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -5635,7 +7829,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -5645,7 +7839,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -5736,7 +7930,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -5756,7 +7950,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -5766,7 +7960,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -5788,6 +7982,123 @@
           }
         ],
         "summary": "Toggle"
+      }
+    },
+    "/v2/_sandbox/mrs/{delivery_id}/{repo_key}": {
+      "get": {
+        "description": "Read-only local MR summary, available only in the isolated pilot.",
+        "operationId": "local_mr_v2__sandbox_mrs__delivery_id___repo_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo_key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Repo Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Local Mr V2  Sandbox Mrs  Delivery Id   Repo Key  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Local Mr"
       }
     },
     "/v2/admin/audit-logs": {
@@ -5972,7 +8283,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -5992,7 +8303,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6002,7 +8313,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -6092,7 +8403,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -6112,7 +8423,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6122,7 +8433,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -6212,7 +8523,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -6232,7 +8543,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6242,7 +8553,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -6312,7 +8623,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -6332,7 +8643,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6342,7 +8653,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -6433,7 +8744,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6443,7 +8754,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -6505,7 +8816,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6515,7 +8826,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -6670,7 +8981,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -6690,7 +9001,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6700,7 +9011,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -6800,7 +9111,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -6820,7 +9131,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -6886,7 +9197,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -6906,7 +9217,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -6916,7 +9227,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -7028,7 +9339,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7048,7 +9359,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -7161,7 +9472,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7181,7 +9492,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -7191,7 +9502,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -7293,7 +9604,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7313,7 +9624,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -7323,7 +9634,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -7400,7 +9711,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7420,7 +9731,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -7480,7 +9791,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7500,7 +9811,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -7510,7 +9821,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -7633,7 +9944,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7653,7 +9964,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -7663,7 +9974,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -7765,7 +10076,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7785,7 +10096,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -7795,7 +10106,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -7934,7 +10245,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -7954,7 +10265,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -8032,7 +10343,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8052,7 +10363,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -8062,7 +10373,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -8155,7 +10466,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8175,7 +10486,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -8265,7 +10576,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8285,7 +10596,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -8295,7 +10606,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -8327,6 +10638,248 @@
           }
         ],
         "summary": "Patch"
+      }
+    },
+    "/v2/tasks/{task_id}/acceptance-service/restart": {
+      "post": {
+        "operationId": "restart_v2_tasks__task_id__acceptance_service_restart_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Restart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Restart"
+      }
+    },
+    "/v2/tasks/{task_id}/acceptance-workspace": {
+      "get": {
+        "operationId": "workspace_v2_tasks__task_id__acceptance_workspace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Workspace"
       }
     },
     "/v2/tasks/{task_id}/admission/resume": {
@@ -8397,7 +10950,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8417,7 +10970,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -8427,7 +10980,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -8459,6 +11012,148 @@
           }
         ],
         "summary": "Resume"
+      }
+    },
+    "/v2/tasks/{task_id}/deliveries/execute": {
+      "post": {
+        "operationId": "execute_v2_tasks__task_id__deliveries_execute_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Execute"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionResult"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Execute"
       }
     },
     "/v2/tasks/{task_id}/deliveries/simulate": {
@@ -8529,7 +11224,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8549,7 +11244,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -8559,7 +11254,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -8591,6 +11286,594 @@
           }
         ],
         "summary": "Simulate"
+      }
+    },
+    "/v2/tasks/{task_id}/deliveries/{delivery_id}/refresh-merge-status": {
+      "post": {
+        "operationId": "refresh_v2_tasks__task_id__deliveries__delivery_id__refresh_merge_status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Refresh"
+      }
+    },
+    "/v2/tasks/{task_id}/deliveries/{delivery_id}/repos/{repo_key}/reconcile": {
+      "post": {
+        "operationId": "reconcile_v2_tasks__task_id__deliveries__delivery_id__repos__repo_key__reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo_key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Repo Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Expected"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Reconcile"
+      }
+    },
+    "/v2/tasks/{task_id}/deliveries/{delivery_id}/stop": {
+      "post": {
+        "operationId": "stop_v2_tasks__task_id__deliveries__delivery_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stopped"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Stop"
+      }
+    },
+    "/v2/tasks/{task_id}/deliveries/{delivery_id}/terminate-partial": {
+      "post": {
+        "operationId": "terminate_v2_tasks__task_id__deliveries__delivery_id__terminate_partial_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Terminate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Terminated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Terminate"
       }
     },
     "/v2/tasks/{task_id}/delivery-preflight": {
@@ -8661,7 +11944,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8681,7 +11964,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -8691,7 +11974,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -8791,7 +12074,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8811,7 +12094,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -8834,6 +12117,12 @@
         ],
         "summary": "Events",
         "x-sse-events": {
+          "acceptance_lease_updated": {
+            "$ref": "#/components/schemas/LeaseNotification"
+          },
+          "delivery_repo_updated": {
+            "$ref": "#/components/schemas/RepoNotification"
+          },
           "permission_invalidated": {
             "$ref": "#/components/schemas/PermissionInvalidatedData"
           },
@@ -8892,7 +12181,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -8912,7 +12201,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -8922,7 +12211,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9024,7 +12313,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9044,7 +12333,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9054,7 +12343,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9156,7 +12445,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9176,7 +12465,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9186,7 +12475,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9288,7 +12577,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9308,7 +12597,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9318,7 +12607,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9432,7 +12721,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9452,7 +12741,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9462,7 +12751,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9564,7 +12853,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9584,7 +12873,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9594,7 +12883,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9704,7 +12993,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9724,7 +13013,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9734,7 +13023,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9848,7 +13137,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -9868,7 +13157,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -9878,7 +13167,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -9992,7 +13281,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10012,7 +13301,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10022,7 +13311,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10054,6 +13343,138 @@
           }
         ],
         "summary": "Edit"
+      }
+    },
+    "/v2/tasks/{task_id}/reopen": {
+      "post": {
+        "operationId": "reopen_v2_tasks__task_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reopen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reopened"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Reopen"
       }
     },
     "/v2/tasks/{task_id}/repo-write-grants": {
@@ -10124,7 +13545,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10144,7 +13565,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10154,7 +13575,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10186,6 +13607,116 @@
           }
         ],
         "summary": "Grant"
+      }
+    },
+    "/v2/tasks/{task_id}/retention": {
+      "get": {
+        "operationId": "retention_v2_tasks__task_id__retention_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Retention"
       }
     },
     "/v2/tasks/{task_id}/reviews": {
@@ -10238,7 +13769,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10258,7 +13789,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10268,7 +13799,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10382,7 +13913,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10402,7 +13933,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10412,7 +13943,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10514,7 +14045,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10534,7 +14065,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10544,7 +14075,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10658,7 +14189,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10678,7 +14209,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10688,7 +14219,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10794,7 +14325,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10814,7 +14345,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10824,7 +14355,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -10904,7 +14435,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -10924,7 +14455,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN"
           },
           "422": {
             "content": {
@@ -10934,7 +14465,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "428": {
             "content": {
@@ -11034,7 +14565,7 @@
                 }
               }
             },
-            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
           },
           "404": {
             "content": {
@@ -11054,7 +14585,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {
@@ -11087,7 +14618,10 @@
       "OWNER_ONLY_FORBIDDEN",
       "PERMISSION_REVOKED",
       "ROLE_FORBIDDEN",
-      "QUARANTINE_OWNER_FORBIDDEN"
+      "QUARANTINE_OWNER_FORBIDDEN",
+      "ACCEPTANCE_ACCESS_MISSING",
+      "REOPEN_PERMISSION_DENIED",
+      "EVIDENCE_RETENTION_EXPIRED"
     ],
     "404": [
       "RESOURCE_NOT_FOUND"
@@ -11101,7 +14635,13 @@
       "IDEMPOTENCY_PAYLOAD_MISMATCH",
       "ACTIVE_RUN_CONFLICT",
       "APPROVAL_BINDING_INVALIDATED",
-      "AGENT_STOP_PENDING"
+      "AGENT_STOP_PENDING",
+      "APPROVAL_EXPIRED_24H",
+      "TARGET_BRANCH_ADVANCED",
+      "STOP_REQUIRES_RECONCILIATION",
+      "PARTIAL_DELIVERY_UNRECONCILED",
+      "PREVIOUS_MR_EXTERNAL_COMMITS",
+      "PREVIOUS_MR_STATE_UNKNOWN"
     ],
     "422": [
       "ADMISSION_BLOCKED",
@@ -11111,7 +14651,12 @@
       "INDEPENDENT_REVIEW_INCOMPLETE",
       "QUARANTINE_EVIDENCE_BLOCKED",
       "SAFE_STOP_EVIDENCE_REQUIRED",
-      "EMERGENCY_HALT_ACTIVE"
+      "EMERGENCY_HALT_ACTIVE",
+      "REAL_DELIVERY_NOT_ENABLED",
+      "DELIVERY_RESULT_UNKNOWN",
+      "ACCEPTANCE_MR_NOT_VERIFIED",
+      "SNAPSHOT_RESTORE_UNAVAILABLE",
+      "UNMERGED_MR_DEPENDENCY_REQUIRED"
     ],
     "428": [
       "SOFT_BUDGET_APPROVAL_REQUIRED"
@@ -11122,6 +14667,11 @@
   },
   "x-wave2": {
     "actions": {
+      "ACCEPTANCE_DECIDE": [
+        "ACCEPT_PASS",
+        "REJECT_RETURN",
+        "ABANDON_ACCEPTANCE"
+      ],
       "ADD_REPO_CONFIRM": [
         "CONFIRM",
         "REJECT"
@@ -11133,6 +14683,11 @@
       "BIZ_IMPACT_CONFIRM": [
         "SELECT_OPTION",
         "PAUSE_TASK"
+      ],
+      "DELIVERY_CONFIRM_REAL": [
+        "CONFIRM_REAL_DELIVERY",
+        "RETURN_TO_FIX",
+        "CANCEL_DELIVERY"
       ],
       "DELIVERY_CONFIRM_SIMULATION": [
         "CONFIRM_SIMULATION",
@@ -11162,5 +14717,14 @@
       "mode": "SIMULATION",
       "real_remote_writes": 0
     }
+  },
+  "x-wave3a": {
+    "approval": "Use resolve.state_version for execute, never the preflight version. Retain server IDs for resume_missing_only.",
+    "client": "812d4f8",
+    "cursor": "Only timeline_event advances the numeric Last-Event-ID. del-* and lease-* are replayable notifications.",
+    "enable": "ORCHESTRAIL_LOCAL_PILOT=true + sandbox + execution + temporary lab and database",
+    "local_mr": "Same-origin read-only /v2/_sandbox/mrs/{delivery_id}/{repo_key} requires an authorized session.",
+    "refresh": "{delivery_id,repositories,operation_id}",
+    "resume": "task.delivery_decision_id, task.delivery_preflight_id, task.delivery_binding_hash. PUSHED needs MR only."
   }
 }

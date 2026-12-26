@@ -1,16 +1,16 @@
-from datetime import UTC, timedelta
+from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import Field
-from sqlalchemy import select, update
+from sqlalchemy import update
 
 from orchestrail_v2.persistence import models as m
 
 from . import engine as e
 from . import inputs as i
 from . import lab, wave2_types as wire
-from .auth import assert_task_read_access, get_current_actor, roles
+from .auth import get_current_actor
 from .control import WRITE, Tx, check_halt, event, fingerprint, state, uid
 from .errors import fail
 from .plans import active, invalid
@@ -49,17 +49,6 @@ class Verify(i.Input):
     no_external_write_verified: i.StrictBool = False
     termination_evidence_ref: str = Field("", max_length=128)
     verification_note: str = ""
-
-
-class Impact(i.Expected):
-    kind: Literal["ADD_REPO", "BASELINE_CHANGED", "BUSINESS_IMPACT", "APPROACH"]
-    assessment: i.Text
-    repo_key: i.Id | None = None
-
-
-class Choice(i.Expected):
-    expected_todo_version: i.Version
-    choice: Literal["ACCEPT", "REPLAN", "ISOLATE"]
 
 
 class Item(i.Input):
@@ -101,6 +90,7 @@ def grant(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
             body,
             "DEVELOP",
             "WRITE_GRANT_MISSING",
+            "DELIVERING",
             "TEST",
             "FIX",
             "PREFLIGHT",
@@ -162,7 +152,7 @@ def request_handover(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
             .filter_by(run_id=r.id, status="OPEN")
             .where(
                 m.DecisionRow.decision_type.in_(
-                    ["DELIVERY_CONFIRM_SIMULATION", "NOOP_CLOSE_CONFIRM"]
+                    ["DELIVERY_CONFIRM_SIMULATION", "DELIVERY_CONFIRM_REAL", "NOOP_CLOSE_CONFIRM"]
                 )
             )
             .values(status="SUPERSEDED")
@@ -249,6 +239,9 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
                 return dict(start(w, v), action=a, status="SUCCEEDED")
             if a != "CLOSE_" + t.stage_label:
                 invalid()
+            from .lifecycle import deadlines
+
+            deadlines(db, t)
             t.closure_state = a
             event(db, t, a)
             return response(w)
@@ -261,7 +254,11 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
             t.stage_label = "CANCELLED"
             event(db, t, "取消完成")
             return response(w)
-        if not x or r.status in ("CANCELLING", "STOP_UNKNOWN"):
+        if (
+            not x
+            or x.phase in ("DELIVERING", "WAITING_ACCEPTANCE")
+            or r.status in ("CANCELLING", "STOP_UNKNOWN")
+        ):
             fail(409, "ACTIVE_RUN_CONFLICT")
         if a != "CANCEL":
             check_halt(db, w.project)
@@ -283,7 +280,11 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
                 .filter_by(run_id=r.id, status="OPEN")
                 .where(
                     m.DecisionRow.decision_type.in_(
-                        ["DELIVERY_CONFIRM_SIMULATION", "NOOP_CLOSE_CONFIRM"]
+                        [
+                            "DELIVERY_CONFIRM_SIMULATION",
+                            "DELIVERY_CONFIRM_REAL",
+                            "NOOP_CLOSE_CONFIRM",
+                        ]
                     )
                 )
                 .values(status="SUPERSEDED")
@@ -310,11 +311,15 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
             and e.online(db, r)
         ):
             e.release_run(db, t, r, x, "failed:" + r.node_id)
+            from .lifecycle import deadlines
+
+            deadlines(db, t)
             r.status = x.phase = t.stage_label = t.closure_state = "FAILED"
         elif a == "CLOSE_NOOP" and x.phase == "PREFLIGHT" and x.data["commits"] == x.data["heads"]:
             from .simulation import inspect
 
-            inspect(w, r, x)
+            if inspect(w, r, x)["delivery_mode"] == "REAL":
+                invalid()
             db.execute(
                 update(m.DecisionRow)
                 .filter_by(run_id=r.id, status="OPEN", decision_type="NOOP_CLOSE_CONFIRM")
@@ -322,6 +327,9 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
             )
             r.status = "COMPLETED"
             t.active_run_id = None
+            from .lifecycle import deadlines
+
+            deadlines(db, t)
             t.closure_state = "PLANNED_NOOP"
             e.transition(db, t, x, "PLANNED_NOOP")
         else:
@@ -333,9 +341,7 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
         return dict(
             data,
             action=body.action,
-            status="PENDING"
-            if w.task.stage_label in ("STOP_UNKNOWN", "CANCELLING")
-            else "SUCCEEDED",
+            status="PENDING" if w.task.stage_label in ("STOP_UNKNOWN", "CANCELLING") else "SUCCEEDED",
             retryable=False,
         )
 
@@ -371,54 +377,6 @@ def verify(task_id: i.Id, run_id: i.Id, body: Verify, w: Tx) -> wire.StepResult:
     return w.run("safe-stop", body, apply, task_id=task_id)
 
 
-@router.post("/tasks/{task_id}/impacts")
-def impact(task_id: i.Id, body: Impact, w: Tx) -> wire.StepResult:
-    def apply():
-        r, x = current(w, body, "DEVELOP", "TEST", "FIX", "REVIEW", "PREFLIGHT", "BASELINE_CHANGED")
-        if body.kind == "ADD_REPO" and (
-            body.repo_key not in repos(w.project)
-            or body.repo_key not in lab.FILES
-            or body.repo_key in x.data["keys"]
-        ):
-            fail(422, "WRITE_GRANT_MISSING")
-        w.db.execute(
-            update(m.DecisionRow)
-            .filter_by(run_id=r.id, status="OPEN")
-            .where(
-                m.DecisionRow.decision_type.in_(
-                    ["DELIVERY_CONFIRM_SIMULATION", "NOOP_CLOSE_CONFIRM"]
-                )
-            )
-            .values(status="SUPERSEDED")
-        )
-        item = dict(**body.model_dump(), todo_version=1, id=uid())
-        e.transition(
-            w.db,
-            w.task,
-            x,
-            "IMPACT_PENDING",
-            impact=item,
-            resume=x.data["resume"] if x.phase == "BASELINE_CHANGED" else x.phase,
-        )
-        return response(w, impact=item)
-
-    return w.run("impact", body, apply, task_id=task_id)
-
-
-@router.post("/tasks/{task_id}/impacts/{impact_id}/resolve")
-def resolve_impact(task_id: i.Id, impact_id: i.Id, body: Choice, w: Tx) -> wire.StepResult:
-    def apply():
-        r, x = current(w, body, "IMPACT_PENDING")
-        item = x.data["impact"]
-        if item["id"] != impact_id or item["todo_version"] != body.expected_todo_version:
-            fail(409, "STALE_TODO_VERSION")
-        d = w.db.get(m.DecisionRow, impact_id, with_for_update=True)
-        apply_choice(w, r, x, d, body.choice)
-        return response(w)
-
-    return w.run("resolve-impact", body, apply, task_id=task_id)
-
-
 @router.post("/tasks/{task_id}/reviews/{review_id}/objections")
 def objections(task_id: i.Id, review_id: i.Id, body: Objection, w: Tx) -> wire.StepResult:
     def apply():
@@ -434,245 +392,9 @@ def objections(task_id: i.Id, review_id: i.Id, body: Objection, w: Tx) -> wire.S
             x,
             "REVIEW",
             objections=[
-                dict(a.model_dump(), id=uid(), submitted_at=m.utcnow().isoformat())
-                for a in body.items
+                dict(a.model_dump(), id=uid(), submitted_at=m.utcnow().isoformat()) for a in body.items
             ],
         )
         return response(w, review_id=review_id, status="PENDING_RE_REVIEW")
 
     return w.run("object", body, apply, task_id=task_id)
-
-
-@router.get("/tasks/{task_id}/execution", response_model_exclude_unset=True)
-def execution(task_id: i.Id, request: Request, actor: Actor) -> wire.ExecutionView:
-    with request.app.state.session_factory() as db:
-        t, owner = assert_task_read_access(db, actor, task_id)
-        owner = owner and "DEVELOPER" in roles(db, actor, t.project_id)
-        r = db.get(m.TaskRunRow, t.active_run_id) if t.active_run_id else None
-        x = db.get(m.Execution, r.id) if r else None
-        result = dict(stage=t.stage_label, state_version=t.state_version, run_id=t.active_run_id)
-        if x:
-            result["optional_checks"] = x.data.get("optional_checks", {})
-            project = db.get(m.ProjectRow, t.project_id)
-            permitted = (
-                owner
-                and not t.review_required
-                and not e.halts(db, project)
-                and project.readiness_status == "READY"
-                and (project.admission or {}).get("read_allowed", True) is True
-            )
-            if permitted:
-                result["writable_repos"] = [
-                    k for k in x.data["keys"] if e.writable(db, t, project, x, [k])
-                ]
-                result["available_actions"] = e.actions(x)
-            result.update(
-                phase=x.phase,
-                node_online=bool(e.online(db, r)),
-                confirmed_repos=x.data["keys"],
-                impact=x.data.get("impact"),
-                conflict_files=x.data.get("conflict_files", []),
-            )
-            if (
-                permitted
-                and x.phase in ("OWNER_HANDOVER", "HANDOVER_CONFLICT")
-                and e.online(db, r)
-                and e.writable(db, t, db.get(m.ProjectRow, t.project_id), x, x.data["requested"])
-            ):
-                result["workspaces"] = {k: str(lab.tree(r.id, k)) for k in x.data["requested"]}
-        elif owner and t.stage_label in ("CANCELLED", "FAILED") and t.closure_state == "OPEN":
-            result["available_actions"] = ["REDO", "CLOSE_" + t.stage_label]
-        return result
-
-
-def history(db, t):
-    return db.scalars(
-        select(m.Execution)
-        .join(m.TaskRunRow)
-        .where(m.TaskRunRow.revision_id == t.current_revision_id)
-        .order_by(m.TaskRunRow.run_no)
-    ).all()
-
-
-@router.get("/tasks/{task_id}/test-reports")
-def reports(task_id: i.Id, request: Request, actor: Actor) -> wire.Reports:
-    with request.app.state.session_factory() as db:
-        t, _ = assert_task_read_access(db, actor, task_id)
-        v = db.get(m.TaskRevisionRow, t.current_revision_id)
-        rows = [report for x in history(db, t) for report in x.data["reports"]]
-        preview = None
-        if rows and t.owner_user_id == actor["id"]:
-            lease = db.get(m.TestServiceLeaseRow, rows[-1]["lease_id"])
-            if lease and lease.expires_at:
-                preview = dict(
-                    lease_id=lease.id,
-                    preview_path="/preview/" + lease.id + "/",
-                    expires_at=lease.expires_at.replace(tzinfo=UTC),
-                    status="ACTIVE"
-                    if lease.status == "READY" and not e.expired(lease.expires_at)
-                    else "EXPIRED",
-                    tested_commits_hash=lease.tested_commits_hash,
-                )
-        return dict(
-            preview_lease=preview,
-            fix_rounds_used=v.fix_rounds_used,
-            fix_rounds_limit=3,
-            rounds=[
-                dict(
-                    report,
-                    ac_results=[
-                        dict(
-                            ac,
-                            sanitized_screenshots=[
-                                dict(id=key, title="脱敏测试截图")
-                                for key in ac["sanitized_screenshots"]
-                            ],
-                        )
-                        for ac in report["ac_results"]
-                    ],
-                )
-                for report in rows
-            ],
-        )
-
-
-@router.get("/tasks/{task_id}/reviews")
-def reviews(task_id: i.Id, request: Request, actor: Actor) -> list[wire.Review]:
-    with request.app.state.session_factory() as db:
-        t, _ = assert_task_read_access(db, actor, task_id)
-        return [review for x in reversed(history(db, t)) for review in reversed(x.data["reviews"])]
-
-
-@router.get("/operations/{operation_id}")
-def operation(operation_id: str, request: Request, actor: Actor) -> wire.OperationView:
-    with request.app.state.session_factory() as db:
-        key = (actor["org_id"], operation_id)
-        op = db.get(m.OperationRow, key)
-        audit = db.get(m.AuditRow, key)
-        if not op or not audit:
-            fail(404)
-        if op.actor_user_id != actor["id"]:
-            if not audit.project_id or not set(roles(db, actor, audit.project_id)) & {
-                "AUDITOR",
-                "PLATFORM_ADMIN",
-            }:
-                fail(403, "ROLE_FORBIDDEN")
-        elif audit.task_id and op.action not in ("safe-stop", "verify-copy"):
-            assert_task_read_access(db, actor, audit.task_id)
-        status = "FAILED" if op.http_status >= 400 else "SUCCEEDED"
-        t = db.get(m.TaskRow, audit.task_id) if audit.task_id else None
-        if t and t.active_run_id:
-            x = db.get(m.Execution, t.active_run_id)
-            if (
-                x
-                and x.data.get("operation") == operation_id
-                and x.phase in ("CANCELLING", "STOP_UNKNOWN", "STOPPING_AGENT_FOR_HANDOVER")
-            ):
-                status = "PENDING"
-        return dict(operation_id=operation_id, action=op.action, status=status, retryable=False)
-
-
-def apply_choice(w, r, x, d, choice):
-    item = x.data["impact"]
-    if (
-        not d
-        or d.status != "OPEN"
-        or d.id != item["id"]
-        or d.run_id != r.id
-        or d.binding_hash != fingerprint(item)
-    ):
-        invalid()
-    if item.get("new_heads") and any(
-        lab.git(lab.tree(r.id, k), "rev-parse", "main") != sha
-        for k, sha in item["new_heads"].items()
-    ):
-        invalid()
-    d.status = "RESOLVED"
-    d.resolution = dict(
-        action=choice, resolution_id=uid(), actor_id=w.actor["id"], operation_id=w.key
-    )
-    phase = x.data["resume"]
-    if phase == "PREFLIGHT":
-        phase = "REVIEW"
-    changes = {}
-    if choice == "REPLAN":
-        phase = "REPLAN_REQUIRED"
-    elif item["kind"] == "ADD_REPO" and choice == "ACCEPT":
-        if item["repo_key"] not in repos(w.project) or any(
-            repos(w.project).get(k) != v for k, v in x.data["baselines"].items()
-        ):
-            invalid()
-        changes.update(keys=[*x.data["keys"], item["repo_key"]], baselines=repos(w.project))
-        phase = "DEVELOP"
-    elif item["kind"] == "BASELINE_CHANGED":
-        if choice != "ACCEPT" or item.get("new", repos(w.project)) != repos(w.project):
-            invalid()
-        changes.update(
-            baselines=repos(w.project),
-            heads={k: lab.git(lab.tree(r.id, k), "rev-parse", "main") for k in x.data["heads"]},
-        )
-        phase = "TEST" if x.data["commits"] else "DEVELOP"
-    e.transition(
-        w.db,
-        w.task,
-        x,
-        phase,
-        impact=None,
-        impact_history=[*x.data.get("impact_history", []), dict(item, choice=choice)],
-        choice=choice,
-        **changes,
-    )
-
-
-def resolve_blocked(w, r, d, body):
-    from .projections import impact_context
-
-    x = w.db.get(m.Execution, r.id)
-    if (
-        not x
-        or x.phase != "IMPACT_PENDING"
-        or r.status != "RUNNING"
-        or not isinstance(body.payload, i.ImpactBinding)
-    ):
-        invalid()
-    item = x.data["impact"]
-    payload = body.payload
-    ctx = impact_context(w.db, w.task, r, x, w.project)
-    if item["kind"] == "ADD_REPO":
-        if (
-            payload.repo_key != item["repo_key"]
-            or body.action not in ("CONFIRM", "REJECT")
-            or (body.action == "REJECT" and not body.reason)
-        ):
-            invalid()
-        choice = "ACCEPT" if body.action == "CONFIRM" else "ISOLATE"
-    elif item["kind"] == "BASELINE_CHANGED":
-        if (
-            payload.sync_strategy != body.action
-            or payload.confirmed_extra_tests != ctx["baseline_impact"]["affected_testcases"]
-        ):
-            invalid()
-        choice = "ACCEPT" if body.action == "CONFIRM_ADJUSTMENT" else "REPLAN"
-    else:
-        choice = payload.selected_option_id
-        if (
-            not body.reason
-            or body.action not in ("SELECT_OPTION", "PAUSE_TASK")
-            or not any(
-                o["id"] == choice and o["extra_tests"] == payload.confirmed_extra_tests
-                for o in ctx["biz_impact"]["options"]
-            )
-        ):
-            invalid()
-    apply_choice(w, r, x, d, choice)
-    if body.action == "PAUSE_TASK":
-        r.status = "PAUSED"
-        r.attempt_fence_token += 1
-        e.transition(w.db, w.task, x, "PAUSED", previous=x.phase)
-    return dict(
-        decision_id=d.id,
-        resolution_id=d.resolution["resolution_id"],
-        operation_id=w.key,
-        status="ACCEPTED",
-        state_version=w.task.state_version,
-    )
