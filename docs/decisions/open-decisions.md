@@ -1,8 +1,8 @@
 # 技术架构评审
 
-[实施状态](../../IMPLEMENTATION_STATE.md) · [产品决策](architecture-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V2-1/V2-2 API 契约](../architecture/api-contract-v2-1-to-v2-2.md) · [下一阶段实施计划](../plans/v2-1-exit-and-v2-2-plan.md) · [演练与里程碑](../architecture/verification-plan.md)
+[实施状态](../../IMPLEMENTATION_STATE.md) · [产品决策](architecture-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V2-3 API 契约](../architecture/api-contract-v2-3-pilot.md) · [V2-3 实施计划](../plans/v2-3-pilot-delivery-plan.md) · [演练与里程碑](../architecture/verification-plan.md)
 
-**4 项架构方向已签核（`V2-002`、`V2-006`、`V2-007`、`V2-013`），6 项 V2-2 议题方向已于 2026-12-25 拍板按 RFC 推进待实测签核，基础技术栈已正式锁定。** 后端锁定 **PostgreSQL 16 + Temporal + MinIO + Docker 沙箱**，前端锁定 **React + TypeScript + Vite**；`V2-006` 已取消外部 MCP 依赖，内置受控 Git CLI 推送与内部 GitLab REST API；`V2-010` 隔离启动纳入 V2-2、24h 原版本重启闭环留 V2-3；`V2-012` 留 V2-3。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口和待补实测证据。
+**2026-12-26 主人已签核通过 V2-2 门禁 G2（基线 `7824821`），V2-1/V2-2 范围议题全部完成逻辑与契约实测留证；V2-3 待最终签核项聚焦 `V2-006`、`V2-010`（24h 原版本重启闭环）、`V2-012` 及基础设施实联复验。** 后端锁定 **PostgreSQL 16 + Temporal + MinIO + Docker 沙箱**，前端锁定 **React + TypeScript + Vite**；其中真实 **PostgreSQL 16** 已在 V2-2 完成实联验证，**Docker 守护进程、独立 Temporal 服务端、真实 MinIO 服务端**当前以本地隔离回环服务 / Temporal SDK 契约沙箱 / 隔离双目录完成逻辑与契约验收，须在 **V2-3 Wave 3B** 补齐真实基础设施实联。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口、V2-2 实测留证边界与 V2-3 待补证据。
 
 ## 首轮技术架构评审结论
 
@@ -56,18 +56,18 @@
 
 | 议题组 | 需要评审的问题 | 候选设计 | 状态 |
 | --- | --- | --- | --- |
-| 本人任务与并发 | [V2-002 多入口权限与待办](#v2-002) | [多入口共享待办](../architecture/technical-proposal.md#多入口共享待办) · [API 契约](../architecture/api-contract-v2-1-to-v2-2.md) | **方向已签核**，Wave 0 浏览器双窗口复验 |
-| 本人任务与并发 | [V2-013 执行历史与并发控制](#v2-013) | [执行记录与并发](../architecture/technical-proposal.md#执行记录与并发) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **方向已签核**，Wave 0 真实 PostgreSQL 16 复验 |
-| 服务划分与方案确认 | [V2-007 方案确认与执行边界](#v2-007) | [方案确认放在哪里](../architecture/technical-proposal.md#方案确认放在哪里) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **方向已签核**（独立预确认 + Outbox），V2-2 落地 |
-| 服务划分与方案确认 | [V2-003 流程发布与执行策略](#v2-003) | [流程与策略版本](../architecture/technical-proposal.md#流程与策略版本) · [RFC §3.1](../architecture/rfc-core-design.md#31-v2-003-流程发布与执行策略) | **方向已确认**（内嵌不可变 Release + Temporal，放弃 Julep），待 V2-2 实测签核 |
-| 仓库与执行节点 | [V2-004 仓库授权与写入](#v2-004) | [逐仓写入](../architecture/technical-proposal.md#逐仓写入) · [RFC §3.2](../architecture/rfc-core-design.md#32-v2-004-仓库授权与逐仓写入拦截) | **方向已确认**（三方交集 + 节点物理只读挂载），待 V2-2 实测签核 |
-| 仓库与执行节点 | [V2-005 执行节点、工作区与恢复](#v2-005) | [执行节点与恢复](../architecture/technical-proposal.md#执行节点与恢复) · [RFC §3.3](../architecture/rfc-core-design.md#33-v2-005-执行节点工作区恢复与停写栅栏) | **方向已确认**（原节点粘性绑定 + 停写栅栏），待 V2-2 实测签核 |
-| 测试修复与独立审查 | [V2-009 测试中断与修复计数](#v2-009) | [自动修复计数](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.4](../architecture/rfc-core-design.md#34-v2-009-测试故障三分类与跨仓自动修复精确计次) | **方向已确认**（三分类 + `fix_round_ledger` 精确计次），待 V2-2 实测签核 |
-| 测试修复与独立审查 | [V2-008 独立审查与交付确认的有效性](#v2-008) | [独立审查与交付依据](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.5](../architecture/rfc-core-design.md#35-v2-008-独立审查隔离与交付确认强绑定) | **方向已确认**（只读独立 Review + `binding_hash`），待 V2-2 实测签核 |
-| 测试服务与证据 | [V2-010 测试服务与原版本重启](#v2-010) | [测试服务与证据](../architecture/technical-proposal.md#测试服务与证据) · [RFC §3.6](../architecture/rfc-core-design.md#36-v2-010-测试服务隔离与原版本重启) | **分阶段推进**：隔离启动与反代纳入 V2-2；24h 原版本重启闭环留 V2-3 实测签核 |
-| 测试服务与证据 | [V2-011 跨轮证据与脱敏](#v2-011) | [证据访问与隔离](../architecture/technical-proposal.md#证据访问与隔离) · [RFC §3.7](../architecture/rfc-core-design.md#37-v2-011-跨轮证据链自动脱敏与隔离原件复查) | **方向已确认**（MinIO 物理双桶 + 自动脱敏复查），待 V2-2 实测签核 |
-| 真实交付与再交付 | [V2-006 代码托管与远端核对](#v2-006) | [多仓交付如何避免重复写入](../architecture/technical-proposal.md#多仓交付如何避免重复写入) · [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核) | **方向已签核**（内置 Git Push + GitLab API），V2-2 接模拟，V2-3 实测真仓 |
-| 真实交付与再交付 | [V2-012 再交付与 MR 关联](#v2-012) | [再交付与原 MR](../architecture/technical-proposal.md#再交付与原-mr) · [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机) | **留待 V2-3**（四分支状态机 RFC 已备，不阻塞 V2-2） |
+| 本人任务与并发 | [V2-002 多入口权限与待办](#v2-002) | [多入口共享待办](../architecture/technical-proposal.md#多入口共享待办) · [API 契约](../architecture/api-contract-v2-1-to-v2-2.md) | **已实测签核（G2）**：PG16 + 跨进程 SSE + 浏览器双窗口撤权/断线实测通过（企业 OIDC 实联纳入 Wave 3B） |
+| 本人任务与并发 | [V2-013 执行历史与并发控制](#v2-013) | [执行记录与并发](../architecture/technical-proposal.md#执行记录与并发) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **已实测签核（G2）**：真实 PostgreSQL 16 部分唯一索引、乐观锁与幂等键实测通过 |
+| 服务划分与方案确认 | [V2-007 方案确认与执行边界](#v2-007) | [方案确认放在哪里](../architecture/technical-proposal.md#方案确认放在哪里) · [RFC §2](../architecture/rfc-core-design.md#2-核心物理数据模型草案候选-postgresql) | **已实测签核（G2）**：控制面独立预确认 + 事务 Outbox 实测通过（确认前业务代码写入为 0） |
+| 服务划分与方案确认 | [V2-003 流程发布与执行策略](#v2-003) | [流程与策略版本](../architecture/technical-proposal.md#流程与策略版本) · [RFC §3.1](../architecture/rfc-core-design.md#31-v2-003-流程发布与执行策略) | **V2-2 逻辑/契约实测留证（G2 签核）**：策略冻结、4 项必做硬拦截与紧急停用实测通过；**边界**：Temporal 当前以 SDK 契约 + 本地回退验证，独立 Temporal 服务端留待 V2-3 Wave 3B 实联 |
+| 仓库与执行节点 | [V2-004 仓库授权与写入](#v2-004) | [逐仓写入](../architecture/technical-proposal.md#逐仓写入) · [RFC §3.2](../architecture/rfc-core-design.md#32-v2-004-仓库授权与逐仓写入拦截) | **V2-2 逻辑/契约实测留证（G2 签核）**：三方权限交集、物理防逃逸 Worktree、仅联调仓零写入与跨版授权隔离实测通过；生产真实仓库权限源在 Wave 3B 联调 |
+| 仓库与执行节点 | [V2-005 执行节点、工作区与恢复](#v2-005) | [执行节点与恢复](../architecture/technical-proposal.md#执行节点与恢复) · [RFC §3.3](../architecture/rfc-core-design.md#33-v2-005-执行节点工作区恢复与停写栅栏) | **V2-2 逻辑/契约实测留证（G2 签核）**：原节点粘性绑定、`attempt_fence_token` 停写栅栏、本人接手/交还与运维安全结束留据实测通过；Docker 节点容器隔离在 Wave 3B 实联 |
+| 测试修复与独立审查 | [V2-009 测试中断与修复计数](#v2-009) | [自动修复计数](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.4](../architecture/rfc-core-design.md#34-v2-009-测试故障三分类与跨仓自动修复精确计次) | **V2-2 逻辑/契约实测留证（G2 签核）**：三类结果分流、环境最多重试 1 次与 `fix_round_ledger` 跨仓精确计次（3/3 锁止）实测通过 |
+| 测试修复与独立审查 | [V2-008 独立审查与交付确认的有效性](#v2-008) | [独立审查与交付依据](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.5](../architecture/rfc-core-design.md#35-v2-008-独立审查隔离与交付确认强绑定) | **V2-2 逻辑/契约实测留证（G2 签核）**：只读独立审查、人工改动覆盖核验、异议复审与 `binding_hash` 强绑定实测通过；真实交付 24h 过期/目标分支漂移复核在 V2-3 闭环 |
+| 测试服务与证据 | [V2-010 测试服务与原版本重启](#v2-010) | [测试服务与证据](../architecture/technical-proposal.md#测试服务与证据) · [RFC §3.6](../architecture/rfc-core-design.md#36-v2-010-测试服务隔离与原版本重启) | **部分留证 · 待 V2-3 最终签核**：V2-2 已完成本地隔离回环测试服务与 `/preview/{lease_id}/*` 本人鉴权反代逻辑验收（**Docker 守护进程未实联**）；**24h 停服后基于 `snapshot_manifest_ref` 原版本重启闭环**及真实容器隔离留待 V2-3 实测签核 |
+| 测试服务与证据 | [V2-011 跨轮证据与脱敏](#v2-011) | [证据访问与隔离](../architecture/technical-proposal.md#证据访问与隔离) · [RFC §3.7](../architecture/rfc-core-design.md#37-v2-011-跨轮证据链自动脱敏与隔离原件复查) | **V2-2 逻辑/契约实测留证（G2 签核）**：脱敏扫描隔离、普通入口禁显、独立安全员 `no-store`/CSP 复查与替换清理实测通过；**边界**：当前以隔离双目录验证，真实 MinIO 服务端与 90d/365d 清理任务留待 V2-3 Wave 3B 实联 |
+| 真实交付与再交付 | [V2-006 代码托管与远端核对](#v2-006) | [多仓交付如何避免重复写入](../architecture/technical-proposal.md#多仓交付如何避免重复写入) · [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核) | **方向已签核 · 待 V2-3 最终签核**：V2-2 模拟交付零远端写入硬断言通过；**内置受控 Git CLI 推送 + 内部 GitLab REST API 真实演练实测、写入未知对账与部分交付闭环**留待 V2-3 实测签核 |
+| 真实交付与再交付 | [V2-012 再交付与 MR 关联](#v2-012) | [再交付与原 MR](../architecture/technical-proposal.md#再交付与原-mr) · [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机) | **待 V2-3 最终签核**：验收退回原版修复与原 MR 四分支（开放更新 / 已合并另建 / 关闭另建 / 含他人提交阻塞）再交付契约已定稿（见 [V2-3 API 契约](../architecture/api-contract-v2-3-pilot.md)），待 V2-3 实测签核 |
 
 S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输入和预期。重启、丢失回执、乱序、模板发布等技术实验需另记实际观察。试点初值见[产品决策](architecture-decisions.md#试点默认值)。
 
@@ -240,6 +240,35 @@ S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输�
   - 前端技术栈锁定：**React + TypeScript + Vite**；
   - 议题推进安排：`V2-003`、`V2-004`、`V2-005`、`V2-008`、`V2-009`、`V2-011` 确认按 [核心架构 RFC](../architecture/rfc-core-design.md) 推荐草案进入 V2-2 实现并在 V2-2 实测签核；`V2-010` 的隔离测试服务启动与反代纳入 V2-2、24h 原版本重启闭环留待 V2-3 实测签核；`V2-012` 留待 V2-3 实测签核。
 - **实施与契约基线**：详见[V2-1 收口与 V2-2 实施计划](../plans/v2-1-exit-and-v2-2-plan.md)与 [V2-1/V2-2 API 契约](../architecture/api-contract-v2-1-to-v2-2.md)。
+
+### 2026-12-26 · V2-2 门禁 G2 实测签核与本地沙箱边界留证记录
+
+- **评审对象**：2026-12-26 · `V2-002`、`V2-013`、`V2-007`（复验闭环）、`V2-003`、`V2-004`、`V2-005`、`V2-008`、`V2-009`、`V2-011` 及 `V2-010`（隔离启动与反代部分） · 合并基线 `7824821`（后端 `083b131` + 前端 `cf99a33`） · 场景覆盖 `S01`~`S24`、`S30`、`S32`~`S51`、`S64`~`S68` 及后移项负向验证。
+- **验证过程与实测证据**：
+  1. **自动化测试与集成验证全绿**：
+     - 后端 **76/76 passed**（`tests/test_wave0.py`、`test_wave0_postgres.py`、`test_wave1.py`、`test_wave2.py`、`test_v2_1_readonly_api.py`、`test_builtin_git_delivery.py`），包含真实 **PostgreSQL 16** 下 Alembic `0001_wave0`~`0003_execution` 建表、部分唯一索引 `uq_active_run_per_task`、乐观锁 `state_version`、幂等键冲突拦截与 PG `LISTEN/NOTIFY` 跨进程 SSE 失效推送；
+     - 前端 **54/54 passed**（React + TypeScript + Vite 组件与状态单测，严格对齐 `contracts/openapi.json` v2.2）；
+     - 浏览器 E2E **10/10 契约 E2E + 4/4 合并态真实后端模拟交付 E2E 全绿**（覆盖双窗口撤权即刻遮蔽、断线禁提交、提单准入冻结、方案确认与接手停写、测试修复计次、独立审查异议、隔离原件复查及靛紫模拟交付闭环）；
+     - **零远端写入硬断言通过**：`deliveries` 表级约束 `zero_remote`（`real_remote_writes=0 AND NOT can_enter_acceptance`）与 `DryRunDeliveryAdapter` 物理无网络隔离双重生效，全程 `real_remote_writes == 0`。
+  2. **逐项议题实测留证**：
+     - `V2-003`：首次进入规划冻结 `pinned_policy_release_id`，`POST /v2/projects/{id}/policy-packs` 编译期硬拦截关闭 4 项必做门禁（`422 MANDATORY_CHECK_LOCKED`），`emergency_halts` 实时阻断写入且不改写冻结规则；
+     - `V2-004`：确认仓 ∩ `repo_write_grants(revision_id)` ∩ 实时外部写权交集校验生效，防符号链接逃逸 Worktree 隔离仅联调仓零写入，新版不沿用旧版授权；
+     - `V2-005`：原节点粘性绑定、`attempt_fence_token` 递增停写栅栏、本人接手需等待停写回执（`409 AGENT_STOP_PENDING`）、交还差异冲突检测及失联取消强制运维提交独立停机证据（`422 SAFE_STOP_EVIDENCE_REQUIRED`）；
+     - `V2-009`：功能失败 / 环境中断（每轮同中断最多自动重试 1 次、不扣次）/ 缺证据三分类生效，`fix_round_ledger` 仅在首次实际改码原子扣次且同轮跨仓只扣 1 次，`3/3` 耗尽返回 `422 FIX_ROUNDS_EXHAUSTED` 并转本人接手；
+     - `V2-008`：独立只读审查员校验覆盖全部变更仓与人工改动，开发自查或漏审返回 `422 INDEPENDENT_REVIEW_INCOMPLETE`，异议仅能提交独立复审不可人工改判，预检计算并强比对 `binding_hash`；
+     - `V2-011`：敏感字段自动扫描命中即入 `evidence-quarantine`，普通入口不返回原件 URL 与正文，仅另行授权且非本人/开发者的独立安全员可通过 `/v2/quarantine/{id}` 受限只读查看（强制 `Cache-Control: no-store`、`CSP: default-src 'none'; frame-ancestors 'none'; sandbox`、`X-Download-Options: noopen`）并复查替换清理；
+     - `V2-010`（前半段）：测试服务按 Run 隔离启动并通过 `/preview/{lease_id}/*` 网关强制本人鉴权反代（他人/撤权返回 `403`），租约预留 `snapshot_manifest_ref`。
+- **如实标注的本地沙箱验证边界（重要）**：
+  - **已实联生产级组件**：PostgreSQL 16 + Alembic 迁移、真实浏览器（Playwright）前后端联调、本地真实 bare Git 非强推测试。
+  - **尚未实联的真实基础设施（V2-2 仅完成本地沙箱逻辑与契约验收）**：
+    1. **Docker 守护进程**：当前以本地隔离进程回环服务（`lab.serve`）+ 平台本人鉴权反代验证逻辑与隔离契约，尚未接入真实 Docker 容器网络隔离；
+    2. **独立 Temporal 服务端**：当前已在 `src/orchestrail_v2/api/worker.py` 定义 Temporal Python SDK `ExecutionWorkflow`/`Activities`，但门禁测试运行于本地 `tick` 轮询回退路径，尚未接入独立 Temporal Server 做跨进程持久化 Replay 实测；
+    3. **真实 MinIO 服务端**：当前以本地受控双目录（`evidence-clean` / `evidence-quarantine`）+ MinIO SDK 适配代码验证隔离与 `no-store` 策略，尚未实联独立 MinIO 对象存储服务与桶策略；
+    4. **企业 OIDC 与获准内部 GitLab 靶标仓**：当前通过沙箱登录/OIDC 协议桩与本地 bare Git 测试覆盖，真实企业 OIDC 与内部 GitLab 实例留在 V2-3 试点基础设施波次实联。
+  - **补齐归属**：上述未实联基础设施全部显式挂靠 **[V2-3 实施计划 Wave 3B](../plans/v2-3-pilot-delivery-plan.md#wave-3b试点基础设施实联与获准内部-gitlab-真实演练)** 完成真实实联复验，方可作为门禁 G3 试点放行依据。
+- **签核结论与 V2-3 待最终签核项**：
+  - **确认人及日期**：2026-12-26 · 需求提出人（主人）正式签核通过 **门禁 G2**，批准同步更新 V2-2 基线并启动 V2-3 前置规划、UX/UI 增量规范与 API 契约。
+  - **V2-3 待最终签核三项核心议题**：① **`V2-006`**（内置受控 Git CLI 推送 + 内部 GitLab REST API 真实演练实测、写入未知只读对账与部分交付闭环）；② **`V2-010`**（验收服务 24h 到期停服后基于 `snapshot_manifest_ref` 的原版本重启闭环 + Docker 真实容器隔离）；③ **`V2-012`**（验收退回原版修复与原 MR 开放更新/已合并另建/关闭另建/含他人提交阻塞四分支再交付）。
 
 ### 建议评审安排
 
