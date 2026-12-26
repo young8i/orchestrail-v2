@@ -2,7 +2,7 @@
 
 [实施状态](../../IMPLEMENTATION_STATE.md) · [产品决策](architecture-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V2-3 API 契约](../architecture/api-contract-v2-3-pilot.md) · [V2-3 实施计划](../plans/v2-3-pilot-delivery-plan.md) · [演练与里程碑](../architecture/verification-plan.md)
 
-**2026-12-26 主人已签核通过 V2-3 Wave 3A 门禁 G3A（基线 `4f7c9d2`，按序保留后端 `8727f1b` → 前端 `a5b969d` 合入本地 `main`），授权启动 Wave 3B（先做代码级实联适配与本地编排栈准备 + 前端路由级代码分割优化，待主人提供内网靶标环境后联调）。** 后端锁定 **PostgreSQL 16 + Temporal + MinIO + Docker 沙箱**，前端锁定 **React + TypeScript + Vite**；其中真实 **PostgreSQL 16**（含 Alembic `0001_wave0`~`0004_v2_3_pilot_delivery`）已完成实联验证，`V2-006`、`V2-010`（24h 原版本重启闭环）、`V2-012` 已在 Wave 3A 完成本地真实 bare Git + 进程内 Fake GitLab REST API 协议桩与合并态浏览器复验（`V2-038` 四红线均为 `0`）；**真实内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 服务端、独立 Temporal 服务端与企业 OIDC** 仍待 **V2-3 Wave 3B** 真实内网环境实联复验后完成最终签核。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口、阶段实测留证边界与 Wave 3B 待补证据。
+**2026-12-27 主人已授权将通过隔离集成验收的 V2-3 Wave 3B 第一步（基线 `61a674f`，按序保留后端 `663f48d` → 前端 `fc9bab8` 合并历史）合入本地 `main`，当前暂停待命等待主人提供内网靶标环境后启动 Wave 3B 第二步真实内网联调与门禁 G3 终审。** 后端锁定 **PostgreSQL 16 + Temporal + MinIO + Docker 沙箱**，前端锁定 **React + TypeScript + Vite**；其中真实 **PostgreSQL 16**（含 Alembic `0001_wave0`~`0004_v2_3_pilot_delivery`）已完成实联验证，`V2-006`、`V2-010`（24h 原版本重启闭环）、`V2-012` 已在 Wave 3A 完成本地真实 bare Git + 进程内 Fake GitLab REST API 协议桩与合并态浏览器复验（`V2-038` 四红线均为 `0`），Wave 3B 第一步已完成受控 GitLab / Docker / MinIO / Temporal / OIDC 代码级适配器、`deploy/` 试点编排栈与一键预检 CLI；**最终技术签核（`V2-006`/`V2-010`/`V2-012` 及真实内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 双桶、独立 Temporal 服务端与企业 OIDC 实联复验）待内网环境接入后在 Wave 3B 第二步完成**。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口、阶段实测留证边界与 Wave 3B 待补证据。
 
 ## 首轮技术架构评审结论
 
@@ -304,6 +304,12 @@ S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输�
   - **议题状态边界**：`V2-006`、`V2-010`、`V2-012` 已完成本地真实 bare Git + Fake GitLab 与合并态浏览器复验，**不作为最终技术签核结论**，须待 **Wave 3B 真实内网环境实联复验通过并满足门禁 G3 后完成最终签核**。
 - **签核结论与 Wave 3B 推进安排**：
   - **确认人及日期**：2026-12-26 · 需求提出人（主人）正式签核通过 **V2-3 Wave 3A 门禁 G3A**，授权快进合入本地 `main`（基线 `4f7c9d2`）并启动 **Wave 3B 两步推进**：第一步先完成代码级实联适配与本地编排栈准备（含前端路由级代码分割优化），第二步待主人提供内网靶标环境后即执行真环境联调与门禁 G3 终审。
+
+### 2026-12-27 · V2-3 Wave 3B 第一步合入 `main` 与内网联调就绪记录
+
+- **评审对象与基线**：2026-12-27 · Wave 3B 第一步代码级实联适配器、`deploy/` 试点 Compose + Nginx 编排栈、`python -m orchestrail_v2.infra.preflight` 一键预检 CLI 与前端路由级代码分割优化，合并基线 `61a674f`（按序保留后端 `663f48d` → 前端 `fc9bab8` 合并历史），已按主人授权快进合入本地 `main`。
+- **隔离集成复验结果**：后端 **135/135 passed**（含真实 PostgreSQL 16.16、`deploy/` 静态展开与预检/适配器测试）；前端 **92/92 Vitest passed**（路由级代码分割消除 >500 kB 构建告警，主入口 20.78 kB / 最大包 142.79 kB）、**16/16 契约 E2E + 5/5 合并态真实后端 E2E 全绿**，`V2-038` 四条止损红线维持 `0`。
+- **签核边界与下一步**：本次合入仅代表代码级实联适配器、编排栈与预检入口就绪；**`V2-006`、`V2-010`、`V2-012` 的最终技术签核及真实基础设施（内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 双桶、独立 Temporal 服务端、企业 OIDC）实联复验均尚未签核**，当前暂停待命，待主人提供内网靶标环境接入后在 **Wave 3B 第二步**完成终审与门禁 G3 入档。
 
 ### 建议评审安排
 

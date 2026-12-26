@@ -1,17 +1,18 @@
 # Orchestrail V2-3 首版完整交付试点版实施计划
 
-**版本**　v1.0（L3 里程碑规格 · `oil-plan` 交付物） · 更新于 2026-12-26  
-**关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [整合版 PRD](../product/orchestrail-v2-prd.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V2-3 API 契约](../architecture/api-contract-v2-3-pilot.md) · [V2-3 UX 流程](../design/v2-3-ux-flows.md) · [V2-3 增量 UI 规范](../design/v2-3-ui-spec.md)
+**版本**　v1.1（L3 里程碑规格 · `oil-plan` 交付物） · 更新于 2026-12-27  
+**关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [试点部署编排](../../deploy/README.md) · [整合版 PRD](../product/orchestrail-v2-prd.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V2-3 API 契约](../architecture/api-contract-v2-3-pilot.md) · [V2-3 UX 流程](../design/v2-3-ux-flows.md) · [V2-3 增量 UI 规范](../design/v2-3-ui-spec.md)
 
 ---
 
 ## 1. 阶段定位、G2 验收基线与外部可见变化
 
-### 1.1 阶段演进起点与门禁 G3A 签核基线（2026-12-26）
+### 1.1 阶段演进起点与当前合入基线（2026-12-27）
 
-- **门禁 G3A 已签核合入 `main`（2026-12-26 · 当前基线 `4f7c9d2`）**：Wave 3A 已完成受控真实交付内核、写入未知对账与原 MR 四分支、三合一验收工作区、24h 服务原版重启与重开/留存全量实现，并按序保留后端 `8727f1b` → 前端 `a5b969d` 合并历史快进合入 `main`。门禁 G3A 全量验证通过：**后端 112/112（含真实 PostgreSQL 16.16 与迁移 `0001_wave0`~`0004_v2_3_pilot_delivery`、本地 bare Git + Fake GitLab 协议桩） + 前端 81/81 + 契约 E2E 14/14 + 合并态真实后端 E2E 5/5（含 `REAL` 本地试点全链路）全绿**，`V2-038` 四条止损红线实测均为 **0**。
+- **Wave 3B 第一步已合入 `main`（2026-12-27 · 当前基线 `61a674f`）**：按序保留后端 `663f48d` → 前端 `fc9bab8` 合并历史快进合入本地 `main`，交付受控 GitLab / Docker / MinIO 双桶 / Temporal / OIDC 代码级适配器、`deploy/` 试点 Compose + Nginx 编排栈、`python -m orchestrail_v2.infra.preflight` 一键预检 CLI 及前端路由级代码分割（消除 >500 kB 构建告警，主入口 20.78 kB / 最大包 142.79 kB）、企业 OIDC 状态页与管理员基础设施就绪面板。全量复验通过：**后端 135/135（含 PG16） + 前端 92/92 Vitest + 16/16 契约 E2E + 5/5 合并态真实后端 E2E 全绿**，当前暂停待命等待主人提供内网靶标环境后启动 Wave 3B 第二步真环境联调与门禁 G3 终审。
+- **门禁 G3A 已签核合入 `main`（2026-12-26 · 历史基线 `4f7c9d2`）**：Wave 3A 已完成受控真实交付内核、写入未知对账与原 MR 四分支、三合一验收工作区、24h 服务原版重启与重开/留存全量实现，并按序保留后端 `8727f1b` → 前端 `a5b969d` 合并历史快进合入 `main`。门禁 G3A 全量验证通过：**后端 112/112（含真实 PostgreSQL 16.16 与迁移 `0001_wave0`~`0004_v2_3_pilot_delivery`、本地 bare Git + Fake GitLab 协议桩） + 前端 81/81 + 契约 E2E 14/14 + 合并态真实后端 E2E 5/5（含 `REAL` 本地试点全链路）全绿**，`V2-038` 四条止损红线实测均为 **0**。
 - **V2-2 历史起点（2026-12-26 门禁 G2 签核基线 `7824821`）**：Wave 0 → Wave 1 → Wave 2 全部合入基线 `7824821`（后端 `083b131` + 前端 `cf99a33`），76/76 后端 + 54/54 前端 + 10/10 契约 E2E + 4/4 合并态真实后端模拟交付 E2E 全绿，零远端写入硬断言通过（`real_remote_writes == 0`）。
-- **如实标注的待实联边界（Wave 3B 承接）**：当前已实联 PostgreSQL 16.16 + Alembic（`0001_wave0`~`0004_v2_3_pilot_delivery`）+ 本地真实 bare Git + 真实浏览器，但 **获准试点内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 服务端、独立 Temporal 服务端与企业 OIDC** 尚未接入真实内网环境。Wave 3B 将按两步推进：**先执行“代码级实联适配与本地编排栈准备”（含前端路由级代码分割优化），待主人提供内网靶标环境后即执行真环境联调**，完成 `V2-006`/`V2-010`/`V2-012` 最终签核。
+- **如实标注的待实联边界（Wave 3B 第二步承接）**：当前已实联 PostgreSQL 16.16 + Alembic（`0001_wave0`~`0004_v2_3_pilot_delivery`）+ 本地真实 bare Git + 真实浏览器，且代码级实联适配器与 `deploy/` 试点编排栈已就绪，但 **获准试点内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 服务端、独立 Temporal 服务端与企业 OIDC** 尚未接入真实内网环境。待主人备齐内网靶标环境信息后，按 §6 D3 优先级通过 [试点部署编排](../../deploy/README.md) 与一键预检命令启动 **Wave 3B 第二步真环境联调**，完成 `V2-006`/`V2-010`/`V2-012` 最终签核。
 - **V2-3 完整范围**：
   - 功能清单：`F-28`（真实预检与整单确认）、`F-29`（24h 批准风控与目标分支前进校验）、`F-30`（受控真实逐仓 MR 交付）、`F-31`（写入未知对账与部分交付处理）、`F-32`（退回后原 MR 四分支再交付）、`F-33`（只读合并状态刷新）、`F-34`（三合一用户验收工作区）、`F-35`（验收服务 24h 保留与原版本重启）、`F-36`（验收通过与退回原版补场景）、`F-37`（2/5/10 日逾期提醒与主动放弃）、`F-38`（完整非成功结案统计）、`F-39`（已完成/已取消任务重开）、`F-40`（交付中心完整对账）、`F-45`（90d 本人 / 365d 审计证据留存与清理）。
   - 验证场景：`S25`~`S32`、`S52`~`S63`，并覆盖关联验收扩展场景 `S74`、`S75`、`S79`、`S83`~`S86`。
@@ -72,9 +73,9 @@ flowchart TB
   OAS --> W3AF["Wave 3A 前端（a5b969d · 已合入）\n真实交付隔离 + 对账与四分支卡\n+ 三合一验收工作区 + 24h 双时钟重启"]
   W3AB --> G3A{"门禁 G3A（2026-12-26 已签核合入 main · 4f7c9d2）\n本地 bare Git + Fake GitLab\n全量功能、契约与 E2E 验收"}
   W3AF --> G3A
-  G3A --> W3BS1["Wave 3B 第一步（立即启动）\n代码级实联适配 + 本地编排栈准备\n+ 前端路由级代码分割优化"]
-  W3BS1 --> W3B1["Wave 3B 第二步-基础设施实联（待内网环境）\nDocker 守护进程 + 独立 Temporal\n+ 真实 MinIO 双桶 + 企业 OIDC"]
-  W3BS1 --> W3B2["Wave 3B 第二步-真实 GitLab 演练（待内网靶标）\n单仓/双仓真实推送 MR + 对账/重启/四分支"]
+  G3A --> W3BS1["Wave 3B 第一步（2026-12-27 已合入 main · 61a674f）\n代码级实联适配 + deploy/ 编排栈与 preflight CLI\n+ 前端路由级代码分割与就绪面板"]
+  W3BS1 --> W3B1["Wave 3B 第二步-基础设施实联（暂停待命·待内网环境）\nDocker 守护进程 + 独立 Temporal\n+ 真实 MinIO 双桶 + 企业 OIDC"]
+  W3BS1 --> W3B2["Wave 3B 第二步-真实 GitLab 演练（暂停待命·待内网靶标）\n单仓/双仓真实推送 MR + 对账/重启/四分支"]
   W3B1 --> G3{"门禁 G3：V2-3 退出签收\nV2-006/V2-010/V2-012 终审\nV2-038 四红线 0 触发"}
   W3B2 --> G3
 ```
@@ -96,9 +97,11 @@ flowchart TB
 
 #### Wave 3B：试点基础设施实联与获准内部 GitLab 真实演练（两步推进）
 
-> **两步推进策略（2026-12-26 门禁 G3A 签核后授权执行）**：
-> 1. **Wave 3B 第一步（立即启动 · 代码级实联适配与本地编排栈准备，含前端路由级代码分割优化）**：在不阻塞等待内网环境到位的前提下，先完成真实内部 GitLab / Docker / MinIO / Temporal / OIDC 代码级实联适配、运行配置与本地编排栈（`deploy/`）准备，并同步完成前端路由级代码分割优化以降低首包体积；
-> 2. **Wave 3B 第二步（待主人提供内网靶标环境后启动 · 真环境联调与门禁 G3 终审）**：按 §6 D3 拍板优先级对接获准试点内部 GitLab 靶标仓及真实 Docker / MinIO / Temporal / OIDC 基础设施，彻底消除本地协议桩与沙箱边界，取得 `V2-006`、`V2-010`、`V2-012` 终审签核及 `V2-038` 四条止损红线 0 触发证据。
+> **两步推进状态（2026-12-27 更新）**：
+> 1. **Wave 3B 第一步（2026-12-27 已合入 `main` · 基线 `61a674f`）**：已按序合入后端 `663f48d` 与前端 `fc9bab8`，完成真实内部 GitLab / Docker / MinIO 双桶 / Temporal / OIDC 代码级适配器、`deploy/` 试点 Compose + Nginx 编排栈、`python -m orchestrail_v2.infra.preflight` 一键预检 CLI，以及前端路由级代码分割优化（消除 >500 kB 构建告警，主入口 20.78 kB / 最大包 142.79 kB）、企业 OIDC 登录态与管理员基础设施就绪面板；
+> 2. **Wave 3B 第二步（暂停待命 · 待主人提供内网靶标环境后启动真环境联调与门禁 G3 终审）**：
+>    - **真环境接入入口**：按 [deploy/README.md](../../deploy/README.md) 准备隔离试点主机，基于 [deploy/.env.pilot.example](../../deploy/.env.pilot.example) 生成非秘密配置并通过禁 swap 内存目录 `INJECT` 投递运行时凭据，使用 [deploy/docker-compose.pilot.yml](../../deploy/docker-compose.pilot.yml) 启动试点编排栈；
+>    - **一键预检命令**：离线/本地检查执行 `uv run python -m orchestrail_v2.infra.preflight`（机器读取加 `--json`），编排栈容器内检查执行 `pilot_compose exec -T api /app/start python -m orchestrail_v2.infra.preflight --json`，依次核验 PG16、GitLab、Docker、MinIO、Temporal、OIDC 全部 `READY`（退出码 `0`）后按 §6 D3 拍板优先级（`GitLab 靶标仓 → Docker → MinIO 双桶 → Temporal/OIDC`）执行真环境实联演练，取得 `V2-006`、`V2-010`、`V2-012` 终审签核及 `V2-038` 四条止损红线 0 触发证据。
 
 | 工作包 | 实联对象 | 核心验证目标与退出证据 | 对应议题 |
 | --- | --- | --- | --- |
@@ -112,8 +115,8 @@ flowchart TB
 
 1. **已完成（2026-12-26）**：合入本批次 V2-3 PM 前置文档（计划 + UX + UI + API 契约），并取得主人对 §6 全部 5 项前置决策（**D1–D5 均采用推荐方案，2026-12-26 已拍板**）的正式签核；
 2. **已完成（2026-12-26 · 门禁 G3A 已签核合入 `main` · 基线 `4f7c9d2`）**：后端按序完成 `W3A-BE-1` → `W3A-BE-4`（`8727f1b`，固化 `contracts/openapi.json` v2.3），前端基于 v2.3 完成 `W3A-FE-1` → `W3A-FE-2`（`a5b969d`），双分支按序 `--no-ff` 集成并通过 **门禁 G3A**（后端 112/112 + 前端 81/81 + 契约 E2E 14/14 + 合并态真实后端 E2E 5/5，`V2-038` 四红线为 0）后快进合入本地 `main`；
-3. **当前执行（Wave 3B 第一步）**：执行“代码级实联适配与本地编排栈准备”（含 `deploy/` 编排配置、真实 GitLab/Docker/MinIO/Temporal/OIDC 适配器收口及前端路由级代码分割优化），保持本地可独立复验；
-4. **待内网靶标环境到位后执行（Wave 3B 第二步）**：运维与后端按 §6 D3 拍板优先级对接获准试点内部 GitLab 靶标仓及 `W3B-INFRA-1`~`W3B-INFRA-4` 真实基础设施，执行 `W3B-PILOT-1` 真实端到端演练，逐项核验 **门禁 G3** 与 `V2-038` 四红线 0 触发后由 PM 将最终实测证据写入 [open-decisions.md](../decisions/open-decisions.md#评审记录)。
+3. **已完成（2026-12-27 已合入 `main` · 当前基线 `61a674f`）**：按序集成后端 `663f48d` 与前端 `fc9bab8`，完成 Wave 3B 第一步“代码级实联适配与本地编排栈准备”（`deploy/` 试点 Compose + Nginx 编排栈、`python -m orchestrail_v2.infra.preflight` 一键预检 CLI、真实 GitLab/Docker/MinIO/Temporal/OIDC 适配器收口及前端路由级代码分割优化），后端 135/135（含 PG16）+ 前端 92/92 Vitest（0 条 >500 kB 告警）+ 16/16 契约 E2E + 5/5 合并态真实后端 E2E 全绿；
+4. **暂停待命 · 待内网靶标环境到位后执行（Wave 3B 第二步）**：待主人提供内网靶标环境信息后，运维与后端经 [deploy/README.md](../../deploy/README.md) 接入试点配置并运行 `python -m orchestrail_v2.infra.preflight --json` 验证全绿，按 §6 D3 拍板优先级（`GitLab 靶标仓 → Docker → MinIO 双桶 → Temporal/OIDC`）对接获准试点内部 GitLab 靶标仓及 `W3B-INFRA-1`~`W3B-INFRA-4` 真实基础设施，执行 `W3B-PILOT-1` 真实端到端演练，逐项核验 **门禁 G3** 与 `V2-038` 四红线 0 触发后由 PM 将最终实测证据写入 [open-decisions.md](../decisions/open-decisions.md#评审记录)。
 
 ---
 
