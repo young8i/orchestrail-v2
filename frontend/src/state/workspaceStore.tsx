@@ -44,24 +44,14 @@ export function WorkspaceProvider({
 }: WorkspaceProviderProps) {
   const initialRoute = useMemo(() => readInitialRoute(), []);
   const authClient = useMemo(
-    () =>
-      injectedAuthClient ??
-      new DefaultAuthClient({ defaultSandboxActorId: initialRoute.actorId }),
+    () => injectedAuthClient ?? new DefaultAuthClient({ defaultSandboxActorId: initialRoute.actorId }),
     [injectedAuthClient, initialRoute.actorId],
   );
-  const apiClient = useMemo(
-    () => injectedApiClient ?? new ReadOnlyApiClient({ authClient }),
-    [injectedApiClient, authClient],
-  );
-  const writeClient = useMemo(
-    () => injectedWriteClient ?? new ControlledWriteClient({ authClient }),
-    [injectedWriteClient, authClient],
-  );
+  const apiClient = useMemo(() => injectedApiClient ?? new ReadOnlyApiClient({ authClient }), [injectedApiClient, authClient]);
+  const writeClient = useMemo(() => injectedWriteClient ?? new ControlledWriteClient({ authClient }), [injectedWriteClient, authClient]);
 
   const [activeView, setActiveViewState] = useState<NavView>(initialView ?? initialRoute.view);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(
-    initialTaskId !== undefined ? initialTaskId : initialRoute.taskId,
-  );
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(initialTaskId !== undefined ? initialTaskId : initialRoute.taskId);
   const [viewingRevisionId, setViewingRevisionId] = useState<string | null>(null);
   const [editingDraftTaskId, setEditingDraftTaskId] = useState<string | null>(null);
   const [taskSubTab, setTaskSubTab] = useState<TaskSubTab>('overview');
@@ -93,7 +83,8 @@ export function WorkspaceProvider({
   });
   const {
     wipeData, maskRevokedTaskData, loadWorkspaceLists, loadTaskAuthoritativeState,
-    setLoading, setGlobalError, setTaskDetail, setExecution, setTestReports, setReviews, setTimeline,
+    loadAcceptanceAndRetention, setLoading, setGlobalError, setTaskDetail, setExecution,
+    setTestReports, setReviews, setAcceptanceWorkspace, setTaskRetention, setTimeline,
     setRevocationNotice, setTaskQueryState, taskQueryRef,
   } = data;
 
@@ -132,6 +123,7 @@ export function WorkspaceProvider({
     createEventStream,
     loadTaskAuthoritativeState,
     loadWorkspaceLists,
+    loadAcceptanceAndRetention,
     onAppendTimelineEvent: setTimeline,
     onRevoked: dispatchRevoked,
     onRefreshAll: dispatchRefreshAll,
@@ -162,11 +154,7 @@ export function WorkspaceProvider({
 
   useEffect(() => {
     const onApiErr = (err: ApiError, context: { path: string; taskId?: string }) => {
-      if (err.isForbidden && (err.triggersTaskIsolation || context.taskId)) {
-        if (err.code === 'ROLE_FORBIDDEN' || err.code === 'QUARANTINE_OWNER_FORBIDDEN') {
-          setGlobalError(err);
-          return;
-        }
+      if (err.isForbidden && err.triggersTaskIsolation) {
         clearSensitiveTaskStateAndRevoke(
           context.taskId ?? activeTaskIdRef.current ?? 'UNKNOWN',
           err.code,
@@ -175,11 +163,15 @@ export function WorkspaceProvider({
         );
         return;
       }
+      if (err.isForbidden && (err.code === 'ROLE_FORBIDDEN' || err.code === 'QUARANTINE_OWNER_FORBIDDEN')) {
+        setGlobalError(err);
+        return;
+      }
       if (err.isUnauthorized) {
         markUnauthenticated(err);
         return;
       }
-      if (!err.isVersionConflict && err.status !== 422 && err.status !== 428) {
+      if (!err.isVersionConflict && err.status !== 403 && err.status !== 422 && err.status !== 428) {
         setGlobalError(err);
       }
     };
@@ -198,6 +190,7 @@ export function WorkspaceProvider({
     epochRef,
     loadWorkspaceLists,
     loadTaskAuthoritativeState,
+    loadAcceptanceAndRetention,
   });
   const { clearWriteFeedback } = writeActions;
 
@@ -232,6 +225,8 @@ export function WorkspaceProvider({
       setExecution(null);
       setTestReports(null);
       setReviews([]);
+      setAcceptanceWorkspace(null);
+      setTaskRetention(null);
       setTimeline([]);
       setRevocationNotice(null);
       setGlobalError(null);
@@ -243,7 +238,7 @@ export function WorkspaceProvider({
         if (epochRef.current === epoch) setLoading(false);
       })();
     },
-    [clearWriteFeedback, closeActiveStream, loadTaskAuthoritativeState, setExecution, setGlobalError, setLoading, setNeedsAuthoritativeSync, setReviews, setRevocationNotice, setTaskDetail, setTestReports, setTimeline],
+    [clearWriteFeedback, closeActiveStream, loadTaskAuthoritativeState, setAcceptanceWorkspace, setExecution, setGlobalError, setLoading, setNeedsAuthoritativeSync, setReviews, setRevocationNotice, setTaskDetail, setTaskRetention, setTestReports, setTimeline],
   );
 
   const openTask = useCallback(
@@ -335,56 +330,22 @@ export function WorkspaceProvider({
   const dismissError = useCallback(() => setGlobalError(null), [setGlobalError]);
 
   const value: WorkspaceContextValue = {
-    authSession: auth.authSession,
-    authReady: auth.authReady,
-    authBusy: auth.authBusy,
-    authError: auth.authError,
-    knownSandboxActors: authClient.getKnownSandboxActors(),
-    activeView,
-    activeTaskId,
-    viewingRevisionId,
-    editingDraftTaskId,
-    taskSubTab,
-    loading: data.loading,
-    health: data.health,
-    inbox: data.inbox,
-    tasks: data.tasks,
-    taskQuery: data.taskQuery,
-    taskPagination: data.taskPagination,
-    taskDetail: data.taskDetail,
-    execution: data.execution,
-    testReports: data.testReports,
-    reviews: data.reviews,
-    timeline: data.timeline,
-    deliveries: data.deliveries,
-    deliveriesSummary: data.deliveriesSummary,
-    projectReadiness: data.projectReadiness,
-    sseState: sse.sseState,
-    sseMeta: sse.sseMeta,
-    isConnectionLocked: sse.isConnectionLocked,
-    needsAuthoritativeSync: sse.needsAuthoritativeSync,
-    revocationNotice: data.revocationNotice,
-    globalError: data.globalError,
-    pendingNavIntent: navGuard.pendingNavIntent,
-    apiClient,
-    writeActions,
-    setActiveView,
-    setTaskSubTab,
-    setTaskQuery,
-    openTask,
-    openTaskComposer,
-    selectRevision,
-    registerDirtyGuard: navGuard.registerDirtyGuard,
-    confirmLeaveWithSave: navGuard.confirmLeaveWithSave,
-    confirmLeaveDiscard: navGuard.confirmLeaveDiscard,
-    cancelLeaveDialog: navGuard.cancelLeaveDialog,
-    switchSandboxActor: auth.switchSandboxActor,
-    loginWithCookie: auth.loginWithCookie,
-    logout: auth.logout,
-    refreshAll,
-    refreshActiveTask,
-    reconnectSse: sse.reconnectSse,
-    dismissError,
+    authSession: auth.authSession, authReady: auth.authReady, authBusy: auth.authBusy, authError: auth.authError,
+    knownSandboxActors: authClient.getKnownSandboxActors(), activeView, activeTaskId, viewingRevisionId,
+    editingDraftTaskId, taskSubTab, loading: data.loading, health: data.health, inbox: data.inbox,
+    tasks: data.tasks, taskQuery: data.taskQuery, taskPagination: data.taskPagination,
+    taskDetail: data.taskDetail, execution: data.execution, testReports: data.testReports,
+    reviews: data.reviews, acceptanceWorkspace: data.acceptanceWorkspace, taskRetention: data.taskRetention,
+    timeline: data.timeline, deliveries: data.deliveries, deliveriesSummary: data.deliveriesSummary,
+    projectReadiness: data.projectReadiness, sseState: sse.sseState, sseMeta: sse.sseMeta,
+    isConnectionLocked: sse.isConnectionLocked, needsAuthoritativeSync: sse.needsAuthoritativeSync,
+    revocationNotice: data.revocationNotice, globalError: data.globalError,
+    pendingNavIntent: navGuard.pendingNavIntent, apiClient, writeActions, setActiveView,
+    setTaskSubTab, setTaskQuery, openTask, openTaskComposer, selectRevision,
+    registerDirtyGuard: navGuard.registerDirtyGuard, confirmLeaveWithSave: navGuard.confirmLeaveWithSave,
+    confirmLeaveDiscard: navGuard.confirmLeaveDiscard, cancelLeaveDialog: navGuard.cancelLeaveDialog,
+    switchSandboxActor: auth.switchSandboxActor, loginWithCookie: auth.loginWithCookie,
+    logout: auth.logout, refreshAll, refreshActiveTask, reconnectSse: sse.reconnectSse, dismissError,
   };
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;

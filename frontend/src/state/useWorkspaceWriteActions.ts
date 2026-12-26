@@ -15,6 +15,7 @@ import type {
   UpdateTaskDraftRequest,
 } from '../api/writeTypes';
 import { useWave2WriteActions } from './useWave2WriteActions';
+import { useWave3WriteActions } from './useWave3WriteActions';
 import type { WorkspaceWriteActions, WriteFeedbackNotice } from './workspaceTypes';
 
 export interface UseWorkspaceWriteActionsParams {
@@ -26,6 +27,7 @@ export interface UseWorkspaceWriteActionsParams {
     epoch: number,
     revisionId?: string | null,
   ) => Promise<boolean>;
+  loadAcceptanceAndRetention: (taskId: string, epoch: number) => Promise<void>;
 }
 
 export function useWorkspaceWriteActions({
@@ -33,6 +35,7 @@ export function useWorkspaceWriteActions({
   epochRef,
   loadWorkspaceLists,
   loadTaskAuthoritativeState,
+  loadAcceptanceAndRetention,
 }: UseWorkspaceWriteActionsParams): WorkspaceWriteActions {
   const [writeBusy, setWriteBusy] = useState(false);
   const [writeError, setWriteError] = useState<ApiError | null>(null);
@@ -299,6 +302,15 @@ export function useWorkspaceWriteActions({
     loadTaskAuthoritativeState,
   });
 
+  const wave3 = useWave3WriteActions({
+    writeClient,
+    epochRef,
+    runWrite,
+    loadWorkspaceLists,
+    loadTaskAuthoritativeState,
+    loadAcceptanceAndRetention,
+  });
+
   return {
     writeBusy,
     writeError,
@@ -317,5 +329,6 @@ export function useWorkspaceWriteActions({
     submitEmergencyHalt,
     submitBudgetOverride,
     ...wave2,
+    ...wave3,
   };
 }

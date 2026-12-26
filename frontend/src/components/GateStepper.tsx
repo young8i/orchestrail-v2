@@ -29,16 +29,23 @@ export function resolveCurrentGateIndex(
   }
   if (
     decisionType === 'DELIVERY_CONFIRM' ||
+    decisionType === 'DELIVERY_CONFIRM_REAL' ||
+    decisionType === 'DELIVERY_CONFIRM_SIMULATION' ||
     stageLabel.includes('交付') ||
     stageLabel.includes('修复') ||
     stageLabel.includes('退回')
   ) {
     return 1;
   }
-  if (decisionType === 'OWNER_ACCEPTANCE' || stageLabel.includes('待用户验收') || stageLabel.includes('待验收')) {
+  if (
+    decisionType === 'ACCEPTANCE_DECIDE' ||
+    decisionType === 'OWNER_ACCEPTANCE' ||
+    stageLabel.includes('待用户验收') ||
+    stageLabel.includes('待验收')
+  ) {
     return 2;
   }
-  if (stageLabel.includes('已验收') || stageLabel.includes('完成')) {
+  if (stageLabel.includes('已验收') || stageLabel.includes('已完成') || stageLabel.includes('完成')) {
     return 3;
   }
   return 1;

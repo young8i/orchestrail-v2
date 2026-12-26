@@ -109,10 +109,22 @@ export interface SubmitReviewObjectionsResponse {
 export interface DeliveryPreflightRepo {
   repo_key: string;
   action_kind: 'CREATE_MR' | 'UPDATE_MR' | 'PLANNED_NOOP' | string;
+  re_delivery_branch?: string | null;
   tested_commit: string;
+  source_branch?: string | null;
   target_branch: string;
   frozen_target_head: string;
+  previous_mr_ref?: string | null;
+  previous_mr_url?: string | null;
+  previous_mr_state?: string | null;
+  expected_source_head_sha?: string | null;
+  remote_source_head_sha?: string | null;
+  external_commit_count?: number | null;
+  external_commit_authors?: string[];
+  candidate_mrs?: string[];
   has_delivery_permission: boolean;
+  has_acceptance_access?: boolean;
+  blocking_code?: string | null;
 }
 
 export interface DeliveryPreflightRequest {
@@ -130,13 +142,22 @@ export interface DeliveryPreflightResponse {
   ready: boolean;
   binding_hash: string;
   expected_binding_hash?: string;
+  approval_ttl_seconds?: number;
   expires_at: string;
+  no_auto_merge_notice?: string;
+  reused_checks_from_stop_or_expiry?: boolean;
+  previous_delivery_context?: {
+    previous_delivery_id?: string;
+    reason?: string;
+  } | null;
   checks_summary: {
     automated_test: string;
     independent_review: string;
     optional_checks: string;
     quarantine_blocked: boolean;
     owner_permissions_ok: boolean;
+    owner_acceptance_access_ok?: boolean;
+    previous_mr_check_ok?: boolean;
   };
   repositories: DeliveryPreflightRepo[];
   blocking_items: string[];

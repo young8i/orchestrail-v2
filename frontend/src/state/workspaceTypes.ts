@@ -42,6 +42,24 @@ import type {
   VerifyQuarantineCopyRequest,
   VerifyQuarantineCopyResponse,
 } from '../api/wave2Types';
+import type {
+  AcceptanceWorkspaceResponse,
+  RealDeliveryExecuteRequest,
+  RealDeliveryExecuteResponse,
+  ReconcileRepoRequest,
+  ReconcileRepoResponse,
+  RefreshMergeStatusRequest,
+  RefreshMergeStatusResponse,
+  ReopenTaskRequest,
+  ReopenTaskResponse,
+  RestartAcceptanceServiceRequest,
+  RestartAcceptanceServiceResponse,
+  StopDeliveryRequest,
+  StopDeliveryResponse,
+  TaskRetentionResponse,
+  TerminatePartialDeliveryRequest,
+  TerminatePartialDeliveryResponse,
+} from '../api/wave3Types';
 import type { ControlledWriteClient } from '../api/writeClient';
 import type {
   AdmissionResumeResponse,
@@ -220,6 +238,36 @@ export interface WorkspaceWriteActions {
     artifactId: string,
     body: VerifyQuarantineCopyRequest,
   ) => Promise<VerifyQuarantineCopyResponse>;
+  executeRealDelivery: (
+    taskId: string,
+    body: RealDeliveryExecuteRequest,
+  ) => Promise<RealDeliveryExecuteResponse>;
+  stopDeliveryBeforeWrite: (
+    taskId: string,
+    deliveryId: string,
+    body: StopDeliveryRequest,
+  ) => Promise<StopDeliveryResponse>;
+  reconcileDeliveryRepo: (
+    taskId: string,
+    deliveryId: string,
+    repoKey: string,
+    body: ReconcileRepoRequest,
+  ) => Promise<ReconcileRepoResponse>;
+  terminatePartialDelivery: (
+    taskId: string,
+    deliveryId: string,
+    body: TerminatePartialDeliveryRequest,
+  ) => Promise<TerminatePartialDeliveryResponse>;
+  refreshMergeStatus: (
+    taskId: string,
+    deliveryId: string,
+    body?: RefreshMergeStatusRequest,
+  ) => Promise<RefreshMergeStatusResponse>;
+  restartAcceptanceService: (
+    taskId: string,
+    body: RestartAcceptanceServiceRequest,
+  ) => Promise<RestartAcceptanceServiceResponse>;
+  reopenTask: (taskId: string, body: ReopenTaskRequest) => Promise<ReopenTaskResponse>;
 }
 
 export interface WorkspaceContextValue {
@@ -243,6 +291,8 @@ export interface WorkspaceContextValue {
   execution: ExecutionView | null;
   testReports: TaskTestReportsResponse | null;
   reviews: ReviewRecord[];
+  acceptanceWorkspace: AcceptanceWorkspaceResponse | null;
+  taskRetention: TaskRetentionResponse | null;
   timeline: TimelineEvent[];
   deliveries: DeliveriesResponse['repositories'];
   deliveriesSummary: DeliveriesSummary | null;

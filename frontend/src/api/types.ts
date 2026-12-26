@@ -26,6 +26,7 @@ export interface UserCapabilities {
   can_verify_ops_safe_stop: boolean;
   can_review_quarantine: boolean;
   can_view_audit_logs: boolean;
+  real_delivery_pilot_projects?: string[];
 }
 
 export type AuthMode = 'cookie_session' | 'sandbox_header';
@@ -59,6 +60,7 @@ export interface HealthResponse {
   mode: string;
   git_delivery_integration: string;
   external_mcp_required: boolean;
+  real_delivery_enabled?: boolean;
 }
 
 export interface InboxItem {
@@ -108,6 +110,9 @@ export interface TaskListItem {
   access_revoked: boolean;
   blocked_reason?: string | null;
   updated_at?: string;
+  is_overdue?: boolean;
+  overdue_days?: number;
+  closure_state?: string | null;
 }
 
 export interface TaskListResponse {
@@ -141,6 +146,12 @@ export interface TaskDetailCore {
   active_run_id?: string | null;
   current_revision_id?: string;
   review_required?: boolean | null;
+  closure_state?: string | null;
+  active_delivery_id?: string | null;
+  delivery_status?: string | null;
+  approval_expires_at?: string | null;
+  is_overdue?: boolean;
+  overdue_days?: number;
 }
 
 export interface TaskRevisionDetail {
@@ -205,11 +216,25 @@ export interface DeliveryRepoItem {
   mode: 'REAL' | 'SIMULATION' | string;
   action_kind: 'CREATE_MR' | 'UPDATE_MR' | 'PLANNED_NOOP' | string;
   tested_commit: string;
+  source_branch?: string | null;
   target_branch: string;
+  frozen_target_head?: string | null;
   mr_ref: string | null;
   mr_url?: string | null;
   repo_status: string;
   merge_state: string;
+  observed_at?: string | null;
+  last_verified_at?: string | null;
+  refresh_succeeded?: boolean;
+  refresh_error_reason?: string | null;
+  re_delivery_branch?: string | null;
+  previous_mr_ref?: string | null;
+  previous_mr_state?: string | null;
+  expected_source_head_sha?: string | null;
+  remote_source_head_sha?: string | null;
+  external_commit_count?: number | null;
+  failure_reason?: string | null;
+  owner_can_access_mr?: boolean;
   summary: string;
 }
 
@@ -331,7 +356,7 @@ export interface SseTodoUpdatedPayload {
 }
 
 export type NavView = 'workbench' | 'create' | 'task' | 'delivery' | 'project' | 'admin';
-export type TaskSubTab = 'overview' | 'plan' | 'verify' | 'delivery' | 'timeline';
+export type TaskSubTab = 'overview' | 'plan' | 'verify' | 'delivery' | 'acceptance' | 'timeline';
 
 export interface RevocationNotice {
   taskId: string;

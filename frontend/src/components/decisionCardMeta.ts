@@ -122,6 +122,21 @@ export function resolveDecisionMeta(
         badgeClass: 'badge-sim',
         isSimPrimary: true,
       };
+    case 'DELIVERY_CONFIRM_REAL':
+      return {
+        badgeText: '真实受控交付 · 批准 24h 有效',
+        primaryLabel:
+          modifyRepoCount > 0
+            ? `确认真实交付 ${modifyRepoCount} 个仓库并生成 MR`
+            : '确认真实交付并生成 MR',
+        primaryAction: 'CONFIRM_REAL_DELIVERY',
+        secondaryLabel: '返回修改',
+        secondaryAction: 'RETURN_TO_FIX',
+        cancelLabel: '取消本轮交付',
+        cancelAction: 'CANCEL_DELIVERY',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
     case 'DELIVERY_CONFIRM':
       return {
         badgeText: '第 ② 次决定 · 整单交付确认',
@@ -131,6 +146,18 @@ export function resolveDecisionMeta(
         secondaryAction: 'RETURN_TO_FIX',
         cancelLabel: '取消本轮',
         cancelAction: 'CANCEL_DELIVERY',
+        barClass: 'bar-accent',
+        badgeClass: 'badge-accent',
+      };
+    case 'ACCEPTANCE_DECIDE':
+      return {
+        badgeText: '第 ③ 次决定 · 本人三合一验收',
+        primaryLabel: '确认验收通过（完成本任务）',
+        primaryAction: 'ACCEPT_PASS',
+        secondaryLabel: '验收不通过，退回原版修复',
+        secondaryAction: 'REJECT_RETURN',
+        cancelLabel: '放弃本轮验收',
+        cancelAction: 'ABANDON_ACCEPTANCE',
         barClass: 'bar-accent',
         badgeClass: 'badge-accent',
       };

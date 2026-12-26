@@ -1,4 +1,5 @@
 import type { Wave2DecisionPayload } from './wave2Types';
+import type { Wave3DecisionPayload } from './wave3Types';
 
 export interface ExternalSourceInput {
   system: string;
@@ -173,27 +174,34 @@ export type DecisionActionType =
   | 'SELECT_OPTION'
   | 'PAUSE_TASK'
   | 'CONFIRM_SIMULATION'
+  | 'CONFIRM_REAL_DELIVERY'
   | 'RETURN_TO_FIX'
   | 'CANCEL_DELIVERY'
   | 'CONFIRM_NOOP_CLOSE'
-  | 'RETURN_CLARIFY';
+  | 'RETURN_CLARIFY'
+  | 'ACCEPT_PASS'
+  | 'REJECT_RETURN'
+  | 'ABANDON_ACCEPTANCE';
 
-/** 对齐 ff1da0f OpenAPI Resolve (additionalProperties: false) 并扩展 Wave 2 决议载荷 */
+/** 对齐 ff1da0f OpenAPI Resolve (additionalProperties: false) 并扩展 Wave 2 / Wave 3A 决议载荷 */
 export interface ResolveDecisionRequest {
   expected_state_version: number;
   expected_todo_version: number;
   action: DecisionActionType;
   reason?: string | null;
-  payload?: DecisionBindingPayload | Wave2DecisionPayload | null;
+  payload?: DecisionBindingPayload | Wave2DecisionPayload | Wave3DecisionPayload | null;
 }
 
-/** 对齐 ff1da0f OpenAPI Resolved */
+/** 对齐 ff1da0f OpenAPI Resolved 并扩展 Wave 3A 交付确认字段 */
 export interface ResolveDecisionResponse {
   decision_id: string;
   resolution_id: string;
   status: 'ACCEPTED' | 'APPLIED' | string;
   state_version: number;
   operation_id: string;
+  delivery_id?: string | null;
+  approved_at?: string | null;
+  expires_at?: string | null;
 }
 
 /** 对齐 ff1da0f OpenAPI Toggle & Policy (additionalProperties: false) */

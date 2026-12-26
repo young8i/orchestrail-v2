@@ -12,8 +12,17 @@ import type {
   SimulateDeliveryRequest,
   SimulateDeliveryResponse,
 } from '../api/wave2Types';
+import type {
+  RealDeliveryExecuteRequest,
+  RealDeliveryExecuteResponse,
+  StopDeliveryRequest,
+  StopDeliveryResponse,
+  TerminatePartialDeliveryRequest,
+} from '../api/wave3Types';
 import { DeliveryPreflightDetails } from './DeliveryPreflightDetails';
 import { GuardBanner } from './GuardBanner';
+import { PartialDeliveryRecoveryCard } from './PartialDeliveryRecoveryCard';
+import { RealDeliveryConfirmPanel } from './RealDeliveryConfirmPanel';
 
 export interface DeliveryPreflightPanelProps {
   task: TaskDetailCore;
@@ -28,12 +37,19 @@ export interface DeliveryPreflightPanelProps {
   writeError: ApiError | null;
   onRunPreflight: (expectedStateVersion?: number) => Promise<DeliveryPreflightResponse>;
   onExecuteSimulation: (body: SimulateDeliveryRequest) => Promise<SimulateDeliveryResponse>;
+  onConfirmRealDecision?: (payload: { preflight_id: string; binding_hash: string }) => Promise<{
+    delivery_id?: string | null;
+    expires_at?: string | null;
+  } | void>;
+  onExecuteRealDelivery?: (body: RealDeliveryExecuteRequest) => Promise<RealDeliveryExecuteResponse>;
+  onStopDelivery?: (deliveryId: string, body: StopDeliveryRequest) => Promise<StopDeliveryResponse>;
+  onTerminatePartial?: (deliveryId: string, body: TerminatePartialDeliveryRequest) => Promise<void>;
   onConfirmNoopClose?: () => Promise<void>;
   onRefreshState?: () => Promise<void>;
 }
 
 /**
- * F-28 / F-30 模拟 / F-38 整单交付只读预检、binding_hash 漂移阻塞、靛紫模拟交付隔离与非成功终态台账
+ * F-28~F-32 / F-38 整单交付预检、真实交付钴蓝态 vs 模拟交付靛紫态五重隔离、对账与部分交付恢复
  */
 export function DeliveryPreflightPanel({
   task,
@@ -48,6 +64,10 @@ export function DeliveryPreflightPanel({
   writeError,
   onRunPreflight,
   onExecuteSimulation,
+  onConfirmRealDecision,
+  onExecuteRealDelivery,
+  onStopDelivery,
+  onTerminatePartial,
   onConfirmNoopClose,
   onRefreshState,
 }: DeliveryPreflightPanelProps) {
@@ -81,11 +101,17 @@ export function DeliveryPreflightPanel({
   );
   const isBindingInvalidatedErr = writeError?.code === 'APPROVAL_BINDING_INVALIDATED';
 
-  // 严格使用服务端返回的 decision_id，严禁前端构造 DEC-SIM-*
+  // 严格使用服务端返回的 decision_id，严禁前端构造 DEC-SIM-* / DEC-REAL-*
   const resolvedDecisionId =
     preflight?.decision_id ??
-    (decision?.decision_type === 'DELIVERY_CONFIRM_SIMULATION' ? decision.id : null);
+    (decision?.decision_type === 'DELIVERY_CONFIRM_SIMULATION' ||
+    decision?.decision_type === 'DELIVERY_CONFIRM_REAL' ||
+    decision?.decision_type === 'DELIVERY_CONFIRM'
+      ? decision.id
+      : null);
   const effectiveStateVersion = preflight?.state_version ?? task.state_version;
+  const activeDeliveryId =
+    task.active_delivery_id ?? repositories.find((r) => r.delivery_id)?.delivery_id ?? null;
 
   const handleReadPreflight = async () => {
     setPreflight(await onRunPreflight());
@@ -107,23 +133,53 @@ export function DeliveryPreflightPanel({
     );
   };
 
+  const handleResumeMissingRepos = async (missingRepoKeys: string[]) => {
+    if (!onExecuteRealDelivery || !resolvedDecisionId) return;
+    const pfId = preflight?.preflight_id ?? `PRE-ACTIVE-${task.id}`;
+    const bHash = preflight?.binding_hash ?? decision?.binding_hash ?? '';
+    await onExecuteRealDelivery({
+      expected_state_version: task.state_version,
+      decision_id: resolvedDecisionId,
+      preflight_id: pfId,
+      binding_hash: bHash,
+      resume_missing_only: true,
+      repo_keys: missingRepoKeys,
+    });
+  };
+
   return (
     <div className="stack-16" data-testid="delivery-preflight-panel">
       {isSimulationMode ? (
         <GuardBanner
           variant="simulation"
           title="模拟交付 · 物理零远端写入 · 不产生真实 MR · 不进入正式验收"
-          description="当前任务运行于 V2-2 模拟交付隔离态（DryRunDeliveryAdapter）：确认执行后物理远端写入恒为 0，不会向代码托管平台推送分支或创建真实 MR，也不会计入正式成功交付。"
+          description="当前任务运行于模拟交付隔离态（DryRunDeliveryAdapter）：确认执行后物理远端写入恒为 0，不会向代码托管平台推送分支或创建真实 MR，也不会计入正式成功交付。"
           testId="simulation-isolation-banner"
         />
       ) : (
         <GuardBanner
-          variant="partial"
-          title="正式交付能力待 V2-3 启用（严禁降级为模拟完成）"
-          description="本任务声明为 REAL 正式交付模式；V2-2 阶段不开放真实远端 Git 写入，检查通过后将保持待交付阻塞，绝不伪造模拟成功或真实 MR。"
-          testId="real-delivery-v23-block-banner"
+          variant="real_delivery"
+          title="真实受控交付 · 将写入内部 GitLab 并生成 MR（本平台绝不自动合并 V2-019）"
+          description="本任务采用真实交付主路径（工程钴蓝态）：仅向获准内部 GitLab 推送冻结受测提交并创建/更新 MR，批准 24h 内有效，平台绝不执行自动合并或生产发布。"
+          testId="real-delivery-mode-banner"
         />
       )}
+
+      {!isSimulationMode ? (
+        <PartialDeliveryRecoveryCard
+          task={task}
+          deliveryId={activeDeliveryId}
+          repositories={repositories}
+          approvalExpiresAt={preflight?.expires_at ?? task.approval_expires_at ?? decision?.expires_at}
+          canResumeMissing={Boolean(resolvedDecisionId && onExecuteRealDelivery)}
+          connectionLocked={connectionLocked}
+          isViewingHistory={isViewingHistory}
+          readOnly={readOnly}
+          writeBusy={writeBusy}
+          onResumeMissingRepos={handleResumeMissingRepos}
+          onTerminatePartial={onTerminatePartial}
+        />
+      ) : null}
 
       {terminal ? (
         <section
@@ -245,6 +301,8 @@ export function DeliveryPreflightPanel({
               resolvedDecisionId={resolvedDecisionId}
               expandHash={expandHash}
               onToggleExpandHash={() => setExpandHash((v) => !v)}
+              onRecheckPreviousMr={() => void handleReadPreflight()}
+              recheckDisabled={disabled}
             />
             {isSimulationMode && !resolvedDecisionId ? (
               <div className="callout-strip" data-testid="missing-server-decision-id-notice">
@@ -268,10 +326,30 @@ export function DeliveryPreflightPanel({
           </>
         ) : (
           <div className="empty-state">
-            点击上方「执行整单交付只读预检」核对 5 项硬门禁、逐仓交付权限与 <span className="mono">binding_hash</span> 绑定指纹；过期后点击「重建预检绑定」。
+            点击上方「执行整单交付只读预检」核对必过门禁、逐仓交付权限、原 MR 状态与{' '}
+            <span className="mono">binding_hash</span> 绑定指纹；过期后点击「重建预检绑定」。
           </div>
         )}
       </section>
+
+      {!isSimulationMode ? (
+        <RealDeliveryConfirmPanel
+          task={task}
+          decision={decision}
+          preflight={preflight}
+          repositories={repositories}
+          connectionLocked={connectionLocked}
+          isViewingHistory={isViewingHistory}
+          readOnly={readOnly}
+          writeBusy={writeBusy}
+          writeError={writeError}
+          onConfirmRealDecision={onConfirmRealDecision}
+          onExecuteRealDelivery={onExecuteRealDelivery}
+          onStopDelivery={onStopDelivery}
+          onRebuildPreflight={handleRebuildPreflight}
+          onRefreshState={onRefreshState}
+        />
+      ) : null}
 
       {simResult ? (
         <section

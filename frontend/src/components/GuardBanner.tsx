@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { LockIcon, ShieldAlertIcon, WifiOffIcon } from './Icons';
+import { DeliveryIcon, LockIcon, ShieldAlertIcon, WifiOffIcon } from './Icons';
 
 export type GuardBannerVariant =
   | 'disconnected'
   | 'revoked'
   | 'forbidden'
   | 'simulation'
+  | 'real_delivery'
   | 'partial'
   | 'readonly'
   | 'error';
@@ -19,7 +20,9 @@ export interface GuardBannerProps {
   testId?: string;
 }
 
-function resolveToneClass(variant: GuardBannerVariant): 'danger' | 'warn' | 'sim' | 'info' {
+function resolveToneClass(
+  variant: GuardBannerVariant,
+): 'danger' | 'warn' | 'sim' | 'real' | 'info' {
   switch (variant) {
     case 'revoked':
     case 'forbidden':
@@ -30,6 +33,8 @@ function resolveToneClass(variant: GuardBannerVariant): 'danger' | 'warn' | 'sim
       return 'warn';
     case 'simulation':
       return 'sim';
+    case 'real_delivery':
+      return 'real';
     case 'readonly':
     default:
       return 'info';
@@ -58,6 +63,8 @@ export function GuardBanner({
         <span className="guard-icon">
           {variant === 'disconnected' ? (
             <WifiOffIcon size={16} />
+          ) : variant === 'real_delivery' ? (
+            <DeliveryIcon size={16} />
           ) : variant === 'readonly' ? (
             <LockIcon size={16} />
           ) : (

@@ -20,6 +20,7 @@ import type {
   TaskOperationResponse,
   TaskTestReportsResponse,
 } from './wave2Types';
+import type { AcceptanceWorkspaceResponse, TaskRetentionResponse } from './wave3Types';
 import type { AdminAuditLogRecord, AdminNodeRecord, TaskQueryParams } from './writeTypes';
 
 export interface ApiClientHooks {
@@ -261,12 +262,30 @@ export class ReadOnlyApiClient {
     );
   }
 
-  async getTaskReviews(taskId: string, signal?: AbortSignal): Promise<ReviewRecord[]> {
-    const raw = await this.requestReadOnly<ReviewRecord[] | { reviews?: ReviewRecord[] }>(
+  getTaskReviews(taskId: string, signal?: AbortSignal): Promise<ReviewRecord[]> {
+    return this.requestReadOnly<ReviewRecord[] | { reviews?: ReviewRecord[] }>(
       `/v2/tasks/${encodeURIComponent(taskId)}/reviews`,
       { signal, taskId, silent: true },
+    ).then((raw) => (Array.isArray(raw) ? raw : raw.reviews ?? []));
+  }
+
+  /** Wave 3A: 三合一用户验收工作区只读查询（实时核验本人三项访问权） */
+  getAcceptanceWorkspace(
+    taskId: string,
+    signal?: AbortSignal,
+  ): Promise<AcceptanceWorkspaceResponse> {
+    return this.requestReadOnly<AcceptanceWorkspaceResponse>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/acceptance-workspace`,
+      { signal, taskId, silent: true },
     );
-    return Array.isArray(raw) ? raw : raw.reviews ?? [];
+  }
+
+  /** Wave 3A: 任务与证据留存周期查询（90d 本人 / 365d 审计） */
+  getTaskRetention(taskId: string, signal?: AbortSignal): Promise<TaskRetentionResponse> {
+    return this.requestReadOnly<TaskRetentionResponse>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/retention`,
+      { signal, taskId, silent: true },
+    );
   }
 
   getOperationStatus(operationId: string, signal?: AbortSignal): Promise<TaskOperationResponse> {

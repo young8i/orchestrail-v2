@@ -8,6 +8,10 @@ import type {
   SseTodoUpdatedPayload,
   TimelineEvent,
 } from '../api/types';
+import type {
+  SseAcceptanceLeaseUpdatedPayload,
+  SseDeliveryRepoUpdatedPayload,
+} from '../api/wave3Types';
 import { TaskEventStream, type SseStatusMeta } from '../sse/taskEventStream';
 
 export interface UseTaskEventSubscriptionParams {
@@ -23,6 +27,7 @@ export interface UseTaskEventSubscriptionParams {
   ) => TaskEventStream;
   loadTaskAuthoritativeState: (taskId: string, epoch: number) => Promise<boolean>;
   loadWorkspaceLists: (epoch: number) => Promise<{ firstTaskId: string | null; ok: boolean }>;
+  loadAcceptanceAndRetention: (taskId: string, epoch: number) => Promise<void>;
   onAppendTimelineEvent: (updater: (prev: TimelineEvent[]) => TimelineEvent[]) => void;
   onRevoked: (taskId: string, code: string, message: string, source: 'sse' | 'http_403') => void;
   onRefreshAll: () => Promise<void>;
@@ -39,6 +44,7 @@ export function useTaskEventSubscription({
   createEventStream,
   loadTaskAuthoritativeState,
   loadWorkspaceLists,
+  loadAcceptanceAndRetention,
   onAppendTimelineEvent,
   onRevoked,
   onRefreshAll,
@@ -154,6 +160,23 @@ export function useTaskEventSubscription({
         void Promise.all([
           loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
           loadWorkspaceLists(syncEpoch),
+        ]);
+      },
+      onDeliveryRepoUpdated: (payload: SseDeliveryRepoUpdatedPayload) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        const syncEpoch = epochRef.current;
+        void Promise.all([
+          loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
+          loadWorkspaceLists(syncEpoch),
+          loadAcceptanceAndRetention(subscribedTaskId, syncEpoch),
+        ]);
+      },
+      onAcceptanceLeaseUpdated: (payload: SseAcceptanceLeaseUpdatedPayload) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        const syncEpoch = epochRef.current;
+        void Promise.all([
+          loadAcceptanceAndRetention(subscribedTaskId, syncEpoch),
+          loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
         ]);
       },
       onPermissionInvalidated: (payload: PermissionInvalidatedPayload) => {

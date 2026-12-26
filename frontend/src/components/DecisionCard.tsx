@@ -11,6 +11,7 @@ import type {
   DecisionBindingPayload,
   PlanVersionDetail,
 } from '../api/writeTypes';
+import { CountdownClock } from './CountdownClock';
 import { resolveDecisionMeta } from './decisionCardMeta';
 
 export interface DecisionCardProps {
@@ -67,7 +68,15 @@ export function DecisionCard({
   const hasSimulation =
     repos.some((r) => r.mode === 'SIMULATION') ||
     decision?.decision_type === 'DELIVERY_CONFIRM_SIMULATION';
-  const hasUnknownRepo = repos.some((r) => r.repo_status === 'UNKNOWN');
+  const isRealDeliveryDecision =
+    decision?.decision_type === 'DELIVERY_CONFIRM_REAL' ||
+    (!hasSimulation && decision?.decision_type === 'DELIVERY_CONFIRM');
+  const hasUnknownRepo = repos.some(
+    (r) => r.repo_status === 'WRITE_UNKNOWN' || r.repo_status === 'UNKNOWN',
+  );
+  const hasPrevMrExternalBlock = repos.some(
+    (r) => r.re_delivery_branch === 'BLOCKED_EXTERNAL_COMMITS',
+  );
   const modifiedRepos = repos.filter((r) => r.action_kind !== 'PLANNED_NOOP');
   const confirmedRepos = boundPlan?.confirmed_repos ?? [];
   const meta = resolveDecisionMeta(
@@ -76,34 +85,28 @@ export function DecisionCard({
     confirmedRepos.length || modifiedRepos.length,
   );
 
-  const barClass =
-    connectionLocked || isViewingHistory || hasUnknownRepo
-      ? 'bar-warn'
-      : hasSimulation
-        ? 'bar-sim'
-        : meta.barClass;
-
-  const badgeClass =
-    connectionLocked || isViewingHistory || hasUnknownRepo
-      ? 'badge-warn'
-      : hasSimulation
-        ? 'badge-sim'
-        : meta.badgeClass;
+  const barClass = connectionLocked || isViewingHistory || hasUnknownRepo || hasPrevMrExternalBlock
+    ? 'bar-warn' : hasSimulation ? 'bar-sim' : meta.barClass;
+  const badgeClass = connectionLocked || isViewingHistory || hasUnknownRepo || hasPrevMrExternalBlock
+    ? 'badge-warn' : hasSimulation ? 'badge-sim' : meta.badgeClass;
 
   const submitDisabled =
-    connectionLocked || isViewingHistory || readOnly || !task.can_decide || !decision || hasUnknownRepo || writeBusy;
+    connectionLocked || isViewingHistory || readOnly || !task.can_decide ||
+    !decision || hasUnknownRepo || hasPrevMrExternalBlock || writeBusy;
 
   const lockReason = connectionLocked
     ? '连接已断开 · 待同步：已全局禁用全部决策与提交按钮，仅当事件流重连且重新拉取服务端权威状态成功后解除。'
     : isViewingHistory
       ? '正在查看历史需求版本：已禁止所有写提交与决策动作，请返回当前版本后再操作。'
-      : hasUnknownRepo
-        ? '存在远端结果未知的仓库：已锁止提交，请先对账远端结果。'
-        : readOnly
-          ? '当前处于 V2-1 只读任务工作区阶段：仅展示绑定依据与前置核验，严禁发起写提交或执行触发。'
-          : !task.can_decide
-            ? '当前账号非任务唯一负责人，禁止代办提交。'
-            : null;
+      : hasPrevMrExternalBlock
+        ? '检测到原开放 MR 源分支含他人新提交（BLOCKED_EXTERNAL_COMMITS）：已硬性阻断交付确认，严禁强推覆盖。'
+        : hasUnknownRepo
+          ? '存在远端结果未知的仓库（WRITE_UNKNOWN）：已锁止提交，请先执行只读对账。'
+          : readOnly
+            ? '当前处于 V2-1 只读任务工作区阶段：仅展示绑定依据与前置核验，严禁发起写提交或执行触发。'
+            : !task.can_decide
+              ? '当前账号非任务唯一负责人，禁止代办提交。'
+              : null;
 
   const handlePrimary = () => {
     if (submitDisabled) return;
@@ -179,6 +182,28 @@ export function DecisionCard({
       </div>
 
       <h2 className="section-title">{decision ? decision.title : '当前无待提交决策'}</h2>
+
+      {isRealDeliveryDecision ? (
+        <div className="stack-8" data-testid="decision-card-real-commitment">
+          <CountdownClock
+            kind="approval"
+            expiresAt={decision?.expires_at ?? task.approval_expires_at}
+            testId="decision-card-approval-clock"
+          />
+          <div
+            className="callout-strip"
+            style={{
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--accent-border)',
+              color: 'var(--accent)',
+              fontSize: 12,
+              fontWeight: 500,
+            }}
+          >
+            本平台绝不自动合并（V2-019）：仅推送冻结受测提交并创建/更新 MR，不执行代码合并与发布。
+          </div>
+        </div>
+      ) : null}
 
       <div className="kv-list">
         <div className="kv-k">需求版本</div>
@@ -315,9 +340,7 @@ export function DecisionCard({
 
       {showRejectBox ? (
         <div className="stack-8" data-testid="reject-replan-form">
-          <label htmlFor="reject-replan-reason" className="field-label">
-            退回重拟意见（必填，留在同 Run 生成新版方案）
-          </label>
+          <label htmlFor="reject-replan-reason" className="field-label">退回重拟意见（必填，留在同 Run 生成新版方案）</label>
           <textarea
             id="reject-replan-reason"
             className="input"
@@ -329,59 +352,21 @@ export function DecisionCard({
           />
           {localReasonErr ? <div className="field-error">{localReasonErr}</div> : null}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-danger-outline btn-sm"
-              disabled={submitDisabled}
-              data-testid="confirm-reject-replan-btn"
-              onClick={() => void handleConfirmRejectReplan()}
-            >
-              确认退回重拟
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowRejectBox(false)}
-            >
-              收起
-            </button>
+            <button type="button" className="btn btn-danger-outline btn-sm" disabled={submitDisabled} data-testid="confirm-reject-replan-btn" onClick={() => void handleConfirmRejectReplan()}>确认退回重拟</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowRejectBox(false)}>收起</button>
           </div>
         </div>
       ) : null}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={submitDisabled}
-          aria-disabled={submitDisabled}
-          data-decision-action="secondary"
-          onClick={handleSecondary}
-        >
-          {meta.secondaryLabel}
-        </button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={submitDisabled} aria-disabled={submitDisabled} data-decision-action="secondary" onClick={handleSecondary}>{meta.secondaryLabel}</button>
         <button
           type="button"
           className="btn btn-subtle btn-sm"
-          disabled={
-            submitDisabled ||
-            Boolean(
-              decision &&
-                ['ADD_REPO_CONFIRM', 'BASELINE_IMPACT_CONFIRM', 'BIZ_IMPACT_CONFIRM', 'NOOP_CLOSE_CONFIRM'].includes(
-                  decision.decision_type,
-                ),
-            )
-          }
+          disabled={submitDisabled || Boolean(decision && ['ADD_REPO_CONFIRM', 'BASELINE_IMPACT_CONFIRM', 'BIZ_IMPACT_CONFIRM', 'NOOP_CLOSE_CONFIRM'].includes(decision.decision_type))}
           aria-disabled={submitDisabled}
           data-decision-action="cancel"
-          onClick={
-            submitDisabled
-              ? undefined
-              : onCancelAction ??
-                (() => {
-                  if (onResolveDecision) void onResolveDecision(meta.cancelAction);
-                })
-          }
+          onClick={submitDisabled ? undefined : onCancelAction ?? (() => { if (onResolveDecision) void onResolveDecision(meta.cancelAction); })}
         >
           {meta.cancelLabel}
         </button>

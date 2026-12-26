@@ -31,7 +31,30 @@ export interface ApiErrorDetails {
   expected_state_version?: number | null;
   expected_todo_version?: number | null;
   missing_items?: string[];
+  missing_access_items?: string[];
   field_errors?: Record<string, string>;
+  repo_key?: string;
+  target_branch?: string;
+  frozen_target_head?: string;
+  current_target_head?: string;
+  previous_mr_ref?: string;
+  expected_head_sha?: string;
+  remote_head_sha?: string;
+  external_commit_count?: number;
+  in_flight_or_written_repos?: string[];
+  unknown_repos?: string[];
+  unverified_repos?: string[];
+  unmerged_mrs?: Array<{ repo_key?: string; mr_ref?: string; mr_url?: string } | string>;
+  candidate_mrs?: string[];
+  snapshot_manifest_ref?: string;
+  lease_id?: string;
+  delivery_id?: string;
+  effect_key?: string;
+  approved_at?: string;
+  expired_at?: string;
+  closed_at?: string;
+  user_access_until?: string;
+  audit_retain_until?: string;
   [key: string]: unknown;
 }
 
