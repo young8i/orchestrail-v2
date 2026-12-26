@@ -67,6 +67,9 @@ export interface ExecutedDeliveryRepoItem {
   tested_commit: string;
   source_branch?: string | null;
   target_branch: string;
+  frozen_target_head?: string | null;
+  current_target_head?: string | null;
+  has_delivery_permission?: boolean;
   repo_status: DeliveryRepoStatus | string;
   mr_ref: string | null;
   mr_url?: string | null;
@@ -234,6 +237,7 @@ export interface AcceptanceWorkspaceResponse {
   access_checks: AcceptanceAccessChecks;
   preview_service: AcceptancePreviewService;
   test_report_summary: AcceptanceTestReportSummary;
+  review_summary?: Record<string, unknown> | null;
   repositories: AcceptanceRepoItem[];
   overdue_status: AcceptanceOverdueStatus;
   next_revision_draft: {
@@ -256,6 +260,10 @@ export interface RestartAcceptanceServiceResponse {
   snapshot_manifest_ref: string;
   ready_at: string | null;
   expires_at: string | null;
+  remaining_seconds?: number | null;
+  can_restart?: boolean;
+  restore_unavailable_reason?: string | null;
+  state_version?: number;
   operation_id: string;
 }
 

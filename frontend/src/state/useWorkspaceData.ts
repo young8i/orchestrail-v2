@@ -158,16 +158,21 @@ export function useWorkspaceData({
           setReviews([]);
         }
 
-        // Wave 3A：按需拉取三合一验收工作区与 90d/365d 留存信息（仅在明确具备 V2-3 信号时调用，避免向 V2-1/V2-2 控制面发出 404/500 探测）
+        // Wave 3A：按需拉取三合一验收工作区与 90d/365d 留存信息（仅在明确具备 V2-3 信号时调用，避免向 V2-1/V2-2 或已结案任务发出无效探测）
+        const isClosedTask = Boolean(
+          detailRes.task.closure_state && detailRes.task.closure_state !== 'OPEN',
+        );
         const hasAcceptanceSignals =
           !detailRes.is_viewing_history &&
+          !isClosedTask &&
           (detailRes.open_decisions.some((d) => d.decision_type === 'ACCEPTANCE_DECIDE') ||
             detailRes.task.delivery_status === 'ALL_VERIFIED' ||
+            detailRes.task.stage_label.includes('待用户验收') ||
             actions.includes('ACCEPTANCE_WORKSPACE'));
         const hasRetentionSignals =
           !detailRes.is_viewing_history &&
           Boolean(
-            detailRes.task.closure_state ||
+            isClosedTask ||
               actions.includes('RETENTION') ||
               actions.includes('REOPEN'),
           );

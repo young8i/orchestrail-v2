@@ -114,6 +114,7 @@ export interface DeliveryPreflightRepo {
   source_branch?: string | null;
   target_branch: string;
   frozen_target_head: string;
+  current_target_head?: string | null;
   previous_mr_ref?: string | null;
   previous_mr_url?: string | null;
   previous_mr_state?: string | null;

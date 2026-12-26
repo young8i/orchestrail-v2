@@ -15,12 +15,15 @@ export interface PartialDeliveryRecoveryCardProps {
   writeBusy: boolean;
   onResumeMissingRepos?: (missingRepoKeys: string[]) => Promise<void>;
   onTerminatePartial?: (deliveryId: string, body: TerminatePartialDeliveryRequest) => Promise<void>;
+  onRefreshState?: () => Promise<void>;
 }
 
 /**
- * WRITE_UNKNOWN 全局琥珀锁止条 & 部分交付恢复卡（F-31、S26/S27/S58/S59）：
- * - 任一仓库 WRITE_UNKNOWN 时仅提示先执行只读对账，硬禁用补缺、终止与验收入口；
- * - 全部 WRITE_UNKNOWN 核清且存在「已核实 + 明确缺项」时提供「仅补缺项」与「安全终止部分交付」二次确认弹窗。
+ * WRITE_UNKNOWN 琥珀锁止、IN_FLIGHT 核实进度、PUSHED 仅补建 MR 与部分交付恢复卡（F-31、对齐 8727f1b）：
+ * - WRITE_UNKNOWN：琥珀锁止，仅允许只读对账，硬禁用补缺、终止与验收；
+ * - IN_FLIGHT：先核实远端/执行进度，严禁盲目重复推送；
+ * - PUSHED：已推送分支仅缺 MR，使用 resume_missing_only: true 补建 MR，严禁重复推送；
+ * - 全部 WRITE_UNKNOWN 与 IN_FLIGHT 核清后，提供「仅补缺项」与「安全终止部分交付」二次确认弹窗。
  */
 export function PartialDeliveryRecoveryCard({
   task,
@@ -34,6 +37,7 @@ export function PartialDeliveryRecoveryCard({
   writeBusy,
   onResumeMissingRepos,
   onTerminatePartial,
+  onRefreshState,
 }: PartialDeliveryRecoveryCardProps) {
   const [showTerminateModal, setShowTerminateModal] = useState(false);
   const [termReason, setTermReason] = useState('');
@@ -41,18 +45,28 @@ export function PartialDeliveryRecoveryCard({
   const [ackedRefs, setAckedRefs] = useState<Record<string, boolean>>({});
   const [modalErr, setModalErr] = useState<string | null>(null);
 
-  const realRepos = repositories.filter(
+  const effectiveDeliveryId =
+    deliveryId ?? task.active_delivery_id ?? repositories.find((r) => r.delivery_id)?.delivery_id ?? null;
+
+  const scopedRepos = effectiveDeliveryId
+    ? repositories.filter((r) => !r.delivery_id || r.delivery_id === effectiveDeliveryId)
+    : repositories;
+
+  const realRepos = scopedRepos.filter(
     (r) => r.mode !== 'SIMULATION' && r.action_kind !== 'PLANNED_NOOP',
   );
   const unknownRepos = realRepos.filter(
     (r) => r.repo_status === 'WRITE_UNKNOWN' || r.repo_status === 'UNKNOWN',
   );
+  const inFlightRepos = realRepos.filter((r) => r.repo_status === 'IN_FLIGHT');
   const verifiedRepos = realRepos.filter(
     (r) => r.repo_status === 'MR_VERIFIED' || r.repo_status === 'REUSED_MR',
   );
-  const missingRepos = realRepos.filter((r) =>
+  const pushedOnlyRepos = realRepos.filter((r) => r.repo_status === 'PUSHED');
+  const unpushedMissingRepos = realRepos.filter((r) =>
     ['CONFIRMED_NOT_APPLIED', 'FAILED', 'PENDING'].includes(r.repo_status),
   );
+  const resumableRepos = [...pushedOnlyRepos, ...unpushedMissingRepos];
 
   const disabled =
     connectionLocked || isViewingHistory || readOnly || !task.can_decide || writeBusy;
@@ -65,9 +79,6 @@ export function PartialDeliveryRecoveryCard({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showTerminateModal]);
-
-  const effectiveDeliveryId =
-    deliveryId ?? task.active_delivery_id ?? realRepos.find((r) => r.delivery_id)?.delivery_id ?? null;
 
   if (unknownRepos.length > 0) {
     return (
@@ -87,9 +98,40 @@ export function PartialDeliveryRecoveryCard({
     );
   }
 
-  const isPartialReady = verifiedRepos.length > 0 && missingRepos.length > 0;
-  if (!isPartialReady) return null;
+  if (inFlightRepos.length > 0) {
+    return (
+      <div
+        className="branch-card branch-accent stack-8"
+        role="status"
+        data-testid="in-flight-verify-banner"
+      >
+        <div style={{ fontWeight: 600, color: 'var(--accent)' }}>
+          ◌ 存在写入中仓库（{inFlightRepos.map((r) => r.repo_key).join('、')}）· 请先核实进度，严禁盲目重复推送
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+          待写入中的仓库返回明确结果或对账核实后，再决定补交缺项或终止；当前已禁用补交与终止操作。
+        </div>
+        {onRefreshState ? (
+          <div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              data-testid="in-flight-refresh-btn"
+              onClick={() => void onRefreshState()}
+            >
+              刷新核实当前进度
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
+  const isPartialOrPushedRecoverable =
+    resumableRepos.length > 0 && (verifiedRepos.length > 0 || pushedOnlyRepos.length > 0);
+  if (!isPartialOrPushedRecoverable) return null;
+
+  const isPushedOnlyRecovery = pushedOnlyRepos.length > 0 && unpushedMissingRepos.length === 0;
   const allLegacyChecked = verifiedRepos.every((r) =>
     Boolean(ackedRefs[`${r.repo_key}:${r.mr_ref ?? ''}`]),
   );
@@ -131,15 +173,44 @@ export function PartialDeliveryRecoveryCard({
     >
       <div className="section-bar" style={{ marginBottom: 0 }}>
         <div>
-          <h3 className="subsection-title">部分交付恢复引导（已核清无未知结果）</h3>
+          <h3 className="subsection-title">
+            {isPushedOnlyRecovery
+              ? '已推送仓库待补建 MR（严禁重复推送）'
+              : '部分交付恢复引导（已核清无未知结果）'}
+          </h3>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            已核实 {verifiedRepos.length} 仓（
-            {verifiedRepos.map((r) => `${r.repo_key} ${r.mr_ref ?? ''}`.trim()).join('、')}）· 待补{' '}
-            {missingRepos.length} 仓（{missingRepos.map((r) => r.repo_key).join('、')}）· 无未知结果
+            已核实 {verifiedRepos.length} 仓
+            {verifiedRepos.length > 0
+              ? `（${verifiedRepos.map((r) => `${r.repo_key} ${r.mr_ref ?? ''}`.trim()).join('、')}）`
+              : ''}
+            {pushedOnlyRepos.length > 0
+              ? ` · 已推送仅缺 MR ${pushedOnlyRepos.length} 仓（${pushedOnlyRepos.map((r) => r.repo_key).join('、')}）`
+              : ''}
+            {unpushedMissingRepos.length > 0
+              ? ` · 待补写 ${unpushedMissingRepos.length} 仓（${unpushedMissingRepos.map((r) => r.repo_key).join('、')}）`
+              : ''}
           </div>
         </div>
         <CountdownClock kind="approval" expiresAt={approvalExpiresAt} testId="partial-approval-clock" />
       </div>
+
+      {pushedOnlyRepos.length > 0 ? (
+        <div
+          className="callout-strip"
+          data-testid="pushed-mr-only-notice"
+          style={{ background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: 12 }}
+        >
+          仓库 <span className="mono">{pushedOnlyRepos.map((r) => r.repo_key).join('、')}</span> 已处于{' '}
+          <span className="mono">PUSHED</span> 状态：补交将携带 <span className="mono">resume_missing_only=true</span>{' '}
+          仅补建缺失 MR，<strong>严禁重复执行 Git 推送</strong>。
+        </div>
+      ) : null}
+
+      {!canResumeMissing ? (
+        <div className="callout-strip" data-testid="missing-resume-binding-notice" style={{ fontSize: 12 }}>
+          当前缺少服务端持久化的批准绑定（decision_id / preflight_id / binding_hash），请先点击「重新执行只读预检」或刷新最新状态后再补交。
+        </div>
+      ) : null}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button
@@ -147,9 +218,11 @@ export function PartialDeliveryRecoveryCard({
           className="btn btn-primary btn-sm"
           data-testid="resume-missing-repos-btn"
           disabled={disabled || !canResumeMissing || !onResumeMissingRepos}
-          onClick={() => void onResumeMissingRepos?.(missingRepos.map((r) => r.repo_key))}
+          onClick={() => void onResumeMissingRepos?.(resumableRepos.map((r) => r.repo_key))}
         >
-          仅补交缺失仓库（{missingRepos.length} 个，不重推已核实 MR）
+          {isPushedOnlyRecovery
+            ? `仅补建缺失 MR（${pushedOnlyRepos.length} 个仓，不重复推送）`
+            : `仅补交缺失仓库（${resumableRepos.length} 个，不重推已核实/已推送仓）`}
         </button>
         <button
           type="button"
@@ -203,32 +276,34 @@ export function PartialDeliveryRecoveryCard({
               />
             </div>
 
-            <div className="stack-8">
-              <div className="field-label">2. 逐条确认已知晓的遗留已建 MR（必选）</div>
-              {verifiedRepos.map((r) => {
-                const k = `${r.repo_key}:${r.mr_ref ?? ''}`;
-                return (
-                  <label key={k} className="switch-label">
-                    <input
-                      type="checkbox"
-                      data-testid={`ack-legacy-mr-${r.repo_key}`}
-                      checked={Boolean(ackedRefs[k])}
-                      onChange={(e) =>
-                        setAckedRefs((prev) => ({ ...prev, [k]: e.target.checked }))
-                      }
-                    />
-                    <span className="mono">
-                      {r.repo_key} {r.mr_ref ?? ''}
-                    </span>
-                    {r.mr_url ? (
-                      <a href={r.mr_url} target="_blank" rel="noreferrer noopener" className="mono">
-                        查看 ↗
-                      </a>
-                    ) : null}
-                  </label>
-                );
-              })}
-            </div>
+            {verifiedRepos.length > 0 ? (
+              <div className="stack-8">
+                <div className="field-label">2. 逐条确认已知晓的遗留已建 MR（必选）</div>
+                {verifiedRepos.map((r) => {
+                  const k = `${r.repo_key}:${r.mr_ref ?? ''}`;
+                  return (
+                    <label key={k} className="switch-label">
+                      <input
+                        type="checkbox"
+                        data-testid={`ack-legacy-mr-${r.repo_key}`}
+                        checked={Boolean(ackedRefs[k])}
+                        onChange={(e) =>
+                          setAckedRefs((prev) => ({ ...prev, [k]: e.target.checked }))
+                        }
+                      />
+                      <span className="mono">
+                        {r.repo_key} {r.mr_ref ?? ''}
+                      </span>
+                      {r.mr_url ? (
+                        <a href={r.mr_url} target="_blank" rel="noreferrer noopener" className="mono">
+                          查看 ↗
+                        </a>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
 
             <div className="stack-8">
               <label htmlFor="term-followup-input" className="field-label">
@@ -248,11 +323,7 @@ export function PartialDeliveryRecoveryCard({
             {modalErr ? <div className="field-error">{modalErr}</div> : null}
 
             <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setShowTerminateModal(false)}
-              >
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowTerminateModal(false)}>
                 取消
               </button>
               <button

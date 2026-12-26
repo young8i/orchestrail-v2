@@ -35,6 +35,11 @@ export function AcceptanceRejectForm({
       return;
     }
     setRejectErr(null);
+    const parsedSteps = reproSteps
+      .trim()
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
     const updatedTestcases = [
       {
         id: extraCaseTitle.trim()
@@ -42,7 +47,7 @@ export function AcceptanceRejectForm({
           : `TC-ACC-${failedAcIds[0]}`,
         ac_id: failedAcIds[0]!,
         title: extraCaseTitle.trim() || `补测 ${failedAcIds[0]} 验收退回场景`,
-        steps: reproSteps.trim().split('\n').filter(Boolean),
+        steps: parsedSteps.length > 0 ? parsedSteps : [reproSteps.trim()],
         expected_result: expectedBehavior.trim(),
       },
     ];

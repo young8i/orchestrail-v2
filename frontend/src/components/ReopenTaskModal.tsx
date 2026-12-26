@@ -91,8 +91,8 @@ export function ReopenTaskModal({
         reopenMode === 'NEW_REVISION' && revision
           ? revision.acceptance_criteria.map((ac) => ({
               id: ac.id,
-              title: ac.title,
-              expected: ac.expected ?? ac.title,
+              title: ac.title.trim(),
+              expected: (ac.expected ?? '').trim() || ac.title.trim(),
             }))
           : null,
     });

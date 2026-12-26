@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test e2e/wave1-contract.spec.ts e2e/wave2-contract.spec.ts e2e/wave3a-contract.spec.ts",
-    "test:e2e:live": "playwright test --config=playwright.live.config.ts e2e/wave0-live-backend.spec.ts"
+    "test:e2e:live": "playwright test --config=playwright.live.config.ts e2e/wave0-live-backend.spec.ts e2e/wave3a-live-pilot.spec.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

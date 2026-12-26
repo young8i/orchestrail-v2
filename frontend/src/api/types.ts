@@ -149,9 +149,12 @@ export interface TaskDetailCore {
   closure_state?: string | null;
   active_delivery_id?: string | null;
   delivery_status?: string | null;
+  delivery_decision_id?: string | null;
+  delivery_preflight_id?: string | null;
+  delivery_binding_hash?: string | null;
   approval_expires_at?: string | null;
-  is_overdue?: boolean;
-  overdue_days?: number;
+  is_overdue?: boolean | null;
+  overdue_days?: number | null;
 }
 
 export interface TaskRevisionDetail {
@@ -219,6 +222,8 @@ export interface DeliveryRepoItem {
   source_branch?: string | null;
   target_branch: string;
   frozen_target_head?: string | null;
+  current_target_head?: string | null;
+  delivery_status?: string | null;
   mr_ref: string | null;
   mr_url?: string | null;
   repo_status: string;

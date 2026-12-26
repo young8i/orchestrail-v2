@@ -228,14 +228,21 @@ describe('真实交付五重区隔、WRITE_UNKNOWN 琥珀锁止与原 MR 四分�
       ],
       blocking_items: [],
     });
-    const onConfirmReal = vi.fn().mockResolvedValue({ delivery_id: 'DEL-1024-2' });
+    const onConfirmReal = vi.fn().mockResolvedValue({
+      decision_id: 'DEC-REAL-1',
+      resolution_id: 'RES-REAL-1',
+      status: 'ACCEPTED',
+      state_version: 19,
+      delivery_id: 'DEL-1024-2',
+      operation_id: 'op-res-1',
+    });
     const onExecuteReal = vi.fn().mockResolvedValue({
       delivery_id: 'DEL-1024-2',
       mode: 'REAL',
       delivery_status: 'ALL_VERIFIED',
       real_remote_writes: 2,
       can_enter_acceptance: true,
-      state_version: 19,
+      state_version: 20,
       repositories: [],
       operation_id: 'op-exec',
     });
@@ -243,7 +250,7 @@ describe('真实交付五重区隔、WRITE_UNKNOWN 琥珀锁止与原 MR 四分�
       delivery_id: 'DEL-1024-2',
       status: 'STOPPED_BEFORE_WRITE',
       real_remote_writes: 0,
-      state_version: 19,
+      state_version: 21,
       operation_id: 'op-stop',
     });
 
@@ -279,6 +286,7 @@ describe('真实交付五重区隔、WRITE_UNKNOWN 琥珀锁止与原 MR 四分�
     });
     expect(onExecuteReal).toHaveBeenCalledWith(
       expect.objectContaining({
+        expected_state_version: 19,
         decision_id: 'DEC-REAL-1',
         preflight_id: 'PRE-REAL-1',
         binding_hash: 'sha256:real-1024',
@@ -289,7 +297,7 @@ describe('真实交付五重区隔、WRITE_UNKNOWN 琥珀锁止与原 MR 四分�
     await user.type(screen.getByTestId('stop-delivery-reason-input'), '需核对配置项');
     await user.click(screen.getByTestId('confirm-stop-before-write-btn'));
     expect(onStop).toHaveBeenCalledWith('DEL-1024-2', {
-      expected_state_version: 18,
+      expected_state_version: 20,
       reason: '需核对配置项',
     });
   });

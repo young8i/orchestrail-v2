@@ -153,7 +153,9 @@ export function TaskDetailTabs({
         <div className="stack-24">
           {taskRetention ? <RetentionNoticeCard retention={taskRetention} /> : null}
           {execution &&
-          execution.confirmed_repos.some((r) => !execution.writable_repos.includes(r))
+          (execution.confirmed_repos ?? []).some(
+            (r) => !(execution.writable_repos ?? []).includes(r),
+          )
             ? renderRepoGrantsPanel()
             : null}
           {taskRetention?.user_access_expired ? null : activeRevision ? (
@@ -350,9 +352,11 @@ export function TaskDetailTabs({
           writeBusy={writeActions.writeBusy}
           writeError={writeActions.writeError}
           onRefreshMergeStatus={async (deliveryId, repoKeys) => {
-            await writeActions.refreshMergeStatus(task.id, deliveryId, {
-              repo_keys: repoKeys ?? null,
-            });
+            await writeActions.refreshMergeStatus(
+              task.id,
+              deliveryId,
+              repoKeys && repoKeys.length > 0 ? { repo_keys: repoKeys } : {},
+            );
           }}
           onRestartService={async (leaseId) => {
             await writeActions.restartAcceptanceService(task.id, {

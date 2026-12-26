@@ -8,6 +8,7 @@ import type {
   StopDeliveryRequest,
   StopDeliveryResponse,
 } from '../api/wave3Types';
+import type { ResolveDecisionResponse } from '../api/writeTypes';
 import { CountdownClock } from './CountdownClock';
 import { hasPreviousMrBlocking } from './PreviousMrBranchCards';
 
@@ -21,10 +22,10 @@ export interface RealDeliveryConfirmPanelProps {
   readOnly: boolean;
   writeBusy: boolean;
   writeError: ApiError | null;
-  onConfirmRealDecision?: (payload: { preflight_id: string; binding_hash: string }) => Promise<{
-    delivery_id?: string | null;
-    expires_at?: string | null;
-  } | void>;
+  onConfirmRealDecision?: (payload: {
+    preflight_id: string;
+    binding_hash: string;
+  }) => Promise<ResolveDecisionResponse | void>;
   onExecuteRealDelivery?: (body: RealDeliveryExecuteRequest) => Promise<RealDeliveryExecuteResponse>;
   onStopDelivery?: (deliveryId: string, body: StopDeliveryRequest) => Promise<StopDeliveryResponse>;
   onRebuildPreflight: () => Promise<void>;
@@ -32,10 +33,10 @@ export interface RealDeliveryConfirmPanelProps {
 }
 
 /**
- * 真实交付强绑定确认与执行控制面板（F-28~F-31、V2-019）：
- * - 工程钴蓝（--accent）主路径，显著承诺「本平台绝不自动合并」且全屏零自动合并按钮；
- * - 展示 24h 批准有效期倒计时、冻结受测提交 SHA 与目标分支 Head；
- * - 支持首次外部写入前 stop 停止与 409 STOP_REQUIRES_RECONCILIATION 安全切入对账提示。
+ * 真实交付强绑定确认与执行控制面板（F-28~F-31、V2-019、对齐 8727f1b）：
+ * - 先 resolve(CONFIRM_REAL_DELIVERY) 获取最新 state_version，再以该版本执行 deliveries/execute，彻底消除 409；
+ * - 严禁跳过确认直接 execute；已签批 APPROVED_PENDING_EXEC 态可复用服务端持久化的绑定 ID 继续执行；
+ * - 工程钴蓝（--accent）主路径，显著承诺「本平台绝不自动合并」且全屏零自动合并按钮。
  */
 export function RealDeliveryConfirmPanel({
   task,
@@ -56,6 +57,7 @@ export function RealDeliveryConfirmPanel({
   const [execResult, setExecResult] = useState<RealDeliveryExecuteResponse | null>(null);
   const [confirmedDeliveryId, setConfirmedDeliveryId] = useState<string | null>(null);
   const [confirmedExpiresAt, setConfirmedExpiresAt] = useState<string | null>(null);
+  const [confirmedStateVersion, setConfirmedStateVersion] = useState<number | null>(null);
   const [showStopForm, setShowStopForm] = useState(false);
   const [stopReason, setStopReason] = useState('');
   const [stopErr, setStopErr] = useState<string | null>(null);
@@ -63,7 +65,8 @@ export function RealDeliveryConfirmPanel({
   const disabled =
     connectionLocked || isViewingHistory || readOnly || !task.can_decide || writeBusy;
 
-  const expectedHash = preflight?.expected_binding_hash ?? decision?.binding_hash ?? '';
+  const expectedHash =
+    preflight?.expected_binding_hash ?? decision?.binding_hash ?? task.delivery_binding_hash ?? '';
   const hasBindingDrift = Boolean(
     preflight && expectedHash && preflight.binding_hash !== expectedHash,
   );
@@ -71,14 +74,30 @@ export function RealDeliveryConfirmPanel({
   const hasWriteUnknown = repositories.some(
     (r) => r.repo_status === 'WRITE_UNKNOWN' || r.repo_status === 'UNKNOWN',
   );
+  const hasInFlight = repositories.some((r) => r.repo_status === 'IN_FLIGHT');
 
-  // 严格使用服务端返回的 decision_id，严禁前端自造 ID
+  const isOpenRealDecision =
+    decision?.decision_type === 'DELIVERY_CONFIRM_REAL' ||
+    decision?.decision_type === 'DELIVERY_CONFIRM';
+  const hasApprovedPendingExec =
+    !isOpenRealDecision &&
+    (task.delivery_status === 'APPROVED_PENDING_EXEC' || Boolean(confirmedDeliveryId)) &&
+    Boolean(
+      (task.delivery_decision_id ?? preflight?.decision_id) &&
+        (task.delivery_preflight_id ?? preflight?.preflight_id) &&
+        (task.delivery_binding_hash ?? preflight?.binding_hash),
+    );
+
+  // 严格使用服务端返回的 decision_id / preflight_id / binding_hash，严禁前端自造 ID
   const resolvedDecisionId =
+    (isOpenRealDecision ? decision?.id : null) ??
     preflight?.decision_id ??
-    (decision?.decision_type === 'DELIVERY_CONFIRM_REAL' ||
-    decision?.decision_type === 'DELIVERY_CONFIRM'
-      ? decision.id
-      : null);
+    task.delivery_decision_id ??
+    null;
+  const resolvedPreflightId = preflight?.preflight_id ?? task.delivery_preflight_id ?? null;
+  const resolvedBindingHash =
+    preflight?.binding_hash ?? task.delivery_binding_hash ?? decision?.binding_hash ?? null;
+
   const activeDeliveryId =
     confirmedDeliveryId ??
     execResult?.delivery_id ??
@@ -87,60 +106,76 @@ export function RealDeliveryConfirmPanel({
     null;
 
   const approvalExpiresAt =
-    confirmedExpiresAt ?? preflight?.expires_at ?? task.approval_expires_at ?? decision?.expires_at ?? null;
-  const effectiveStateVersion = preflight?.state_version ?? task.state_version;
-  const activeChangeCount =
-    (preflight?.repositories ?? repositories).filter((r) => r.action_kind !== 'PLANNED_NOOP')
-      .length;
+    confirmedExpiresAt ??
+    preflight?.expires_at ??
+    task.approval_expires_at ??
+    decision?.expires_at ??
+    null;
+  const activeChangeCount = (preflight?.repositories ?? repositories).filter(
+    (r) => r.action_kind !== 'PLANNED_NOOP',
+  ).length;
 
   const isApprovalExpiredErr = writeError?.code === 'APPROVAL_EXPIRED_24H';
   const isTargetAdvancedErr = writeError?.code === 'TARGET_BRANCH_ADVANCED';
   const isStopNeedsReconcileErr = writeError?.code === 'STOP_REQUIRES_RECONCILIATION';
   const isRealNotEnabledErr = writeError?.code === 'REAL_DELIVERY_NOT_ENABLED';
 
-  const canConfirmAndExecute =
+  const canResolveAndExecute =
     !disabled &&
-    Boolean(preflight) &&
-    Boolean(preflight?.ready) &&
-    Boolean(resolvedDecisionId) &&
     !hasBindingDrift &&
     !hasPrevMrBlock &&
-    !hasWriteUnknown;
+    !hasWriteUnknown &&
+    !hasInFlight &&
+    Boolean(resolvedDecisionId && resolvedPreflightId && resolvedBindingHash) &&
+    ((isOpenRealDecision && Boolean(preflight?.ready) && Boolean(onConfirmRealDecision)) ||
+      hasApprovedPendingExec);
 
   const handleConfirmAndExecute = async () => {
-    if (!preflight || !resolvedDecisionId || !canConfirmAndExecute) return;
-    if (onConfirmRealDecision && decision?.decision_type === 'DELIVERY_CONFIRM_REAL') {
-      const res = await onConfirmRealDecision({
-        preflight_id: preflight.preflight_id,
-        binding_hash: preflight.binding_hash,
-      });
-      if (res && typeof res === 'object') {
-        if (res.delivery_id) setConfirmedDeliveryId(res.delivery_id);
-        if (res.expires_at) setConfirmedExpiresAt(res.expires_at);
-      }
+    if (!canResolveAndExecute || !resolvedDecisionId || !resolvedPreflightId || !resolvedBindingHash) {
+      return;
     }
+    let nextStateVersion = confirmedStateVersion ?? task.state_version;
+    if (isOpenRealDecision) {
+      if (!onConfirmRealDecision) return;
+      const resolved = await onConfirmRealDecision({
+        preflight_id: resolvedPreflightId,
+        binding_hash: resolvedBindingHash,
+      });
+      if (!resolved || typeof resolved.state_version !== 'number') {
+        return;
+      }
+      nextStateVersion = resolved.state_version;
+      setConfirmedStateVersion(resolved.state_version);
+      if (resolved.delivery_id) setConfirmedDeliveryId(resolved.delivery_id);
+      if (resolved.expires_at) setConfirmedExpiresAt(resolved.expires_at);
+    }
+
     if (onExecuteRealDelivery) {
       const exec = await onExecuteRealDelivery({
-        expected_state_version: effectiveStateVersion,
+        expected_state_version: nextStateVersion,
         decision_id: resolvedDecisionId,
-        preflight_id: preflight.preflight_id,
-        binding_hash: preflight.binding_hash,
+        preflight_id: resolvedPreflightId,
+        binding_hash: resolvedBindingHash,
         resume_missing_only: false,
       });
       setExecResult(exec);
       setConfirmedDeliveryId(exec.delivery_id);
+      setConfirmedStateVersion(exec.state_version);
     }
   };
 
   const handleConfirmOnly = async () => {
-    if (!preflight || !onConfirmRealDecision || !canConfirmAndExecute) return;
-    const res = await onConfirmRealDecision({
-      preflight_id: preflight.preflight_id,
-      binding_hash: preflight.binding_hash,
+    if (!isOpenRealDecision || !onConfirmRealDecision || !resolvedPreflightId || !resolvedBindingHash || !canResolveAndExecute) {
+      return;
+    }
+    const resolved = await onConfirmRealDecision({
+      preflight_id: resolvedPreflightId,
+      binding_hash: resolvedBindingHash,
     });
-    if (res && typeof res === 'object') {
-      if (res.delivery_id) setConfirmedDeliveryId(res.delivery_id);
-      if (res.expires_at) setConfirmedExpiresAt(res.expires_at);
+    if (resolved) {
+      if (typeof resolved.state_version === 'number') setConfirmedStateVersion(resolved.state_version);
+      if (resolved.delivery_id) setConfirmedDeliveryId(resolved.delivery_id);
+      if (resolved.expires_at) setConfirmedExpiresAt(resolved.expires_at);
     }
   };
 
@@ -151,10 +186,11 @@ export function RealDeliveryConfirmPanel({
       return;
     }
     setStopErr(null);
-    await onStopDelivery(activeDeliveryId, {
-      expected_state_version: task.state_version,
+    const res = await onStopDelivery(activeDeliveryId, {
+      expected_state_version: confirmedStateVersion ?? task.state_version,
       reason: stopReason.trim(),
     });
+    setConfirmedStateVersion(res.state_version);
     setShowStopForm(false);
     setStopReason('');
   };
@@ -170,11 +206,7 @@ export function RealDeliveryConfirmPanel({
           <span className="badge badge-accent" data-testid="real-mode-badge">
             REAL · 真实受控交付
           </span>
-          <CountdownClock
-            kind="approval"
-            expiresAt={approvalExpiresAt}
-            testId="approval-24h-clock"
-          />
+          <CountdownClock kind="approval" expiresAt={approvalExpiresAt} testId="approval-24h-clock" />
         </div>
         {preflight?.reused_checks_from_stop_or_expiry ? (
           <span className="badge badge-ok" data-testid="reused-checks-badge">
@@ -216,12 +248,7 @@ export function RealDeliveryConfirmPanel({
             {writeError?.details?.expired_at ? ` · 截止 ${writeError.details.expired_at}` : ''}
           </div>
           <div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={disabled}
-              onClick={() => void onRebuildPreflight()}
-            >
+            <button type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={() => void onRebuildPreflight()}>
               重新预检并生成交付待办
             </button>
           </div>
@@ -245,11 +272,7 @@ export function RealDeliveryConfirmPanel({
           </div>
           {onRefreshState ? (
             <div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void onRefreshState()}
-              >
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void onRefreshState()}>
                 刷新最新状态并按影响处理
               </button>
             </div>
@@ -268,9 +291,9 @@ export function RealDeliveryConfirmPanel({
         </div>
       ) : null}
 
-      {preflight && !resolvedDecisionId ? (
+      {preflight && !isOpenRealDecision && !hasApprovedPendingExec ? (
         <div className="callout-strip" data-testid="missing-real-decision-id-notice">
-          当前预检未绑定服务端 <span className="mono">decision_id</span>（严禁前端自造 ID），请点击「重建预检绑定」生成有效待办。
+          当前缺少有效的服务端交付确认待办（严禁跳过确认直接执行或前端自造 ID），请先刷新或点击「重建预检绑定」。
         </div>
       ) : null}
 
@@ -279,20 +302,22 @@ export function RealDeliveryConfirmPanel({
           type="button"
           className="btn btn-primary btn-sm"
           data-testid="execute-real-delivery-btn"
-          disabled={!canConfirmAndExecute}
+          disabled={!canResolveAndExecute}
           onClick={() => void handleConfirmAndExecute()}
         >
           {writeBusy
             ? '正在执行受控真实交付...'
-            : `确认真实交付 ${activeChangeCount || 1} 个仓库并生成 MR`}
+            : hasApprovedPendingExec
+              ? `执行已批准真实交付（${activeChangeCount || 1} 个仓库）`
+              : `确认真实交付 ${activeChangeCount || 1} 个仓库并生成 MR`}
         </button>
 
-        {onConfirmRealDecision && decision?.decision_type === 'DELIVERY_CONFIRM_REAL' ? (
+        {isOpenRealDecision && onConfirmRealDecision ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             data-testid="approve-real-only-btn"
-            disabled={!canConfirmAndExecute}
+            disabled={!canResolveAndExecute}
             onClick={() => void handleConfirmOnly()}
           >
             仅签署 24h 交付批准（暂缓推送）
@@ -341,11 +366,7 @@ export function RealDeliveryConfirmPanel({
             >
               确认停止本轮真实交付
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowStopForm(false)}
-            >
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowStopForm(false)}>
               取消
             </button>
           </div>

@@ -19,6 +19,7 @@ import type {
   StopDeliveryResponse,
   TerminatePartialDeliveryRequest,
 } from '../api/wave3Types';
+import type { ResolveDecisionResponse } from '../api/writeTypes';
 import { DeliveryPreflightDetails } from './DeliveryPreflightDetails';
 import { GuardBanner } from './GuardBanner';
 import { PartialDeliveryRecoveryCard } from './PartialDeliveryRecoveryCard';
@@ -37,10 +38,10 @@ export interface DeliveryPreflightPanelProps {
   writeError: ApiError | null;
   onRunPreflight: (expectedStateVersion?: number) => Promise<DeliveryPreflightResponse>;
   onExecuteSimulation: (body: SimulateDeliveryRequest) => Promise<SimulateDeliveryResponse>;
-  onConfirmRealDecision?: (payload: { preflight_id: string; binding_hash: string }) => Promise<{
-    delivery_id?: string | null;
-    expires_at?: string | null;
-  } | void>;
+  onConfirmRealDecision?: (payload: {
+    preflight_id: string;
+    binding_hash: string;
+  }) => Promise<ResolveDecisionResponse | void>;
   onExecuteRealDelivery?: (body: RealDeliveryExecuteRequest) => Promise<RealDeliveryExecuteResponse>;
   onStopDelivery?: (deliveryId: string, body: StopDeliveryRequest) => Promise<StopDeliveryResponse>;
   onTerminatePartial?: (deliveryId: string, body: TerminatePartialDeliveryRequest) => Promise<void>;
@@ -101,17 +102,28 @@ export function DeliveryPreflightPanel({
   );
   const isBindingInvalidatedErr = writeError?.code === 'APPROVAL_BINDING_INVALIDATED';
 
-  // 严格使用服务端返回的 decision_id，严禁前端构造 DEC-SIM-* / DEC-REAL-*
+  // 严格使用服务端返回的 decision_id / preflight_id / binding_hash，彻底杜绝任何前端占位值（如 PRE-ACTIVE）
+  const activeDeliveryId =
+    task.active_delivery_id ?? repositories.find((r) => r.delivery_id)?.delivery_id ?? null;
+  const activeDeliveryRepos = activeDeliveryId
+    ? repositories.filter((r) => !r.delivery_id || r.delivery_id === activeDeliveryId)
+    : repositories;
+
   const resolvedDecisionId =
     preflight?.decision_id ??
+    task.delivery_decision_id ??
     (decision?.decision_type === 'DELIVERY_CONFIRM_SIMULATION' ||
     decision?.decision_type === 'DELIVERY_CONFIRM_REAL' ||
     decision?.decision_type === 'DELIVERY_CONFIRM'
       ? decision.id
       : null);
+  const resolvedPreflightId = preflight?.preflight_id ?? task.delivery_preflight_id ?? null;
+  const resolvedBindingHash =
+    preflight?.binding_hash ?? task.delivery_binding_hash ?? decision?.binding_hash ?? null;
   const effectiveStateVersion = preflight?.state_version ?? task.state_version;
-  const activeDeliveryId =
-    task.active_delivery_id ?? repositories.find((r) => r.delivery_id)?.delivery_id ?? null;
+  const canResumeMissing = Boolean(
+    resolvedDecisionId && resolvedPreflightId && resolvedBindingHash && onExecuteRealDelivery,
+  );
 
   const handleReadPreflight = async () => {
     setPreflight(await onRunPreflight());
@@ -134,14 +146,14 @@ export function DeliveryPreflightPanel({
   };
 
   const handleResumeMissingRepos = async (missingRepoKeys: string[]) => {
-    if (!onExecuteRealDelivery || !resolvedDecisionId) return;
-    const pfId = preflight?.preflight_id ?? `PRE-ACTIVE-${task.id}`;
-    const bHash = preflight?.binding_hash ?? decision?.binding_hash ?? '';
+    if (!onExecuteRealDelivery || !resolvedDecisionId || !resolvedPreflightId || !resolvedBindingHash) {
+      return;
+    }
     await onExecuteRealDelivery({
       expected_state_version: task.state_version,
       decision_id: resolvedDecisionId,
-      preflight_id: pfId,
-      binding_hash: bHash,
+      preflight_id: resolvedPreflightId,
+      binding_hash: resolvedBindingHash,
       resume_missing_only: true,
       repo_keys: missingRepoKeys,
     });
@@ -169,15 +181,16 @@ export function DeliveryPreflightPanel({
         <PartialDeliveryRecoveryCard
           task={task}
           deliveryId={activeDeliveryId}
-          repositories={repositories}
+          repositories={activeDeliveryRepos}
           approvalExpiresAt={preflight?.expires_at ?? task.approval_expires_at ?? decision?.expires_at}
-          canResumeMissing={Boolean(resolvedDecisionId && onExecuteRealDelivery)}
+          canResumeMissing={canResumeMissing}
           connectionLocked={connectionLocked}
           isViewingHistory={isViewingHistory}
           readOnly={readOnly}
           writeBusy={writeBusy}
           onResumeMissingRepos={handleResumeMissingRepos}
           onTerminatePartial={onTerminatePartial}
+          onRefreshState={onRefreshState}
         />
       ) : null}
 
@@ -337,7 +350,7 @@ export function DeliveryPreflightPanel({
           task={task}
           decision={decision}
           preflight={preflight}
-          repositories={repositories}
+          repositories={activeDeliveryRepos}
           connectionLocked={connectionLocked}
           isViewingHistory={isViewingHistory}
           readOnly={readOnly}

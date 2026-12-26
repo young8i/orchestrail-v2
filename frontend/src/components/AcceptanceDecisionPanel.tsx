@@ -94,7 +94,7 @@ export function AcceptanceDecisionPanel({
       workspace.acceptance_todo_version,
       'ACCEPT_PASS',
       undefined,
-      acceptanceNote.trim() ? { acceptance_note: acceptanceNote.trim() } : {},
+      acceptanceNote.trim() ? { acceptance_note: acceptanceNote.trim() } : undefined,
     );
   };
 
