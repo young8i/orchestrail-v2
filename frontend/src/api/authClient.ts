@@ -145,9 +145,10 @@ function extract401ErrorInfo(body: Me401AuthPayload | null) {
 
 function buildUnauthenticatedSession(params: {
   milestone: string;
-  loginUrl: string;
+  loginUrl: string | null;
   sandboxAuthAllowed: boolean;
   authProviderMode: string;
+  oidcConfigured?: boolean;
   code?: string | null;
   message?: string | null;
 }): AuthSession {
@@ -162,6 +163,7 @@ function buildUnauthenticatedSession(params: {
     loginUrl: params.loginUrl,
     sandboxAuthAllowed: params.sandboxAuthAllowed,
     authProviderMode: params.authProviderMode,
+    oidcConfigured: params.oidcConfigured ?? Boolean(params.loginUrl),
     unauthenticatedCode: params.code ?? 'UNAUTHENTICATED',
     unauthenticatedMessage: params.message ?? null,
   };
@@ -266,6 +268,7 @@ export class DefaultAuthClient implements AuthClient {
           loginUrl: policy.loginUrl,
           sandboxAuthAllowed: policy.sandboxAuthAllowed,
           authProviderMode: policy.authProviderMode,
+          oidcConfigured: policy.oidcConfigured,
           code: errInfo.code,
           message: errInfo.message,
         });
@@ -317,9 +320,13 @@ export class DefaultAuthClient implements AuthClient {
   async logout(): Promise<AuthSession> {
     const prev = {
       milestone: this.session.milestone || 'V2-1',
-      loginUrl: this.session.loginUrl || OIDC_START_URL,
+      loginUrl:
+        this.session.authProviderMode === 'oidc_only' && this.session.oidcConfigured === false
+          ? null
+          : this.session.loginUrl ?? OIDC_START_URL,
       sandboxAuthAllowed: this.session.sandboxAuthAllowed ?? true,
       authProviderMode: this.session.authProviderMode ?? 'sandbox',
+      oidcConfigured: this.session.oidcConfigured,
     };
     clearPostLoginReturnPath();
     try {

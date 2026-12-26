@@ -75,6 +75,87 @@ describe('Wave 3B: 企业 OIDC 生产登录态、回调错误引导与 ?task= �
     expect(screen.getByTestId('oidc-login-link')).toHaveAttribute('href', '/v2/auth/oidc/start');
   });
 
+  it.each([
+    { label: 'null', loginUrl: null, oidcLoginUrl: null },
+    { label: 'empty string', loginUrl: '', oidcLoginUrl: '' },
+    { label: 'missing', loginUrl: undefined, oidcLoginUrl: undefined },
+  ])(
+    'oidc_only + allow_sandbox_auth=false 且 login_url/oidc_login_url 为 $label 时严禁回填默认地址并禁用登录按钮',
+    async ({ loginUrl, oidcLoginUrl }) => {
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+        if (url === '/v2/me') {
+          return jsonResponse(
+            {
+              error: {
+                code: 'UNAUTHENTICATED',
+                message: '请登录或重新验证会话',
+                retryable: false,
+                details: {
+                  auth_mode: 'oidc_only',
+                  allow_sandbox_auth: false,
+                  ...(loginUrl !== undefined ? { login_url: loginUrl } : {}),
+                  ...(oidcLoginUrl !== undefined ? { oidc_login_url: oidcLoginUrl } : {}),
+                },
+              },
+            },
+            401,
+          );
+        }
+        if (url === '/v2/health') {
+          return jsonResponse({
+            status: 'ok',
+            milestone: 'V2-3',
+            mode: 'CONTROL_PLANE',
+            git_delivery_integration: 'builtin-git-cli+internal-gitlab-rest',
+            external_mcp_required: false,
+            real_delivery_enabled: false,
+            allow_sandbox_auth: false,
+            auth_mode: 'oidc_only',
+            ...(oidcLoginUrl !== undefined ? { oidc_login_url: oidcLoginUrl } : {}),
+          });
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const authClient = new DefaultAuthClient({ fetchImpl: fetchMock });
+      const session = await authClient.resolveSession();
+
+      expect(session.authenticated).toBe(false);
+      expect(session.sandboxAuthAllowed).toBe(false);
+      expect(session.authProviderMode).toBe('oidc_only');
+      expect(session.oidcConfigured).toBe(false);
+      expect(session.loginUrl).toBeNull();
+      expect(buildOidcStartHref(session.loginUrl, '/?task=TASK-1024')).toBeNull();
+
+      render(
+        <UnauthenticatedView
+          authSession={session}
+          authBusy={false}
+          authError={null}
+          onLoginWithCookie={vi.fn()}
+          onRefresh={vi.fn()}
+        />,
+      );
+
+      expect(screen.queryByTestId('sandbox-login-panel')).toBeNull();
+      expect(document.querySelectorAll('[data-cookie-login]').length).toBe(0);
+      expect(screen.getByTestId('oidc-unconfigured-banner')).toHaveTextContent(
+        '企业登录服务未配置，请联系平台管理员',
+      );
+      expect(screen.getByTestId('oidc-unconfigured-notice')).toHaveTextContent(
+        '企业登录服务未配置，请联系平台管理员',
+      );
+
+      const loginBtn = screen.getByTestId('oidc-login-link');
+      const reloginBtn = screen.getByTestId('oidc-relogin-btn');
+      expect(loginBtn).toBeDisabled();
+      expect(reloginBtn).toBeDisabled();
+      expect(loginBtn).not.toHaveAttribute('href');
+      expect(reloginBtn).not.toHaveAttribute('href');
+      expect(document.body.innerHTML).not.toContain('/v2/auth/oidc/start');
+    },
+  );
+
   it('开发沙箱模式（allow_sandbox_auth=true）下保留快捷账号按钮', async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url === '/v2/me') return jsonResponse({ error: { code: 'UNAUTHENTICATED' } }, 401);

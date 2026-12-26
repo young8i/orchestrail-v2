@@ -40,9 +40,10 @@ export interface AuthSession {
   milestone: string;
   serverTime?: string | null;
   authenticated: boolean;
-  loginUrl: string;
+  loginUrl: string | null;
   sandboxAuthAllowed?: boolean;
-  authProviderMode?: 'oidc' | 'sandbox' | string;
+  authProviderMode?: 'oidc' | 'oidc_only' | 'sandbox' | string;
+  oidcConfigured?: boolean;
   unauthenticatedCode?: string | null;
   unauthenticatedMessage?: string | null;
 }
@@ -70,7 +71,7 @@ export interface HealthResponse {
   sandbox_auth_enabled?: boolean;
   auth_mode?: 'oidc' | 'sandbox' | 'oidc_only' | string;
   oidc_configured?: boolean;
-  oidc_login_url?: string;
+  oidc_login_url?: string | null;
   infra_readiness_enabled?: boolean;
 }
 

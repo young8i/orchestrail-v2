@@ -65,7 +65,10 @@ export function useWorkspaceAuth({
         roles: [],
         capabilities: { ...EMPTY_CAPABILITIES },
         authenticated: false,
-        loginUrl: prev.loginUrl || OIDC_START_URL,
+        loginUrl:
+          prev.authProviderMode === 'oidc_only' && prev.oidcConfigured === false
+            ? null
+            : prev.loginUrl ?? OIDC_START_URL,
         unauthenticatedCode: err.code || 'SESSION_EXPIRED',
         unauthenticatedMessage: err.userMessage,
       }));
@@ -135,9 +138,13 @@ export function useWorkspaceAuth({
         milestone: prev.milestone || 'V2-1',
         serverTime: null,
         authenticated: false,
-        loginUrl: prev.loginUrl || OIDC_START_URL,
+        loginUrl:
+          prev.authProviderMode === 'oidc_only' && prev.oidcConfigured === false
+            ? null
+            : prev.loginUrl ?? OIDC_START_URL,
         sandboxAuthAllowed: prev.sandboxAuthAllowed,
         authProviderMode: prev.authProviderMode,
+        oidcConfigured: prev.oidcConfigured,
         unauthenticatedCode: 'UNAUTHENTICATED',
         unauthenticatedMessage: null,
       }));

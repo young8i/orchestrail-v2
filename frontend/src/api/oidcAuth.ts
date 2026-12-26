@@ -23,41 +23,27 @@ const CALLBACK_CLEANUP_PARAMS = [
   'session_state',
 ] as const;
 
-export interface Me401AuthPayload {
-  login_url?: string;
+interface AuthDetailFields {
+  login_url?: string | null;
+  oidc_login_url?: string | null;
   auth_mode?: string;
   allow_sandbox_auth?: boolean;
   sandbox_auth_enabled?: boolean;
+  [key: string]: unknown;
+}
+
+export interface Me401AuthPayload extends AuthDetailFields {
   code?: string;
   message?: string;
-  error?: {
-    code?: string;
-    message?: string;
-    details?: {
-      login_url?: string;
-      auth_mode?: string;
-      allow_sandbox_auth?: boolean;
-      sandbox_auth_enabled?: boolean;
-      [key: string]: unknown;
-    };
-  };
-  detail?:
-    | string
-    | {
-        code?: string;
-        message?: string;
-        login_url?: string;
-        auth_mode?: string;
-        allow_sandbox_auth?: boolean;
-        sandbox_auth_enabled?: boolean;
-        [key: string]: unknown;
-      };
+  error?: { code?: string; message?: string; details?: AuthDetailFields };
+  detail?: string | ({ code?: string; message?: string } & AuthDetailFields);
 }
 
 export interface SandboxAuthPolicy {
   sandboxAuthAllowed: boolean;
-  authProviderMode: 'oidc' | 'sandbox';
-  loginUrl: string;
+  authProviderMode: 'oidc' | 'oidc_only' | 'sandbox';
+  loginUrl: string | null;
+  oidcConfigured: boolean;
 }
 
 export interface OidcCallbackError {
@@ -138,16 +124,13 @@ export function describeAuthErrorForLogin(
 export function parseOidcCallbackErrorFromSearch(search: string): OidcCallbackError | null {
   if (!search) return null;
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
-  const rawCode =
-    params.get('oidc_error') ?? params.get('error_code') ?? params.get('error') ?? null;
+  const rawCode = params.get('oidc_error') ?? params.get('error_code') ?? params.get('error') ?? null;
   if (!rawCode || !rawCode.trim()) return null;
   const rawDesc = params.get('oidc_error_description') ?? params.get('error_description') ?? null;
   return describeAuthErrorForLogin(rawCode, rawDesc);
 }
 
-/**
- * 清理 URL 中的 OIDC 回调错误及临时 state/code 参数，保留 ?view= 与 ?task= 深链。
- */
+/** 清理 URL 中的 OIDC 回调错误及临时 state/code 参数，保留 ?view= 与 ?task= 深链。 */
 export function cleanOidcCallbackUrlParams(): void {
   if (typeof window === 'undefined') return;
   const params = new URLSearchParams(window.location.search);
@@ -169,9 +152,6 @@ export function cleanOidcCallbackUrlParams(): void {
   }
 }
 
-/**
- * 读取并一次性清理 URL 中的 OIDC 回调错误及临时 state/code 参数，保留 ?view= 与 ?task= 深链。
- */
 export function extractAndCleanOidcCallbackError(): OidcCallbackError | null {
   if (typeof window === 'undefined') return null;
   const parsed = parseOidcCallbackErrorFromSearch(window.location.search);
@@ -179,9 +159,7 @@ export function extractAndCleanOidcCallbackError(): OidcCallbackError | null {
   return parsed;
 }
 
-/**
- * 仅允许同源相对路径（必须以单斜杠 / 开头、不含协议/双斜杠/控制字符），并只保留安全路由白名单参数。
- */
+/** 仅允许 SPA 根路径同源相对地址，并仅保留安全白名单参数 view / task。 */
 export function sanitizeSameOriginReturnPath(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -191,17 +169,14 @@ export function sanitizeSameOriginReturnPath(raw: string | null | undefined): st
   const qIndex = trimmed.indexOf('?');
   const pathPart = qIndex >= 0 ? trimmed.slice(0, qIndex) : trimmed;
   const queryPart = qIndex >= 0 ? trimmed.slice(qIndex + 1).split('#')[0] ?? '' : '';
-  if (pathPart.includes(':')) return null;
+  if (pathPart !== '' && pathPart !== '/') return null;
 
   const params = new URLSearchParams(queryPart);
   const taskRaw = params.get('task')?.trim() ?? '';
   const taskId = /^[A-Za-z0-9._-]{1,64}$/.test(taskRaw) ? taskRaw : null;
   const viewRaw = params.get('view')?.trim() ?? '';
   const view: NavView | null = VALID_NAV_VIEWS.has(viewRaw) ? (viewRaw as NavView) : null;
-
-  if (!taskId && (!view || view === 'workbench')) {
-    return null;
-  }
+  if (!taskId && (!view || view === 'workbench')) return null;
 
   const cleanParams = new URLSearchParams();
   if (taskId) {
@@ -210,8 +185,7 @@ export function sanitizeSameOriginReturnPath(raw: string | null | undefined): st
   } else if (view) {
     cleanParams.set('view', view);
   }
-  const cleanPath = pathPart === '' ? '/' : pathPart;
-  return `${cleanPath}?${cleanParams.toString()}`;
+  return `/?${cleanParams.toString()}`;
 }
 
 export function savePostLoginReturnPath(rawPath?: string | null): string | null {
@@ -222,7 +196,7 @@ export function savePostLoginReturnPath(rawPath?: string | null): string | null 
   try {
     window.sessionStorage.setItem(POST_LOGIN_RETURN_STORAGE_KEY, safePath);
   } catch {
-    // ignore storage quota/privacy mode errors
+    // ignore storage errors
   }
   return safePath;
 }
@@ -266,20 +240,25 @@ export function consumePostLoginReturnPath(): {
   return { path: safePath, view, taskId };
 }
 
-export function sanitizeSafeLoginUrl(rawUrl: string | null | undefined): string {
-  if (!rawUrl) return OIDC_START_URL;
+export function sanitizeExplicitLoginUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
   const trimmed = rawUrl.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !/[\\\r\n]/.test(trimmed)) {
     return trimmed;
   }
-  return OIDC_START_URL;
+  return null;
+}
+
+export function sanitizeSafeLoginUrl(rawUrl: string | null | undefined): string {
+  return sanitizeExplicitLoginUrl(rawUrl) ?? OIDC_START_URL;
 }
 
 export function buildOidcStartHref(
   loginUrl: string | null | undefined,
   returnPath?: string | null,
-): string {
-  const safeBase = sanitizeSafeLoginUrl(loginUrl);
+): string | null {
+  const safeBase = sanitizeExplicitLoginUrl(loginUrl);
+  if (!safeBase) return null;
   const safeNext = sanitizeSameOriginReturnPath(returnPath);
   if (!safeNext) return safeBase;
   const sep = safeBase.includes('?') ? '&' : '?';
@@ -287,13 +266,9 @@ export function buildOidcStartHref(
   return `${safeBase}${sep}next=${encodeURIComponent(safeNext)}`;
 }
 
-function readExplicitSandboxFlag(
-  me401?: Me401AuthPayload | null,
-  health?: HealthResponse | null,
-): boolean | null {
-  const detailObj =
-    me401?.detail && typeof me401.detail === 'object' ? me401.detail : undefined;
-  const candidates = [
+function readExplicitSandboxFlag(me401?: Me401AuthPayload | null, health?: HealthResponse | null): boolean | null {
+  const detailObj = me401?.detail && typeof me401.detail === 'object' ? me401.detail : undefined;
+  for (const flag of [
     me401?.allow_sandbox_auth,
     me401?.sandbox_auth_enabled,
     me401?.error?.details?.allow_sandbox_auth,
@@ -302,67 +277,81 @@ function readExplicitSandboxFlag(
     detailObj?.sandbox_auth_enabled,
     health?.allow_sandbox_auth,
     health?.sandbox_auth_enabled,
-  ];
-  for (const flag of candidates) {
+  ]) {
     if (typeof flag === 'boolean') return flag;
   }
   return null;
 }
 
-function readAuthModeSignal(
-  me401?: Me401AuthPayload | null,
-  health?: HealthResponse | null,
-): string | null {
-  const detailObj =
-    me401?.detail && typeof me401.detail === 'object' ? me401.detail : undefined;
-  const candidates = [
+function readAuthModeSignal(me401?: Me401AuthPayload | null, health?: HealthResponse | null): string | null {
+  const detailObj = me401?.detail && typeof me401.detail === 'object' ? me401.detail : undefined;
+  for (const mode of [
     me401?.auth_mode,
     me401?.error?.details?.auth_mode,
     detailObj?.auth_mode,
     health?.auth_mode,
-  ];
-  for (const mode of candidates) {
+  ]) {
     if (typeof mode === 'string' && mode.trim()) return mode.trim().toLowerCase();
   }
   return null;
 }
 
+function readExplicitLoginUrl(me401?: Me401AuthPayload | null, health?: HealthResponse | null): string | null {
+  const detailObj = me401?.detail && typeof me401.detail === 'object' ? me401.detail : undefined;
+  for (const raw of [
+    me401?.login_url,
+    me401?.oidc_login_url,
+    me401?.error?.details?.login_url,
+    me401?.error?.details?.oidc_login_url,
+    detailObj?.login_url,
+    detailObj?.oidc_login_url,
+    health?.oidc_login_url,
+  ]) {
+    const safe = sanitizeExplicitLoginUrl(raw);
+    if (safe) return safe;
+  }
+  return null;
+}
+
 /**
- * 判断当前是否允许展示本地开发沙箱快捷登录按钮：
- * - 任一权威信号（/v2/me 401 或 /v2/health）指示 allow_sandbox_auth === false / auth_mode === 'oidc' / 生产非 dev 模式 -> 严禁展示沙箱按钮；
- * - 仅在本地 dev 沙箱或旧版 dev 后端缺省时保留沙箱快捷账号入口。
+ * 判断认证模式与 OIDC 登录入口：
+ * - auth_mode === 'oidc_only' 且禁沙箱且未配置 login_url/oidc_login_url：绝不回填默认 /v2/auth/oidc/start；
+ * - auth_mode === 'oidc' 或提供非空登录入口：正常启用企业 OIDC 登录；
+ * - dev/sandbox 或旧后端缺省时保留沙箱快捷登录。
  */
 export function resolveSandboxAuthPolicy(
   me401?: Me401AuthPayload | null,
   health?: HealthResponse | null,
 ): SandboxAuthPolicy {
-  const detailObj =
-    me401?.detail && typeof me401.detail === 'object' ? me401.detail : undefined;
-  const loginUrl = sanitizeSafeLoginUrl(
-    me401?.login_url ??
-      me401?.error?.details?.login_url ??
-      detailObj?.login_url ??
-      health?.oidc_login_url ??
-      OIDC_START_URL,
-  );
-
+  const explicitLoginUrl = readExplicitLoginUrl(me401, health);
   const explicitFlag = readExplicitSandboxFlag(me401, health);
+  const authMode = readAuthModeSignal(me401, health);
+
+  if (authMode === 'oidc_only' && explicitFlag !== true) {
+    return {
+      sandboxAuthAllowed: false,
+      authProviderMode: 'oidc_only',
+      loginUrl: explicitLoginUrl,
+      oidcConfigured: Boolean(explicitLoginUrl),
+    };
+  }
+
+  const fallbackLoginUrl = explicitLoginUrl ?? OIDC_START_URL;
+
   if (explicitFlag !== null) {
     return {
       sandboxAuthAllowed: explicitFlag,
       authProviderMode: explicitFlag ? 'sandbox' : 'oidc',
-      loginUrl,
+      loginUrl: fallbackLoginUrl,
+      oidcConfigured: true,
     };
   }
 
-  const authMode = readAuthModeSignal(me401, health);
-  if (authMode) {
-    if (authMode === 'oidc' || authMode === 'oidc_only' || authMode === 'enterprise_oidc') {
-      return { sandboxAuthAllowed: false, authProviderMode: 'oidc', loginUrl };
-    }
-    if (authMode === 'sandbox' || authMode === 'dev_sandbox' || authMode === 'dev') {
-      return { sandboxAuthAllowed: true, authProviderMode: 'sandbox', loginUrl };
-    }
+  if (authMode === 'oidc' || authMode === 'enterprise_oidc') {
+    return { sandboxAuthAllowed: false, authProviderMode: 'oidc', loginUrl: fallbackLoginUrl, oidcConfigured: true };
+  }
+  if (authMode === 'sandbox' || authMode === 'dev_sandbox' || authMode === 'dev') {
+    return { sandboxAuthAllowed: true, authProviderMode: 'sandbox', loginUrl: fallbackLoginUrl, oidcConfigured: true };
   }
 
   const healthMode = (health?.mode ?? '').trim().toLowerCase();
@@ -372,8 +361,8 @@ export function resolveSandboxAuthPolicy(
     !healthMode.includes('dev') &&
     !healthMode.includes('sandbox')
   ) {
-    return { sandboxAuthAllowed: false, authProviderMode: 'oidc', loginUrl };
+    return { sandboxAuthAllowed: false, authProviderMode: 'oidc', loginUrl: fallbackLoginUrl, oidcConfigured: true };
   }
 
-  return { sandboxAuthAllowed: true, authProviderMode: 'sandbox', loginUrl };
+  return { sandboxAuthAllowed: true, authProviderMode: 'sandbox', loginUrl: fallbackLoginUrl, oidcConfigured: true };
 }

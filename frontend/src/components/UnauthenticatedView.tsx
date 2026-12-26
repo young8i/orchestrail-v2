@@ -5,6 +5,7 @@ import {
   describeAuthErrorForLogin,
   readPostLoginReturnPath,
   resolveSandboxAuthPolicy,
+  sanitizeExplicitLoginUrl,
   sanitizeSameOriginReturnPath,
   savePostLoginReturnPath,
   type OidcCallbackError,
@@ -38,11 +39,29 @@ export function UnauthenticatedView({
   onLoginWithCookie,
   onRefresh,
 }: UnauthenticatedViewProps) {
-  const healthPolicy = resolveSandboxAuthPolicy(null, health);
+  const healthPolicy = health ? resolveSandboxAuthPolicy(null, health) : null;
   const sandboxAuthAllowed =
     authSession.sandboxAuthAllowed !== undefined
-      ? authSession.sandboxAuthAllowed && (health ? healthPolicy.sandboxAuthAllowed : true)
-      : healthPolicy.sandboxAuthAllowed;
+      ? authSession.sandboxAuthAllowed && (healthPolicy ? healthPolicy.sandboxAuthAllowed : true)
+      : (healthPolicy?.sandboxAuthAllowed ?? true);
+
+  const effectiveMode = (
+    authSession.authProviderMode ??
+    healthPolicy?.authProviderMode ??
+    (sandboxAuthAllowed ? 'sandbox' : 'oidc')
+  ).toLowerCase();
+
+  const explicitSessionUrl = sanitizeExplicitLoginUrl(authSession.loginUrl);
+  const explicitHealthUrl = sanitizeExplicitLoginUrl(healthPolicy?.loginUrl);
+  const isOidcOnlyUnconfigured =
+    !sandboxAuthAllowed &&
+    (effectiveMode === 'oidc_only' || authSession.oidcConfigured === false) &&
+    !explicitSessionUrl &&
+    !explicitHealthUrl;
+
+  const baseLoginUrl = isOidcOnlyUnconfigured
+    ? null
+    : (explicitSessionUrl ?? explicitHealthUrl ?? OIDC_START_URL);
 
   const currentUrlPath =
     typeof window !== 'undefined'
@@ -50,9 +69,7 @@ export function UnauthenticatedView({
       : null;
   const returnPath = currentUrlPath ?? readPostLoginReturnPath();
   const returnTaskId = extractTaskFromReturnPath(returnPath);
-
-  const baseLoginUrl = authSession.loginUrl || healthPolicy.loginUrl || OIDC_START_URL;
-  const oidcHref = buildOidcStartHref(baseLoginUrl, returnPath);
+  const oidcHref = baseLoginUrl ? buildOidcStartHref(baseLoginUrl, returnPath) : null;
 
   const effectiveErrorCode =
     oidcCallbackError?.code ?? authError?.code ?? authSession.unauthenticatedCode ?? 'UNAUTHENTICATED';
@@ -87,7 +104,9 @@ export function UnauthenticatedView({
             <span>
               {sandboxAuthAllowed
                 ? '同源 HttpOnly Cookie 会话鉴权 · 未认证默认拒绝访问'
-                : '企业统一身份认证（OIDC）生产模式 · 已关闭开发沙箱登录'}
+                : isOidcOnlyUnconfigured
+                  ? '企业统一身份认证（OIDC）生产模式 · 企业登录服务未配置'
+                  : '企业统一身份认证（OIDC）生产模式 · 已关闭开发沙箱登录'}
             </span>
           </div>
         </div>
@@ -95,29 +114,44 @@ export function UnauthenticatedView({
 
       <GuardBanner
         variant="error"
-        code={effectiveErrorCode}
+        code={isOidcOnlyUnconfigured ? 'OIDC_NOT_CONFIGURED' : effectiveErrorCode}
         title={
-          isCallbackOrExpiredFailure
-            ? effectiveErrorDesc.title
-            : '未登录或会话已过期（HTTP 401）'
+          isOidcOnlyUnconfigured
+            ? '企业登录服务未配置，请联系平台管理员'
+            : isCallbackOrExpiredFailure
+              ? effectiveErrorDesc.title
+              : '未登录或会话已过期（HTTP 401）'
         }
         description={
-          isCallbackOrExpiredFailure
-            ? effectiveErrorDesc.guidance
-            : sandboxAuthAllowed
-              ? '请通过企业 OIDC 或本地开发沙箱同源 Cookie 登录入口建立有效会话；登出或会话失效时已自动清空页面内存中的受限任务数据。'
-              : '请使用企业统一身份认证（OIDC）建立有效会话；会话失效或登出时已自动清空页面内存中的受限任务数据。'
+          isOidcOnlyUnconfigured
+            ? '当前生产环境已关闭开发沙箱登录（oidc_only）且尚未配置企业统一身份认证入口，系统不会自动跳转默认登录地址；请联系平台管理员完成企业 OIDC 配置后重新校验。'
+            : isCallbackOrExpiredFailure
+              ? effectiveErrorDesc.guidance
+              : sandboxAuthAllowed
+                ? '请通过企业 OIDC 或本地开发沙箱同源 Cookie 登录入口建立有效会话；登出或会话失效时已自动清空页面内存中的受限任务数据。'
+                : '请使用企业统一身份认证（OIDC）建立有效会话；会话失效或登出时已自动清空页面内存中的受限任务数据。'
         }
         action={
           <>
-            <a
-              className="btn btn-primary btn-sm"
-              href={oidcHref}
-              onClick={handleOidcClick}
-              data-testid="oidc-relogin-btn"
-            >
-              重新使用企业身份登录 ↗
-            </a>
+            {oidcHref ? (
+              <a
+                className="btn btn-primary btn-sm"
+                href={oidcHref}
+                onClick={handleOidcClick}
+                data-testid="oidc-relogin-btn"
+              >
+                重新使用企业身份登录 ↗
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled
+                data-testid="oidc-relogin-btn"
+              >
+                企业登录服务未配置
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -128,7 +162,13 @@ export function UnauthenticatedView({
             </button>
           </>
         }
-        testId={isCallbackOrExpiredFailure ? 'oidc-error-banner' : 'unauthenticated-guard-banner'}
+        testId={
+          isOidcOnlyUnconfigured
+            ? 'oidc-unconfigured-banner'
+            : isCallbackOrExpiredFailure
+              ? 'oidc-error-banner'
+              : 'unauthenticated-guard-banner'
+        }
       />
 
       {authError &&
@@ -153,11 +193,21 @@ export function UnauthenticatedView({
         >
           <div className="stack-8">
             <h2 className="section-title">企业统一身份认证（OIDC）登录</h2>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-              当前环境运行于纯企业 OIDC 生产鉴权模式，已彻底隐藏开发沙箱快捷登录。点击下方入口将通过同源{' '}
-              <span className="mono">{baseLoginUrl}</span> 发起安全认证（服务端校验{' '}
-              <span className="mono">state</span> 并签发 <span className="mono">HttpOnly SameSite=Lax</span> 会话 Cookie）。
-            </p>
+            {isOidcOnlyUnconfigured ? (
+              <p
+                style={{ margin: 0, fontSize: 13, color: 'var(--danger)' }}
+                data-testid="oidc-unconfigured-notice"
+              >
+                企业登录服务未配置，请联系平台管理员（当前环境为{' '}
+                <span className="mono">oidc_only</span>，已禁用沙箱登录且未提供企业 OIDC 登录地址）。
+              </p>
+            ) : (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                当前环境运行于纯企业 OIDC 生产鉴权模式，已彻底隐藏开发沙箱快捷登录。点击下方入口将通过同源{' '}
+                <span className="mono">{baseLoginUrl}</span> 发起安全认证（服务端校验{' '}
+                <span className="mono">state</span> 并签发 <span className="mono">HttpOnly SameSite=Lax</span> 会话 Cookie）。
+              </p>
+            )}
             {returnTaskId ? (
               <div className="callout-strip" data-testid="oidc-return-task-hint">
                 登录完成后将自动定位回目标任务 <span className="mono">{returnTaskId}</span>（仅保留同源相对路径，登出即清除）。
@@ -166,14 +216,25 @@ export function UnauthenticatedView({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <a
-              className="btn btn-primary"
-              href={oidcHref}
-              onClick={handleOidcClick}
-              data-testid="oidc-login-link"
-            >
-              {isCallbackOrExpiredFailure ? '重新使用企业身份登录 ↗' : '使用企业统一身份登录 ↗'}
-            </a>
+            {oidcHref ? (
+              <a
+                className="btn btn-primary"
+                href={oidcHref}
+                onClick={handleOidcClick}
+                data-testid="oidc-login-link"
+              >
+                {isCallbackOrExpiredFailure ? '重新使用企业身份登录 ↗' : '使用企业统一身份登录 ↗'}
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled
+                data-testid="oidc-login-link"
+              >
+                使用企业统一身份登录（未配置）
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary"
@@ -257,14 +318,25 @@ export function UnauthenticatedView({
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               生产 / 预发环境请使用企业统一身份认证（OIDC 回调校验 state）：
             </span>
-            <a
-              className="btn btn-primary btn-sm"
-              href={oidcHref}
-              onClick={handleOidcClick}
-              data-testid="oidc-login-link"
-            >
-              企业 OIDC 登录 ↗
-            </a>
+            {oidcHref ? (
+              <a
+                className="btn btn-primary btn-sm"
+                href={oidcHref}
+                onClick={handleOidcClick}
+                data-testid="oidc-login-link"
+              >
+                企业 OIDC 登录 ↗
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled
+                data-testid="oidc-login-link"
+              >
+                企业 OIDC 未配置
+              </button>
+            )}
           </div>
         </section>
       )}
