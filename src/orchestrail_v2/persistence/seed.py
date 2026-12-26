@@ -40,6 +40,10 @@ def seed_v2_1_demo_data(session: Session) -> None:
             id="mall-core",
             org_id="org-1",
             name="核心商城项目",
+            admission={
+                scope: {u: ["order-api", "shop-web"] for u in ("wang", "li")}
+                for scope in ("write", "deliver", "accept")
+            },
             policy_version="policy-v2.4",
             readiness_status="READY",
             repos_json=json.dumps(
@@ -488,10 +492,16 @@ def seed_v2_1_demo_data(session: Session) -> None:
     session.flush()
     session.add_all(
         [
-            UserAccessRow(user_id="wang", task_id="TASK-1024", can_read_material=True, revoked=False),
+            UserAccessRow(
+                user_id="wang", task_id="TASK-1024", can_read_material=True, revoked=False
+            ),
             UserAccessRow(user_id="li", task_id="TASK-1025", can_read_material=True, revoked=False),
-            UserAccessRow(user_id="li", task_id="TASK-1024", can_read_material=False, revoked=False),
-            UserAccessRow(user_id="wang", task_id="TASK-1025", can_read_material=False, revoked=False),
+            UserAccessRow(
+                user_id="li", task_id="TASK-1024", can_read_material=False, revoked=False
+            ),
+            UserAccessRow(
+                user_id="wang", task_id="TASK-1025", can_read_material=False, revoked=False
+            ),
         ]
     )
     session.commit()

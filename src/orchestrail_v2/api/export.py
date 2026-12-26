@@ -13,6 +13,7 @@ def render():
         {
             "ORCHESTRAIL_DATABASE_URL": "sqlite://",
             "ORCHESTRAIL_ENV": "test",
+            "ORCHESTRAIL_EXECUTION": "true",
             "ORCHESTRAIL_ALLOW_SANDBOX_AUTH": "true",
             "ORCHESTRAIL_OIDC_STATE_SECRET": "unused-export-only",
         },

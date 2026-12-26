@@ -1,0 +1,91 @@
+"""Run a single local activity pass or Temporal-backed polling orchestration."""
+
+import asyncio
+from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from temporalio import workflow, activity
+from temporalio.common import RetryPolicy
+
+
+@workflow.defn
+class ExecutionWorkflow:
+    @workflow.run
+    async def run(self, queue: str):
+        for _ in range(500):
+            batch = await workflow.execute_activity(
+                "pending", start_to_close_timeout=timedelta(seconds=30)
+            )
+            for item in batch:
+                await workflow.execute_activity(
+                    "advance",
+                    item,
+                    start_to_close_timeout=timedelta(minutes=3),
+                    retry_policy=RetryPolicy(maximum_attempts=3),
+                )
+            await asyncio.sleep(2)
+        workflow.continue_as_new(queue)
+
+
+class Activities:
+    def __init__(self, factory):
+        self.factory = factory
+
+    @activity.defn
+    def pending(self) -> list[dict]:
+        from .engine import pending
+
+        return pending(self.factory)
+
+    @activity.defn
+    def advance(self, item: dict) -> None:
+        from .engine import advance
+
+        advance(self.factory, item)
+
+
+async def serve(factory, target):
+    from temporalio.client import Client
+    from temporalio.worker import Worker
+    from temporalio.exceptions import WorkflowAlreadyStartedError
+    from .engine import NODE
+
+    client = await Client.connect(target)
+    queue = "orchestrail-" + NODE
+    activities = Activities(factory)
+    with ThreadPoolExecutor(4) as pool:
+        worker = Worker(
+            client,
+            task_queue=queue,
+            workflows=[ExecutionWorkflow],
+            activities=[activities.pending, activities.advance],
+            activity_executor=pool,
+        )
+        try:
+            await client.start_workflow(ExecutionWorkflow.run, queue, id=queue, task_queue=queue)
+        except WorkflowAlreadyStartedError:
+            pass
+        await worker.run()
+
+
+def main():
+    import os
+    import sys
+    import time
+    from .app import app
+    from .engine import tick
+
+    if not app.state.sandbox or os.getenv("ORCHESTRAIL_EXECUTION") != "true":
+        raise SystemExit("Requires an enabled sandbox")
+    factory = app.state.session_factory
+    if address := os.getenv("ORCHESTRAIL_TEMPORAL"):
+        asyncio.run(serve(factory, address))
+    else:
+        while True:
+            tick(factory)
+            if "--once" in sys.argv:
+                break
+            time.sleep(2)
+
+
+if __name__ == "__main__":
+    main()

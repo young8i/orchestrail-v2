@@ -110,10 +110,37 @@ class Binding(Input):
     repo_baselines: dict[Id, Text]
 
 
+class ImpactBinding(Input):
+    repo_key: Id | None = None
+    recheck_permission: StrictBool = False
+    sync_strategy: Literal["CONFIRM_ADJUSTMENT", "REPLAN"] | None = None
+    selected_option_id: Id | None = None
+    confirmed_extra_tests: list[Id] = []
+
+
+class DeliveryBinding(Input):
+    preflight_id: Id
+    binding_hash: Text
+
+
 class Resolve(TodoExpected):
-    action: Literal["CONFIRM", "REJECT_REPLAN", "CANCEL"]
+    action: Literal[
+        "CONFIRM",
+        "REJECT_REPLAN",
+        "CANCEL",
+        "REJECT",
+        "CONFIRM_ADJUSTMENT",
+        "REPLAN",
+        "SELECT_OPTION",
+        "CONFIRM_NOOP_CLOSE",
+        "RETURN_CLARIFY",
+        "PAUSE_TASK",
+        "CONFIRM_SIMULATION",
+        "RETURN_TO_FIX",
+        "CANCEL_DELIVERY",
+    ]
     reason: Text | None = None
-    payload: Binding | None = None
+    payload: Binding | ImpactBinding | DeliveryBinding | None = None
 
 
 class Toggle(Input):

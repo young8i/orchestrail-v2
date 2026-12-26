@@ -17,8 +17,8 @@ from orchestrail_v2.persistence.models import (
     Base,
     DecisionRow,
     DeliveryRepoRow,
-    ProjectRow,
     ProjectRoleRow,
+    ProjectRow,
     TaskRevisionRow,
     TaskRow,
     TaskRunRow,
@@ -29,8 +29,9 @@ from orchestrail_v2.persistence.models import (
 )
 from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
 
-from . import schemas as s, tasks as task_routes, governance, plans, views
-from .control import halts
+from . import governance, plans, views
+from . import schemas as s
+from . import tasks as task_routes
 from .auth import (
     COOKIE,
     Key,
@@ -41,6 +42,7 @@ from .auth import (
     roles,
 )
 from .contract import configure_schema
+from .control import halts
 from .errors import fail, install_errors, responses
 from .events import InvalidationBroker
 
@@ -111,6 +113,11 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     factory = sessionmaker(engine, expire_on_commit=False)
     if engine.dialect.name == "sqlite":
         Base.metadata.create_all(engine)
+        with engine.begin() as conn:
+            for verb in ("DELETE", "UPDATE"):
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER IF NOT EXISTS audit_{verb} BEFORE {verb} ON control_audit BEGIN SELECT RAISE(ABORT, 'immutable record'); END"
+                )
     if sandbox:
         with factory() as db:
             seed_v2_1_demo_data(db)
@@ -130,6 +137,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     app.state.session_factory = factory
     app.state.broker = broker
     app.state.sandbox = sandbox
+    app.state.execution = os.getenv("ORCHESTRAIL_EXECUTION") == "true"
     install_errors(app)
 
     def get_db():
@@ -165,7 +173,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 DecisionRow.owner_user_id == actor["id"],
                 TaskRevisionRow.task_id == TaskRow.id,
                 TaskRow.project_id.in_(
-                    select(ProjectRoleRow.project_id).filter_by(user_id=actor["id"], role="DEVELOPER")
+                    select(ProjectRoleRow.project_id).filter_by(
+                        user_id=actor["id"], role="DEVELOPER"
+                    )
                 ),
                 DecisionRow.revision_id == TaskRow.current_revision_id,
                 DecisionRow.run_id == TaskRow.active_run_id,
@@ -223,7 +233,8 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         if q:
             stmt = stmt.where(
                 allowed,
-                TaskRow.title.icontains(q, autoescape=True) | TaskRow.id.icontains(q, autoescape=True),
+                TaskRow.title.icontains(q, autoescape=True)
+                | TaskRow.id.icontains(q, autoescape=True),
             )
         total = db.scalar(select(func.count()).select_from(stmt.subquery()))
         result = []
@@ -290,7 +301,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             else []
         )
         # Project only authorized columns. Quarantined objects never enter the ORM identity map.
-        clean = (ArtifactRow.sanitization_status == "CLEAN") & (ArtifactRow.user_access_until > utcnow())
+        clean = (ArtifactRow.sanitization_status == "CLEAN") & (
+            ArtifactRow.user_access_until > utcnow()
+        )
         evidence = (
             select(
                 ArtifactRow.id,
@@ -316,9 +329,16 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             .order_by(ArtifactRow.id)
         )
         artifacts = [
-            {k: v for k, v in row.items() if v is not None} for row in db.execute(evidence).mappings()
+            {k: v for k, v in row.items() if v is not None}
+            for row in db.execute(evidence).mappings()
         ]
+        projection = {}
+        if app.state.execution:
+            from .projections import detail as execution_detail
+
+            projection = execution_detail(db, task, selected, editable, decisions)
         return dict(
+            **projection,
             task=dict(**vars(task), can_decide=editable, readonly_workspace_only=not editable),
             revision=versions[selected],
             current_revision=versions[task.current_revision_id],
@@ -328,7 +348,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             runs=db.scalars(scoped(TaskRunRow).order_by(TaskRunRow.run_no.desc())).all(),
             open_decisions=decisions,
             artifacts=artifacts,
-            delivery_repositories=db.scalars(scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)).all(),
+            delivery_repositories=db.scalars(
+                scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)
+            ).all(),
             **views.detail_fields(db, task, actor, selected, editable, decisions),
         )
 
@@ -431,7 +453,12 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             emergency_halts=halts(db, p),
         )
 
-    for module in (task_routes, plans, governance):
+    from . import evidence, execution, simulation
+
+    modules = [task_routes, plans, governance]
+    if os.getenv("ORCHESTRAIL_EXECUTION") == "true":
+        modules.extend([execution, evidence, simulation])
+    for module in modules:
         app.include_router(module.router)
 
     if sandbox:
@@ -441,7 +468,12 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             """仅沙箱：项目 OPS 可模拟授权与撤权。"""
             task = db.get(TaskRow, body.task_id)
             user = db.get(UserRow, body.user_id)
-            if not task or not user or task.org_id != actor["org_id"] or user.org_id != actor["org_id"]:
+            if (
+                not task
+                or not user
+                or task.org_id != actor["org_id"]
+                or user.org_id != actor["org_id"]
+            ):
                 fail(404)
             if "OPS" not in roles(db, actor, task.project_id):
                 fail(403, "ROLE_FORBIDDEN")

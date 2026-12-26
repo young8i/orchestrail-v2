@@ -1,11 +1,14 @@
 """Local receipts are atomic. Persist a fence before any external hand-off. Wave 2 consumers must deduplicate by command_key."""
 
 from typing import Protocol
-from sqlalchemy import select
-from orchestrail_v2.persistence import models as m
+
 from fastapi import HTTPException
+from sqlalchemy import select, text
+
+from orchestrail_v2.persistence import models as m
+
+from .control import expired, gate, halts, owner_access
 from .governance import WORKFLOWS
-from .control import gate, owner_access, halts, expired
 from .plans import local_plan
 from .tasks import repos
 
@@ -16,10 +19,13 @@ class Receiver(Protocol):
 
 
 _PREPARED = object()
+LOCAL = object()
 
 
 def dispatch(factory, command_id, receiver: Receiver | None = None):
-    result = _dispatch(factory, command_id, receiver, prepare=receiver is not None)
+    result = _dispatch(
+        factory, command_id, receiver, prepare=receiver is not None and receiver is not LOCAL
+    )
     if result is _PREPARED:
         # Re-read live permissions, halt and bindings after committing the fence.
         return _dispatch(factory, command_id, receiver, prepare=False)
@@ -28,6 +34,8 @@ def dispatch(factory, command_id, receiver: Receiver | None = None):
 
 def _dispatch(factory, command_id, receiver, *, prepare):
     with factory.begin() as db:
+        if db.bind.dialect.name == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
         c = m.OutboxRow
         task = m.TaskRow
         row = db.execute(
@@ -39,11 +47,14 @@ def _dispatch(factory, command_id, receiver, *, prepare):
         p = db.get(m.ProjectRow, row.project_id, with_for_update={"read": True})
         t = db.get(task, row.id, with_for_update=True)
         cmd = db.get(c, command_id, with_for_update=True)
-        if cmd.dispatch_status == "DISPATCHING" and receiver is None:
+        if cmd.dispatch_status == "DISPATCHING" and (receiver is None or receiver is LOCAL):
             return
         if cmd.dispatch_status not in ("PENDING", "DISPATCHING"):
             return cmd.ack_receipt_json
-        if cmd.run_id != t.active_run_id or cmd.payload_json["revision_id"] != t.current_revision_id:
+        if (
+            cmd.run_id != t.active_run_id
+            or cmd.payload_json["revision_id"] != t.current_revision_id
+        ):
             cmd.dispatch_status = "CANCELLED"
             return
         if (
@@ -76,7 +87,9 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             or run.revision_id != t.current_revision_id
         ):
             return
-        if cmd.payload_json.get("repo_baselines", repos(p)) != repos(p):
+        if cmd.payload_json.get("repo_baselines", repos(p)) != repos(p) and not (
+            receiver is LOCAL and cmd.command_type == "DEVELOP"
+        ):
             return
         if (cmd.command_type == "PLAN") != (run.status == "PLANNING"):
             return
@@ -94,10 +107,33 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 or decision.target_ref != cmd.payload_json["plan_version_id"]
             ):
                 return
+        if receiver is LOCAL and cmd.command_type == "DEVELOP":
+            plan = db.get(m.PlanVersionRow, decision.target_ref)
+            if (
+                not plan
+                or plan.run_id != run.id
+                or any(
+                    cmd.payload_json.get(k) != plan.snapshot[k]
+                    for k in ("confirmed_repos", "repo_baselines", "testcase_digest")
+                )
+            ):
+                return
         if prepare:
             cmd.dispatch_status = "DISPATCHING"
             return _PREPARED
-        if receiver is None:
+        if receiver is LOCAL:
+            from .engine import bind
+
+            if cmd.command_type == "PLAN":
+                local_plan(db, t, run, cmd)
+            elif cmd.command_type == "DEVELOP" and not bind(db, t, run, cmd, p):
+                return
+            receipt = dict(
+                command_key=cmd.command_key,
+                workflow_exec_id=run.workflow_exec_id,
+                real_remote_writes=0,
+            )
+        elif receiver is None:
             if cmd.command_type == "PLAN":
                 local_plan(db, t, run, cmd)
             receipt = dict(

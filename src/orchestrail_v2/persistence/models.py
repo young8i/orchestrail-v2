@@ -62,7 +62,9 @@ class TaskRow(Base):
     state_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     stage_label: Mapped[str] = mapped_column(String(64), nullable=False)
     closure_state: Mapped[str] = mapped_column(String(32), nullable=False, default="OPEN")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
 
 
 class TaskRevisionRow(Base):
@@ -124,7 +126,9 @@ class TaskRunRow(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     attempt_fence_token: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
 
 
 class DecisionRow(Base):
@@ -148,6 +152,8 @@ class DecisionRow(Base):
 
 
 class ArtifactRow(Base):
+    round_no = mapped_column(Integer)
+    ac_id = mapped_column(String(64))
     __tablename__ = "artifacts"
     org_id: Mapped[str] = mapped_column(String(64))
     __table_args__ = (CheckConstraint("sanitization_status IN ('CLEAN','QUARANTINED','REPLACED')"),)
@@ -365,9 +371,12 @@ class TestServiceLeaseRow(Base):
 
 
 class DeliveryRow(Base):
+    real_remote_writes = mapped_column(Integer, nullable=False, server_default="0")
+    can_enter_acceptance = mapped_column(Boolean, nullable=False, server_default=text("false"))
     __tablename__ = "deliveries"
     __table_args__ = (
         UniqueConstraint("id", "mode"),
+        CheckConstraint("real_remote_writes=0 AND NOT can_enter_acceptance", name="zero_remote"),
         CheckConstraint("mode IN ('SIMULATION','REAL')"),
     )
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -448,3 +457,17 @@ class AuditRow(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     record: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Execution(Base):
+    __tablename__ = "executions"
+    run_id = mapped_column(ForeignKey("task_runs.id"), primary_key=True)
+    phase = mapped_column(String(64), nullable=False)
+    data = mapped_column(JSON, nullable=False)
+
+
+class Node(Base):
+    __tablename__ = "execution_nodes"
+    id = mapped_column(String(64), primary_key=True)
+    capabilities = mapped_column(JSON, nullable=False)
+    heartbeat = mapped_column(DateTime(timezone=True), nullable=False)

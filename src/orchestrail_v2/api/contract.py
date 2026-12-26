@@ -4,6 +4,38 @@ from .errors import CODES
 
 def configure_schema(app, sandbox):
     schema = app.openapi()
+    if app.state.execution:
+        schema["x-wave2"] = {
+            "enable": "ORCHESTRAIL_EXECUTION=true",
+            "client": "bf28437",
+            "preflight": "{} 只读取有效绑定。提供 expected_state_version 可在过期后重新建待办。交付使用服务端 decision_id，禁止构造 DEC-SIM-*。",
+            "grant": "确认方案不授予写权。另行 POST /v2/tasks/{task_id}/repo-write-grants，传 expected_state_version、repo_keys、reason。",
+            "client_changes": [
+                "补上逐仓授权与缺权重试入口",
+                "无需改动结案按 NOOP_CLOSE_CONFIRM 待办显示，不依赖已交付仓库行",
+                "终态停用执行控制按钮，失联核实时使用 lost_runs 的真实 run_id",
+                "审计只返回元数据，不回显自由文本和内部记录",
+            ],
+            "actions": {
+                "ADD_REPO_CONFIRM": ["CONFIRM", "REJECT"],
+                "BASELINE_IMPACT_CONFIRM": ["CONFIRM_ADJUSTMENT", "REPLAN"],
+                "BIZ_IMPACT_CONFIRM": ["SELECT_OPTION", "PAUSE_TASK"],
+                "DELIVERY_CONFIRM_SIMULATION": [
+                    "CONFIRM_SIMULATION",
+                    "RETURN_TO_FIX",
+                    "CANCEL_DELIVERY",
+                ],
+                "NOOP_CLOSE_CONFIRM": ["CONFIRM_NOOP_CLOSE", "RETURN_CLARIFY"],
+            },
+            "quarantine": "仅独立安全员可读 JSON 的 restricted_preview_text，copy=true 返回脱敏 PNG，禁下载且不可缓存。",
+            "audit": "启用执行面时分页返回 items 和 pagination，兼容模式可返回数组。",
+            "safety": {
+                "mode": "SIMULATION",
+                "real_remote_writes": 0,
+                "can_enter_acceptance": False,
+                "counts_as_success": False,
+            },
+        }
     if sandbox:
         schema["components"]["securitySchemes"]["SandboxActor"] = {
             "type": "apiKey",
