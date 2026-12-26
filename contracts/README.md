@@ -1,3 +1,42 @@
+# V2-3 Wave 3B 试点接入契约
+
+[OpenAPI 2.3](openapi.json) 通过 `uv run python -m orchestrail_v2.api.export` 生成，连续两次 SHA-256 均为 `88fab13b2f43746628265a34ce8403534da12b0310f3a296f7d524b113bf0bc4`。部署、版本限制、权限核验和预检见[试点手册](../deploy/README.md)。下方旧波次的本地演练说明仅适用于离线环境。
+
+## 登录与深链
+
+已只读对照前端 3cdcc8b 的 authClient、oidcAuth、infraReadiness 和 AdminCenterView。未登录或过期时，GET /v2/me 返回 401 UNAUTHENTICATED。先读 error.details，再用公开 GET /v2/health 核对。401 同时给出前端优先解析的 login_url 和健康接口同名的 oidc_login_url。下例为配置 OIDC 的协议桩响应。
+
+```json
+{"auth_mode":"oidc","allow_sandbox_auth":false,"oidc_login_url":"/v2/auth/oidc/start","real_delivery_enabled":false,"status":"ok","milestone":"V2-3","mode":"CONTROL_PLANE","git_delivery_integration":"builtin-git-cli+internal-gitlab-rest","external_mcp_required":false}
+```
+
+```json
+{"error":{"code":"UNAUTHENTICATED","message":"请登录或重新验证会话","retryable":false,"operation_id":"43d97c55-c994-442e-a06c-d1e518904ef3","details":{"auth_mode":"oidc","allow_sandbox_auth":false,"oidc_login_url":"/v2/auth/oidc/start","login_url":"/v2/auth/oidc/start"}}}
+```
+
+仅 dev/test 显式开启沙箱时返回 sandbox 和 true，才可显示快捷登录。生产忽略 X-Actor-Id，不注册演示登录。禁止沙箱且未配置 IdP 时为 oidc_only、false 和 null，表示尚无可用登录入口；该前端版本仍会构造默认入口，部署前务必核验 OIDC。健康信息仅指模式选择，启用真实交付仍需授权、逐仓校核与整单确认。
+
+从浏览器访问 `/v2/auth/oidc/start?next=%2F%3Fview%3Dtask%26task%3DTASK-1024`。仅接受 SPA 根路径和唯一的 view、task 参数。view 可为 workbench、create、task、delivery、project、admin，task 允许 1–64 位 ASCII 字母、数字、点、下划线或连字符。支持 `/?task=TASK-1024`。其他路径、外站、重复参数、嵌套编码和控制字符返回 422。签名会话绑定 state 和已校验目的地，600 秒有效，使用 Authlib 验证 state、PKCE、nonce 和 ID Token。回调不读取新的 next。成功 302 回同源地址；有登录上下文但 state 不匹配或交换失败，302 回 `/?oidc_error=OIDC_STATE_MISMATCH` 或 `/?oidc_error=OIDC_CALLBACK_FAILED`。无绑定或已消费回调返回 401 UNAUTHENTICATED。无外部 error_description、原始异常或重复的 error_code。执行面同时为 /v2 和 /preview 签发会话 Cookie。
+
+## 治理只读探针
+
+GET /v2/admin/infra-readiness 需要有效会话并具备 can_view_audit_logs、can_verify_ops_safe_stop、can_trigger_emergency_halt 中任一能力，分别对应 AUDITOR / PLATFORM_ADMIN、OPS、PROJECT_MANAGER / PLATFORM_ADMIN。普通研发返回 403 ROLE_FORBIDDEN。五项按键组成对象，前端负责顺序和标签。状态全相同时汇总为该值，混合状态为 DEGRADED。以下为沙箱实测。
+
+```json
+{
+  "overall_status":"NOT_CONFIGURED","mode":"SANDBOX","checked_at":"2026-12-26T15:42:56.367852Z","summary":"缺少必要配置",
+  "components":{
+    "gitlab":{"status":"NOT_CONFIGURED","mode":"SANDBOX","checked_at":"2026-12-26T15:42:56.367804Z","summary":"缺少必要配置"},
+    "docker":{"status":"NOT_CONFIGURED","mode":"LOOPBACK","checked_at":"2026-12-26T15:42:56.367833Z","summary":"缺少必要配置"},
+    "minio":{"status":"NOT_CONFIGURED","mode":"DIRECTORY","checked_at":"2026-12-26T15:42:56.367841Z","summary":"缺少必要配置"},
+    "temporal":{"status":"NOT_CONFIGURED","mode":"LOCAL","checked_at":"2026-12-26T15:42:56.367846Z","summary":"缺少必要配置"},
+    "oidc":{"status":"NOT_CONFIGURED","mode":"SANDBOX","checked_at":"2026-12-26T15:42:56.367848Z","summary":"缺少必要配置"}
+  }
+}
+```
+
+命令行 `uv run python -m orchestrail_v2.infra.preflight --json` 直接返回组件对象并额外核验 postgres，不附带接口汇总层。无法确认最小权限时拒签 REAL_DELIVERY_NOT_ENABLED。写入超时保留 WRITE_UNKNOWN，禁止自动重发。真实目标仅使用 HTTPS；演练 MockTransport 和本地 bare Git 只在已隔离沙箱路径可用。
+
 # V2-3 Wave 3A 后端联调与本地验收
 
 以 [OpenAPI 2.3](openapi.json) 的 `x-wave3a`、`x-error-codes`、事件接口的 `x-sse-events` 和[试点契约](../docs/architecture/api-contract-v2-3-pilot.md)为准。下方 Wave 2 及更早章节只说明旧模式。
@@ -154,8 +193,8 @@ uv run uvicorn orchestrail_v2.api.app:app --host 127.0.0.1 --port 8012
 
 - `--once` 处理一批已有命令和活动检查点。常驻进程每两秒扫描一次。可选 `ORCHESTRAIL_TEMPORAL=127.0.0.1:7233` 在隔离 Temporal 中运行相同的 pending / advance 活动，按节点名固定队列。幂等依据是 command_key、活动 Run 和 expected 状态版本。工作区故障后核对当前提交及脏状态，无法证明一致时停止，不会换节点或覆盖未知改动。
 - `ORCHESTRAIL_NODE` 默认 runner-sh-02，对应项目仓的 node。90 秒无心跳显示离线。沙箱用 projects.admission 中 write、deliver、accept 三组按用户映射的仓名数组模拟实时权限，每次加锁复核。缺配置默认拒绝。配置 already_paid 仓名数组可模拟基线已满足目标。授权期限 24 小时。既有样例数据不会自动补授权。
-- `ORCHESTRAIL_BROWSER` 默认 chrome，经 Playwright 驱动。ego 使用已安装的 ego-browser CLI，仅打开原始或已知 paid 模板。手改 HTML 需要离线 Chrome 路径。默认服务在回环随机端口按租约从受测提交启动，测试或反代结束回收。可选 `ORCHESTRAIL_DOCKER_IMAGE` 只接受本地已加载 Python 镜像的 sha256 ID，使用本机 Unix socket、内部网络、只读挂载和 --pull=never。Docker、Temporal 服务端和 MinIO 未实联验证。
-- 本地双目录 evidence-clean 与 evidence-quarantine 分开。分进程可用 `ORCHESTRAIL_MINIO=localhost:9000` 指定可信 TLS 端点，预建同名双桶，通过环境注入 MINIO_ACCESS_KEY 与 MINIO_SECRET_KEY，勿写入仓库。一次性启动器强制用本地目录。探测记录按敏感文本规则隔离，截图仅采可信模板或重建的白名单结果，未实现通用图像 OCR。清洁材料保存 90 天访问、365 天审计元数据，隔离替代通过后由下次扫描清理原件。长期归档和外部权限同步不在本地演练内。
+- `ORCHESTRAIL_BROWSER` 默认 chrome，经 Playwright 驱动。ego 使用已安装的 ego-browser CLI，仅打开原始或已知 paid 模板。手改 HTML 需要离线 Chrome 路径。默认服务在回环随机端口按租约从受测提交启动，测试或反代结束回收。可选 `ORCHESTRAIL_DOCKER_IMAGE` 只接受本地已加载 Python 镜像的 sha256 ID，使用本机 Unix socket、逐 Run bridge、只读根和 tmpfs和 --pull=never。Docker、Temporal 服务端和 MinIO 未实联验证。
+- 本地双目录 evidence-clean 与 evidence-quarantine 分开。分进程可用 `ORCHESTRAIL_MINIO=localhost:9000` 指定可信 TLS 端点，预建同名双桶，按 Wave 3B 手册分别注入 CLEAN_* 和 QUARANTINE_*，勿写入仓库。一次性启动器强制用本地目录。探测记录按敏感文本规则隔离，截图仅采可信模板或重建的白名单结果，未实现通用图像 OCR。清洁材料保存 90 天访问、365 天审计元数据，隔离替代通过后由下次扫描清理原件。长期归档和外部权限同步不在本地演练内。
 
 ## 前端交互
 

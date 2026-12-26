@@ -32,7 +32,9 @@ def missing(p, t, keys, git):
     items = [
         k
         for k in keys
-        if k not in e.rights(p, t, "accept") or (t.owner_user_id, k, "read") in git.denied
+        if k not in e.rights(p, t, "accept")
+        or (t.owner_user_id, k, "read") in git.denied
+        or (getattr(git, "live", False) and not git.readable(k, t.owner_user_id))
     ]
     return items + [k for k in ("preview", "report") if admission.get(k, True) is not True]
 
@@ -53,8 +55,15 @@ def require_access(w, keys):
 
 def base(w, r, x):
     git = remote(w)
+    if w.task.owner_user_id != w.actor["id"]:
+        fail(403, "OWNER_ONLY_FORBIDDEN")
+    if getattr(git, "live", False):
+        for k in x.data["keys"]:
+            git.credentials(k, w.actor["id"])
     require_access(w, x.data["keys"])
     for k, sha in x.data["commits"].items():
+        if getattr(git, "live", False):
+            continue
         git.credentials(k)
         try:
             granted = git.service.member_can_push(r.id + "/" + k, w.actor["id"], repo_key=k)
@@ -82,7 +91,7 @@ def prepare(w, r, x, issue):
     blocks = []
     for a in data["repositories"]:
         k = a["repo_key"]
-        if not git.bare(r.id, k).is_dir():
+        if not getattr(git, "live", False) and not git.bare(r.id, k).is_dir():
             fail(
                 422,
                 "REAL_DELIVERY_NOT_ENABLED",
@@ -95,7 +104,13 @@ def prepare(w, r, x, issue):
             source_branch=f"orchestrail/{r.id}-{x.data.get('generation', 1)}",
             re_delivery_branch="INITIAL_CREATE",
             previous_mr_ref=ref,
-            previous_mr_url=f"/v2/_sandbox/mrs/{previous.id}/{k}" if ref else None,
+            previous_mr_url=(
+                git.base + "/" + git.projects[k]["path"] + "/-/merge_requests/" + ref[1:]
+                if getattr(git, "live", False)
+                else f"/v2/_sandbox/mrs/{previous.id}/{k}"
+            )
+            if ref
+            else None,
             previous_mr_state=None,
             expected_source_head_sha=None,
             remote_source_head_sha=None,
@@ -250,7 +265,9 @@ def resolve_pilot(w, r, d, b):
         ):
             invalid()
         now = m.utcnow()
-        d.expires_at = min(now + timedelta(days=1), datetime.fromisoformat(base(w, r, x)["expires_at"]))
+        d.expires_at = min(
+            now + timedelta(days=1), datetime.fromisoformat(base(w, r, x)["expires_at"])
+        )
         plan = {a["repo_key"]: a for a in data["repositories"]}
         delivery = m.DeliveryRow(
             id=uid(),

@@ -1525,6 +1525,28 @@
             ],
             "title": "Actor Id"
           },
+          "allow_sandbox_auth": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Sandbox Auth"
+          },
+          "auth_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Mode"
+          },
           "current_state_version": {
             "anyOf": [
               {
@@ -1591,12 +1613,34 @@
             ],
             "title": "Hard Limit"
           },
+          "login_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Url"
+          },
           "missing_items": {
             "items": {
               "type": "string"
             },
             "title": "Missing Items",
             "type": "array"
+          },
+          "oidc_login_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oidc Login Url"
           },
           "reason": {
             "anyOf": [
@@ -2479,6 +2523,19 @@
       },
       "Health": {
         "properties": {
+          "allow_sandbox_auth": {
+            "title": "Allow Sandbox Auth",
+            "type": "boolean"
+          },
+          "auth_mode": {
+            "enum": [
+              "sandbox",
+              "oidc",
+              "oidc_only"
+            ],
+            "title": "Auth Mode",
+            "type": "string"
+          },
           "external_mcp_required": {
             "const": false,
             "title": "External Mcp Required",
@@ -2498,6 +2555,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "oidc_login_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oidc Login Url"
+          },
           "real_delivery_enabled": {
             "title": "Real Delivery Enabled",
             "type": "boolean"
@@ -2508,6 +2576,9 @@
           }
         },
         "required": [
+          "auth_mode",
+          "allow_sandbox_auth",
+          "oidc_login_url",
           "real_delivery_enabled",
           "status",
           "milestone",
@@ -2718,6 +2789,112 @@
           "items"
         ],
         "title": "Inbox",
+        "type": "object"
+      },
+      "InfraCheck": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "READY",
+              "NOT_CONFIGURED",
+              "DEGRADED",
+              "UNREACHABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "mode",
+          "checked_at",
+          "summary"
+        ],
+        "title": "InfraCheck",
+        "type": "object"
+      },
+      "InfraComponents": {
+        "properties": {
+          "docker": {
+            "$ref": "#/components/schemas/InfraCheck"
+          },
+          "gitlab": {
+            "$ref": "#/components/schemas/InfraCheck"
+          },
+          "minio": {
+            "$ref": "#/components/schemas/InfraCheck"
+          },
+          "oidc": {
+            "$ref": "#/components/schemas/InfraCheck"
+          },
+          "temporal": {
+            "$ref": "#/components/schemas/InfraCheck"
+          }
+        },
+        "required": [
+          "gitlab",
+          "docker",
+          "minio",
+          "temporal",
+          "oidc"
+        ],
+        "title": "InfraComponents",
+        "type": "object"
+      },
+      "InfraReadiness": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "components": {
+            "$ref": "#/components/schemas/InfraComponents"
+          },
+          "mode": {
+            "enum": [
+              "SANDBOX",
+              "PILOT"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "overall_status": {
+            "enum": [
+              "READY",
+              "NOT_CONFIGURED",
+              "DEGRADED",
+              "UNREACHABLE"
+            ],
+            "title": "Overall Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "overall_status",
+          "mode",
+          "checked_at",
+          "summary",
+          "components"
+        ],
+        "title": "InfraReadiness",
         "type": "object"
       },
       "Issue": {
@@ -8587,6 +8764,62 @@
         "summary": "Halt"
       }
     },
+    "/v2/admin/infra-readiness": {
+      "get": {
+        "operationId": "readiness_v2_admin_infra_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfraReadiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Readiness"
+      }
+    },
     "/v2/admin/nodes": {
       "get": {
         "operationId": "nodes_v2_admin_nodes_get",
@@ -8862,6 +9095,9 @@
             },
             "description": "Successful Response"
           },
+          "302": {
+            "description": "同源 SPA 回跳，失败时只带固定 oidc_error"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -8890,6 +9126,18 @@
       "get": {
         "description": "仅配置 OIDC 后启用，回调由身份提供方发起。",
         "operationId": "start_v2_auth_oidc_start_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "default": "/",
+              "title": "Next",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "302": {
             "content": {
@@ -8898,6 +9146,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED"
           },
           "500": {
             "content": {

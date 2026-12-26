@@ -1,0 +1,248 @@
+"""Approved mall-core repositories only. No remote supplied by a request."""
+
+from datetime import datetime, UTC, date
+import json
+import os
+import re
+import ssl
+
+import httpx
+from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
+from orchestrail_v2.delivery.port import RepoDeliveryRequest
+from orchestrail_v2.api import lab
+from orchestrail_v2.api.errors import fail
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("unverified GitLab policy")
+
+
+def check_token(data):
+    require(
+        data["active"] is True
+        and data["revoked"] is False
+        and sorted(data["scopes"]) == ["api", "write_repository"]
+        and not data.get("granular_scopes")
+    )
+
+
+def branch_user_ok(identity, uid):
+    return (
+        identity["id"] == uid
+        and identity["state"] == "active"
+        and identity["bot"] is False
+        and identity.get("locked", False) is False
+    )
+
+
+class LiveGitLab:
+    live = True
+    denied = frozenset()
+
+    def __init__(self):
+        self.base = os.environ["ORCHESTRAIL_GITLAB_BASE_URL"].rstrip("/")
+        require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self.base))
+        self.projects = json.loads(os.environ["ORCHESTRAIL_GITLAB_PROJECTS"])
+        self.users = json.loads(os.environ["ORCHESTRAIL_GITLAB_USERS"])
+        require(self.projects and self.users and self.projects.keys() <= lab.FILES.keys())
+        for key, p in self.projects.items():
+            require(
+                re.fullmatch(r"(?:[\w-][\w.-]*/)+[\w-][\w.-]*", p["path"])
+                and all(type(p[k]) is int and p[k] > 0 for k in ("id", "bot", "token_id"))
+            )
+        self.protection = [self.base, self.projects, self.users]
+        ca = os.getenv("ORCHESTRAIL_GITLAB_CA_BUNDLE") or None
+        self.http = httpx.Client(
+            verify=ssl.create_default_context(cafile=ca), timeout=4, trust_env=False
+        )
+        self.service = BuiltinGitLabDeliveryService(
+            gitlab_base_url=self.base,
+            credential_provider=self.secret,
+            http_client=self.http,
+            timeout_seconds=15,
+            projects={k: p["path"] for k, p in self.projects.items()},
+            ca_bundle=ca,
+        )
+
+    def secret(self, key):
+        return "oauth2", os.environ["ORCHESTRAIL_GITLAB_TOKEN_" + key.upper().replace("-", "_")]
+
+    def get(self, key, path, observer=False):
+        token = os.environ["ORCHESTRAIL_GITLAB_OBSERVER"] if observer else self.secret(key)[1]
+        require(
+            bool(token)
+            and token.isascii()
+            and token.isprintable()
+            and not any(c.isspace() for c in token)
+        )
+        res = self.service._read(self.base + "/api/v4/" + path, headers={"PRIVATE-TOKEN": token})
+        res.raise_for_status()
+        require(
+            not res.headers.get("x-next-page") and 'rel="next"' not in res.headers.get("link", "")
+        )
+        return res.json()
+
+    def verify(self, key, user):
+        p = self.projects[key]
+        root = f"projects/{p['id']}"
+
+        def read(path):
+            return self.get(key, root + path, True)
+
+        observer = self.get(key, "personal_access_tokens/self", True)
+        require(
+            observer["active"] is True
+            and observer["revoked"] is False
+            and observer["scopes"] == ["read_api"]
+            and not observer.get("granular_scopes")
+            and observer["user_id"] != p["bot"]
+        )
+        me = self.get(key, "personal_access_tokens/self")
+        bound = read("/access_tokens/" + str(p["token_id"]))
+        for token in (me, bound):
+            check_token(token)
+            require(token["id"] == p["token_id"] and token["user_id"] == p["bot"])
+        require(bound["access_level"] == 30 and bound.get("role", "Developer") == "Developer")
+        principal = self.get(key, "user")
+        # Regular /user responses can omit is_admin. Never infer False from absence.
+        if "is_admin" not in principal:
+            identity = self.get(key, f"users/{p['bot']}", True)
+            require(identity["id"] == p["bot"] and identity["state"] == "active")
+            principal["is_admin"] = identity["is_admin"]
+        require(
+            principal["id"] == p["bot"]
+            and principal["bot"] is True
+            and principal["is_admin"] is False
+            and principal["state"] == "active"
+            and principal.get("locked", False) is False
+        )
+        project = self.get(key, root)
+        require(
+            project["id"] == p["id"]
+            and project["path_with_namespace"] == p["path"]
+            and project["archived"] is False
+            and project["default_branch"] == "main"
+        )
+        for uid in (p["bot"], self.users[user]):
+            require(type(uid) is int and uid > 0)
+            member = read(f"/members/all/{uid}")
+            require(
+                member["id"] == uid
+                and member["state"] == "active"
+                and not member.get("member_role_id")
+                and (
+                    not member.get("expires_at")
+                    or date.fromisoformat(member["expires_at"]) > datetime.now(UTC).date()
+                )
+                and not member.get("locked")
+                and member.get("membership_state", "active") == "active"
+            )
+            require(
+                member["access_level"] == 30
+                if uid == p["bot"]
+                else member["access_level"] in (30, 40, 50)
+            )
+        require(self.users[user] != p["bot"])
+        require(
+            branch_user_ok(self.get(key, "users/" + str(self.users[user]), True), self.users[user])
+        )
+        branch = self.get(key, root + "/repository/branches/main")
+        require(branch["protected"] is True and branch["can_push"] is False)
+        rules = read("/protected_branches?per_page=100")
+        require(any(r["name"] == "main" for r in rules))
+        for rule in rules:
+            require("*" not in rule["name"] and not rule["name"].startswith("orchestrail/"))
+            if rule["name"] == "main":
+                for kind in ("push_access_levels", "merge_access_levels"):
+                    require(rule[kind])
+                    for level in rule[kind]:
+                        require(
+                            level["access_level"] in (0, 40, 50)
+                            and not any(
+                                level.get(f)
+                                for f in ("user_id", "group_id", "deploy_key_id", "member_role_id")
+                            )
+                        )
+        return True
+
+    def credentials(self, key, user):
+        try:
+            return self.verify(key, user)
+        except Exception:
+            pass
+        fail(
+            422,
+            "REAL_DELIVERY_NOT_ENABLED",
+            project_id="mall-core",
+            missing_items=["gitlab_policy"],
+        )
+
+    def readable(self, key, user):
+        try:
+            uid = self.users[user]
+            m = self.get(key, f"projects/{self.projects[key]['id']}/members/all/{uid}", True)
+            return m["id"] == uid and m["state"] == "active" and m["access_level"] >= 20
+        except Exception:
+            return False
+
+    def seed(self, run, key, head):
+        require(key in self.projects)
+
+    def prepare(self, run, key, user):
+        self.credentials(key, user)
+        path = lab.tree(run, key)
+        if not path.exists():
+            base = path.with_name(key + ".base")
+            base.mkdir(parents=True, exist_ok=True)
+            lab.git(base, "init", "-b", "bootstrap")
+            self.service.fetch_main(base, key)
+            require(
+                lab.git(base, "ls-tree", "main").startswith("100644 blob ")
+                and lab.git(base, "ls-tree", "--name-only", "main") == lab.FILES[key]
+            )
+            lab.git(base, "worktree", "add", "--detach", str(path), "main")
+        return path
+
+    def head(self, run, key, branch):
+        return self.service.fetch_branch_head(self.projects[key]["path"], branch, repo_key=key)
+
+    def history_count(self, run, key, expected, actual):
+        return len(
+            self.service.commit_history(self.projects[key]["path"], expected, actual, repo_key=key)
+        )
+
+    def request(self, run, row, branch):
+        k = row.repo_key
+        path = self.projects[k]["path"]
+        return RepoDeliveryRequest(
+            row.delivery_id,
+            row.task_id,
+            row.revision_id,
+            k,
+            str(lab.tree(run, k)),
+            self.base + "/" + path + ".git",
+            path,
+            branch,
+            "main",
+            row.tested_commit,
+            "Pilot " + k,
+            "Tested " + row.tested_commit + " previous " + (row.previous_mr_ref or ""),
+        )
+
+    def perform(self, req, kind, previous):
+        if kind == "PUSH":
+            return self.service.push_branch(req)
+        return self.service.upsert_mr(req, previous=previous)
+
+
+def configured(sandbox):
+    if (
+        not sandbox
+        and os.getenv("ORCHESTRAIL_GITLAB_BASE_URL")
+        and os.getenv("ORCHESTRAIL_EXECUTION") == "true"
+    ):
+        try:
+            return LiveGitLab()
+        except Exception:
+            return None

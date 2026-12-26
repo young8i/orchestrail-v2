@@ -1,6 +1,7 @@
 """Run a single local activity pass or Temporal-backed polling orchestration."""
 
 import asyncio
+import os
 from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor
 from temporalio import workflow, activity
@@ -49,8 +50,10 @@ async def serve(factory, target):
     from temporalio.exceptions import WorkflowAlreadyStartedError
     from .engine import NODE
 
-    client = await Client.connect(target)
-    queue = "orchestrail-" + NODE
+    client = await Client.connect(
+        target, namespace=os.getenv("ORCHESTRAIL_TEMPORAL_NAMESPACE", "default")
+    )
+    queue = os.getenv("ORCHESTRAIL_TEMPORAL_TASK_QUEUE", "orchestrail-" + NODE)
     activities = Activities(factory)
     with ThreadPoolExecutor(4) as pool:
         worker = Worker(
@@ -68,17 +71,18 @@ async def serve(factory, target):
 
 
 def main():
-    import os
     import sys
     import time
     from .app import app
     from .engine import tick
 
-    if not app.state.sandbox or os.getenv("ORCHESTRAIL_EXECUTION") != "true":
-        raise SystemExit("Requires an enabled sandbox")
+    if not app.state.execution or (not app.state.sandbox and not os.getenv("ORCHESTRAIL_TEMPORAL")):
+        raise SystemExit("Requires execution and Temporal outside sandbox")
     factory = app.state.session_factory
     if address := os.getenv("ORCHESTRAIL_TEMPORAL"):
-        asyncio.run(serve(factory, address))
+        from .worker import serve as run_worker
+
+        asyncio.run(run_worker(factory, address))
     else:
         while True:
             tick(factory)

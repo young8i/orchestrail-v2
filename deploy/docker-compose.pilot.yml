@@ -1,0 +1,125 @@
+name: orchestrail-pilot
+x-build: &build
+  build: {context: .., dockerfile: deploy/Dockerfile}
+  image: orchestrail-pilot:local
+  tmpfs: ["/tmp:exec,mode=1777"]
+x-env: &env
+  ORCHESTRAIL_ENV: production
+  ORCHESTRAIL_ALLOW_SANDBOX_AUTH: 'false'
+  ORCHESTRAIL_EXECUTION: 'true'
+  ORCHESTRAIL_BROWSER: chromium
+  ORCHESTRAIL_LAB: /lab
+  ORCHESTRAIL_MINIO: 127.0.0.1:19000
+  ORCHESTRAIL_MINIO_TLS: 'false'
+  ORCHESTRAIL_REVIEW_SOCKET: /review/review.sock
+  ORCHESTRAIL_DOCKER_IMAGE: ${PILOT_IMAGE:?set immutable image id}
+  ORCHESTRAIL_TEMPORAL: 127.0.0.1:17233
+  ORCHESTRAIL_TEMPORAL_NAMESPACE: default
+  ORCHESTRAIL_TEMPORAL_TASK_QUEUE: pilot-runner-sh-02
+  ORCHESTRAIL_GITLAB_BASE_URL: ${PILOT_GITLAB:?}
+  ORCHESTRAIL_GITLAB_CA_BUNDLE: /etc/gitlab-ca.pem
+  ORCHESTRAIL_GITLAB_PROJECTS: ${PILOT_PROJECTS:?}
+  ORCHESTRAIL_GITLAB_USERS: ${PILOT_USERS:?}
+x-app: &app
+  <<: *build
+  network_mode: host
+  group_add: ["${RUNTIME_GID:?}"]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    review: {condition: service_started}
+    temporal: {condition: service_started}
+services:
+  pg:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/db/password
+      POSTGRES_DB: orchestrail
+    volumes: [pg:/var/lib/postgresql/data, "${INJECT:?}/pg:/run/db:ro"]
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, orchestrail]
+      interval: 3s
+      retries: 30
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    entrypoint: ["/bin/sh","-ec",'export MINIO_ROOT_USER="$$(cat /run/root/MINIO_ROOT_USER)" MINIO_ROOT_PASSWORD="$$(cat /run/root/MINIO_ROOT_PASSWORD)"; exec minio server /data']
+    volumes: [objects:/data, "${INJECT}/root:/run/root:ro"]
+    ports: ["127.0.0.1:19000:9000"]
+  buckets:
+    <<: *build
+    depends_on: [minio]
+    volumes: ["${INJECT}/bootstrap:/run/injected:ro"]
+    command: [python, init.py]
+  temporal:
+    build: {context: ., dockerfile: Temporal.Dockerfile}
+    depends_on:
+      pg: {condition: service_healthy}
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_SEEDS: pg
+    volumes: ["${INJECT}/pg:/run/db:ro", "./temporal-start:/temporal-start:ro"]
+    tmpfs: [/tmp, /etc/temporal/config:mode=1777]
+    entrypoint: ["/bin/sh", "/temporal-start"]
+    ports: ["127.0.0.1:17233:7233"]
+  migrate:
+    <<: *build
+    network_mode: host
+    depends_on:
+      pg: {condition: service_healthy}
+    volumes: ["${INJECT}/db:/run/injected:ro"]
+    command: [alembic, upgrade, head]
+  review:
+    <<: *build
+    network_mode: host
+    depends_on:
+      buckets: {condition: service_completed_successfully}
+      migrate: {condition: service_completed_successfully}
+    environment:
+      ORCHESTRAIL_STORAGE_ROLE: review
+      ORCHESTRAIL_MINIO: 127.0.0.1:19000
+      ORCHESTRAIL_MINIO_TLS: 'false'
+    volumes: [review:/review, "${INJECT}/review:/run/injected:ro"]
+    command: [uvicorn, orchestrail_v2.infra.review:create, --factory, --uds, /review/review.sock, --no-access-log]
+  api:
+    <<: *app
+    environment:
+      <<: *env
+      ORCHESTRAIL_OIDC_ISSUER: ${PILOT_ISSUER:?}
+      ORCHESTRAIL_OIDC_CLIENT_ID: ${PILOT_CLIENT:?}
+      ORCHESTRAIL_OIDC_CALLBACK_URL: ${PILOT_CALLBACK:?}
+      ORCHESTRAIL_OIDC_CALLBACK_ALLOWLIST: ${PILOT_CALLBACK:?}
+      ORCHESTRAIL_OIDC_ROLE_CLAIM: roles
+    volumes:
+      - lab:/lab
+      - review:/review:ro
+      - ${RUNTIME_SOCKET:?}:/var/run/docker.sock
+      - ${PILOT_CA:?}:/etc/gitlab-ca.pem:ro
+      - ${INJECT}/api:/run/injected:ro
+    command: [uvicorn, orchestrail_v2.api.app:app, --host, 127.0.0.1, --port, '18000', --no-access-log]
+  worker:
+    <<: *app
+    restart: on-failure
+    environment: *env
+    volumes:
+      - lab:/lab
+      - review:/review:ro
+      - ${RUNTIME_SOCKET:?}:/var/run/docker.sock
+      - ${PILOT_CA:?}:/etc/gitlab-ca.pem:ro
+      - ${INJECT}/worker:/run/injected:ro
+    command: [python, -m, orchestrail_v2.api.worker]
+  nginx:
+    image: nginx:1.28-alpine
+    network_mode: host
+    depends_on: [api]
+    volumes:
+      - ../frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.pilot.conf:/etc/nginx/conf.d/default.conf:ro
+      - review:/review:ro
+      - ${INJECT}/tls:/run/tls:ro
+volumes:
+  lab:
+  pg:
+  objects:
+  review:

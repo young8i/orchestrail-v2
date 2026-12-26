@@ -8,11 +8,11 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import BytesIO
+
 from pathlib import Path
 
 import httpx
-from minio import Minio
+
 from playwright.sync_api import sync_playwright
 
 FILES = {"order-api": "order.json", "shop-web": "index.html"}
@@ -149,24 +149,10 @@ def blob(bucket, key, data=None, *, delete=False):
         "evidence-quarantine",
     ):
         raise ValueError("invalid object")
-    if endpoint := os.getenv("ORCHESTRAIL_MINIO"):
-        client = Minio(
-            endpoint,
-            access_key=os.environ["MINIO_ACCESS_KEY"],
-            secret_key=os.environ["MINIO_SECRET_KEY"],
-            secure=True,
-        )
-        if delete:
-            return client.remove_object(bucket, key)
-        if data is not None:
-            client.put_object(bucket, key, BytesIO(data), len(data))
-            return
-        response = client.get_object(bucket, key)
-        try:
-            return response.read()
-        finally:
-            response.close()
-            response.release_conn()
+    if os.getenv("ORCHESTRAIL_MINIO"):
+        from ..infra.storage import transfer
+
+        return transfer(bucket, key, data, delete)
     folder = root() / bucket
     folder.mkdir(mode=0o700, exist_ok=True)
     if folder.is_symlink() or (folder / key).is_symlink():
@@ -183,9 +169,13 @@ SERVERS = {}
 
 
 @contextmanager
-def serve(lease, files):
-    if image := os.getenv("ORCHESTRAIL_DOCKER_IMAGE"):
-        with docker_service(files, image) as url:
+def serve(lease, files, *, run=None, keep=False, existing=False, image=None):
+    if image := image or os.getenv("ORCHESTRAIL_DOCKER_IMAGE"):
+        from ..infra.runtime import DockerRuntimeAdapter
+
+        with DockerRuntimeAdapter(run, lease, image).serve(
+            files, keep=keep, existing=existing
+        ) as url:
             yield url
         return
 
@@ -221,7 +211,10 @@ def probe(url):
     if os.getenv("ORCHESTRAIL_BROWSER") == "ego":
         return ego_probe(url, api)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=os.getenv("ORCHESTRAIL_BROWSER", "chrome"))
+        browser = pw.chromium.launch(
+            channel=os.getenv("ORCHESTRAIL_BROWSER", "chrome"),
+            env={k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ},
+        )
         page = browser.new_page(java_script_enabled=False)
         page.route(
             "**/*",
@@ -236,7 +229,10 @@ def probe(url):
         clean.set_content("<h1>Order</h1><output>" + ("paid" if ok else "mismatch") + "</output>")
         try:
             trusted = (
-                (TEMPLATE / "shop-web" / "index.html").read_text().strip().replace("pending", "paid")
+                (TEMPLATE / "shop-web" / "index.html")
+                .read_text()
+                .strip()
+                .replace("pending", "paid")
             )
             shot = (
                 page.screenshot()
@@ -294,73 +290,3 @@ await page.screenshot({{path:{json.dumps(str(shot))}}});
             json.dumps([api, actual], ensure_ascii=False).encode(),
             shot.read_bytes() if shot.exists() else None,
         )
-
-
-@contextmanager
-def docker_service(files, image):
-    """Opt-in. Require a preloaded image ID and the local Unix socket."""
-    from uuid import uuid4
-    import time
-    import tempfile
-
-    if not re.fullmatch("sha256:[0-9a-f]{64}", image):
-        raise ValueError("expected a local image digest")
-    name = "orchestrail-" + uuid4().hex
-
-    def docker(*args):
-        return subprocess.check_output(
-            ["docker", "--host", "unix:///var/run/docker.sock", *args],
-            text=True,
-            timeout=30,
-            stderr=subprocess.PIPE,
-        ).strip()
-
-    with tempfile.TemporaryDirectory() as folder:
-        target = Path(folder)
-        target.chmod(0o755)
-        for key, file in {"/": "index.html", "/api/order": "order.json"}.items():
-            (target / file).write_bytes(files[key])
-        (target / "server.py").write_bytes((TEMPLATE / "server.py").read_bytes())
-        docker("network", "create", "--internal", name)
-        try:
-            cid = docker(
-                "run",
-                "--pull=never",
-                "--detach",
-                "--read-only",
-                "--user",
-                "65534:65534",
-                "--cap-drop=ALL",
-                "--security-opt=no-new-privileges",
-                "--memory=128m",
-                "--pids-limit=32",
-                "--network",
-                name,
-                "--publish",
-                "127.0.0.1::8080",
-                "--volume",
-                folder + ":/data:ro",
-                "--entrypoint",
-                "python",
-                image,
-                "-IB",
-                "/data/server.py",
-            )
-            try:
-                address = docker("port", cid, "8080/tcp")
-                if not re.fullmatch(r"127\.0\.0\.1:\d+", address):
-                    raise ValueError("non-loopback binding")
-                url = "http://" + address
-                for _ in range(40):
-                    try:
-                        httpx.get(url + "/api/order", trust_env=False, timeout=1).raise_for_status()
-                        break
-                    except httpx.HTTPError:
-                        time.sleep(0.1)
-                else:
-                    raise TimeoutError()
-                yield url
-            finally:
-                docker("rm", "-f", cid)
-        finally:
-            docker("network", "rm", name)

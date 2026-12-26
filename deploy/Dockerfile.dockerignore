@@ -1,0 +1,10 @@
+**
+!deploy/start
+!deploy/init.py
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!src/**
+!migrations/**
+!sandbox_demo/**
+**/__pycache__/

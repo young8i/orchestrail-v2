@@ -69,7 +69,9 @@ def request(git, d, a):
 
 
 def attempt(db, a, kind):
-    return db.scalar(select(m.DeliveryAttemptRow).filter_by(delivery_repo_id=a.id, effect_type=kind))
+    return db.scalar(
+        select(m.DeliveryAttemptRow).filter_by(delivery_repo_id=a.id, effect_type=kind)
+    )
 
 
 def observed(db, a, success=False):
@@ -105,7 +107,11 @@ def verified(db, a, at, mr):
     observe(db, at, a.mr_ref, a.merge_state)
 
 
-def url(d, a):
+def url(d, a, git=None):
+    if a.mr_ref and getattr(git, "live", False):
+        return (
+            git.base + "/" + git.projects[a.repo_key]["path"] + "/-/merge_requests/" + a.mr_ref[1:]
+        )
     if a.mr_ref:
         return f"/v2/_sandbox/mrs/{d.id}/{a.repo_key}"
 
@@ -209,7 +215,9 @@ def guard(w, d, b, a, kind):
             external_commit_count=git.history_count(r.id, k, expected, head) if expected else 1,
         )
     if p["previous_mr_state"] in ("MERGED", "CLOSED"):
-        obs = git.service.fetch_mr_observation(r.id + "/" + k, int(a.previous_mr_ref[1:]), repo_key=k)
+        obs = git.service.fetch_mr_observation(
+            r.id + "/" + k, int(a.previous_mr_ref[1:]), repo_key=k
+        )
         if obs["merge_state"] != p["previous_mr_state"]:
             fail(
                 409,

@@ -122,7 +122,9 @@ def execute(task_id: i.Id, body: types.Execute, w: Tx) -> types.ExecutionResult:
     def apply():
         db = w.db
         w.writes = 0
-        key = db.scalar(select(m.DeliveryRow.id).filter_by(decision_id=body.decision_id, mode="REAL"))
+        key = db.scalar(
+            select(m.DeliveryRow.id).filter_by(decision_id=body.decision_id, mode="REAL")
+        )
         if not key:
             invalid()
         d = l.delivery(w, key)
@@ -134,7 +136,11 @@ def execute(task_id: i.Id, body: types.Execute, w: Tx) -> types.ExecutionResult:
         missing = {a.repo_key for a in rows if a.repo_status not in l.DONE}
         if not missing:
             dec = db.get(m.DecisionRow, body.decision_id)
-            if not dec or body.preflight_id != dec.target_ref or body.binding_hash != d.binding_hash:
+            if (
+                not dec
+                or body.preflight_id != dec.target_ref
+                or body.binding_hash != d.binding_hash
+            ):
                 invalid()
             from .pilot import check_time
 
@@ -143,7 +149,8 @@ def execute(task_id: i.Id, body: types.Execute, w: Tx) -> types.ExecutionResult:
 
             active(w)
         if (
-            body.repo_keys is not None and (not body.repo_keys or not set(body.repo_keys) <= missing)
+            body.repo_keys is not None
+            and (not body.repo_keys or not set(body.repo_keys) <= missing)
         ) or (d.status != "APPROVED_PENDING_EXEC" and not body.resume_missing_only):
             invalid()
         for a in rows:
@@ -168,7 +175,7 @@ def execute(task_id: i.Id, body: types.Execute, w: Tx) -> types.ExecutionResult:
                     d.context["plan"][a.repo_key],
                     repo_status=a.repo_status,
                     mr_ref=a.mr_ref,
-                    mr_url=l.url(d, a),
+                    mr_url=l.url(d, a, remote(w)),
                     merge_state=a.merge_state,
                     observed_at=l.observed(db, a),
                     real_remote_writes=sum(
@@ -260,6 +267,14 @@ def reconcile(
                 and len(items) == 1
                 and l.exact(items[0], a)
                 and (
+                    not getattr(git, "live", False)
+                    or (
+                        at.effect_type == "MR"
+                        and items[0].get("description") == req.mr_description
+                        and items[0].get("title") == req.mr_title
+                    )
+                )
+                and (
                     not a.previous_mr_ref
                     or a.action_kind != "UPDATE_MR"
                     or a.previous_mr_ref == f"!{items[0]['iid']}"
@@ -268,7 +283,15 @@ def reconcile(
                 l.verified(db, a, at, items[0])
                 outcome = "MR_VERIFIED"
                 d.real_remote_writes += 1
-            elif not items and head in (None, a.tested_commit) and (head or at.effect_type == "PUSH"):
+            elif (
+                (
+                    not getattr(git, "live", False)
+                    or (at.effect_type == "PUSH" and head == a.tested_commit)
+                )
+                and not items
+                and head in (None, a.tested_commit)
+                and (head or at.effect_type == "PUSH")
+            ):
                 outcome = "CONFIRMED_NOT_APPLIED"
                 at.attempt_status = outcome
                 a.repo_status = "PUSHED" if head else "PENDING"
@@ -300,7 +323,7 @@ def reconcile(
             reconcile_outcome=outcome,
             repo_status=a.repo_status,
             mr_ref=a.mr_ref,
-            mr_url=l.url(d, a),
+            mr_url=l.url(d, a, remote(w)),
             remote_head_sha=head,
             observed_at=iso(m.utcnow()),
             real_remote_writes=0,
