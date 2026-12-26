@@ -64,7 +64,11 @@ export function WorkbenchView() {
           <div className="page-meta">
             <span>仅展示本人名下任务与待办（单人负责制 · 多人数据严格隔离）</span>
             <span className="code-chip">
-              {isV21 ? 'V2-1 只读核查' : 'V2-2 受控开发验证'}
+              {isV21
+                ? 'V2-1 只读核查'
+                : authSession.milestone === 'V2-3'
+                  ? 'V2-3 受控真实交付试点'
+                  : 'V2-2 受控开发验证'}
             </span>
           </div>
         </div>
@@ -147,7 +151,14 @@ export function WorkbenchView() {
                       item.decision_type === 'PLAN_CONFIRM' ||
                         item.decision_type === 'STEPS_SUPPLEMENT_CONFIRM'
                         ? 'plan'
-                        : 'overview',
+                        : item.decision_type === 'DELIVERY_CONFIRM_REAL' ||
+                            item.decision_type === 'DELIVERY_CONFIRM_SIMULATION' ||
+                            item.decision_type === 'DELIVERY_CONFIRM'
+                          ? 'delivery'
+                          : item.decision_type === 'ACCEPTANCE_DECIDE' ||
+                              item.decision_type === 'OWNER_ACCEPTANCE'
+                            ? 'acceptance'
+                            : 'overview',
                     )
                   }
                 >
@@ -262,11 +273,18 @@ export function WorkbenchView() {
                       </div>
                     </td>
                     <td>
-                      <span
-                        className={`badge ${task.access_revoked ? 'badge-danger' : 'badge-accent'}`}
-                      >
-                        {task.stage_label}
-                      </span>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span
+                          className={`badge ${task.access_revoked ? 'badge-danger' : 'badge-accent'}`}
+                        >
+                          {task.stage_label}
+                        </span>
+                        {task.is_overdue || (task.overdue_days ?? 0) >= 10 ? (
+                          <span className="badge badge-warn">
+                            逾期 · 已等 {Math.max(10, task.overdue_days ?? 10)} 天
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="mono">{task.runs_count} 次</td>
                     <td className="mono">

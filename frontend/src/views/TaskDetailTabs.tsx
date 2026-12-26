@@ -15,8 +15,10 @@ import type {
   ReviewRecord,
   TaskTestReportsResponse,
 } from '../api/wave2Types';
+import type { AcceptanceWorkspaceResponse, TaskRetentionResponse } from '../api/wave3Types';
 import type { PlanVersionDetail } from '../api/writeTypes';
 import { ACMatrix } from '../components/ACMatrix';
+import { AcceptanceWorkspacePanel } from '../components/AcceptanceWorkspacePanel';
 import { DeliveryLedger } from '../components/DeliveryLedger';
 import { DeliveryPreflightPanel } from '../components/DeliveryPreflightPanel';
 import { ExecutionControlPanel } from '../components/ExecutionControlPanel';
@@ -24,6 +26,7 @@ import { HandoverControlPanel } from '../components/HandoverControlPanel';
 import { IndependentReviewPanel } from '../components/IndependentReviewPanel';
 import { PlanAndTestcaseEditor } from '../components/PlanAndTestcaseEditor';
 import { RepoWriteGrantsPanel } from '../components/RepoWriteGrantsPanel';
+import { RetentionNoticeCard } from '../components/RetentionNoticeCard';
 import { TaskImpactTriggerPanel } from '../components/TaskImpactTriggerPanel';
 import { TaskTimelinePanel } from '../components/TaskTimelinePanel';
 import type { WorkspaceWriteActions } from '../state/workspaceTypes';
@@ -42,6 +45,8 @@ export interface TaskDetailTabsProps {
   execution: ExecutionView | null;
   testReports: TaskTestReportsResponse | null;
   reviews: ReviewRecord[];
+  acceptanceWorkspace: AcceptanceWorkspaceResponse | null;
+  taskRetention: TaskRetentionResponse | null;
   timeline: TimelineEvent[];
   taskSubTab: TaskSubTab;
   hasFailedRun: boolean;
@@ -53,36 +58,17 @@ export interface TaskDetailTabsProps {
 }
 
 export function TaskDetailTabs({
-  task,
-  activeRevision,
-  runs,
-  primaryDecision,
-  artifacts,
-  deliveryRepositories,
-  availableActions,
-  planVersions,
-  handover,
-  executionControl,
-  execution,
-  testReports,
-  reviews,
-  timeline,
-  taskSubTab,
-  hasFailedRun,
-  isConnectionLocked,
-  isViewingHistory,
-  writeActions,
-  onSelectTab,
-  onRefreshActiveTask,
+  task, activeRevision, runs, primaryDecision, artifacts, deliveryRepositories, availableActions,
+  planVersions, handover, executionControl, execution, testReports, reviews, acceptanceWorkspace,
+  taskRetention, timeline, taskSubTab, hasFailedRun, isConnectionLocked, isViewingHistory,
+  writeActions, onSelectTab, onRefreshActiveTask,
 }: TaskDetailTabsProps) {
   const tabs: Array<{ key: TaskSubTab; label: string }> = [
     { key: 'overview', label: '概览' },
-    {
-      key: 'plan',
-      label: `方案与用例${planVersions.length > 0 ? `（${planVersions.length} 版）` : ''}`,
-    },
+    { key: 'plan', label: `方案与用例${planVersions.length > 0 ? `（${planVersions.length} 版）` : ''}` },
     { key: 'verify', label: `变更与验证（${runs.length} 轮）` },
     { key: 'delivery', label: `交付记录（${deliveryRepositories.length} 仓）` },
+    { key: 'acceptance', label: `三合一验收${acceptanceWorkspace ? ' ●' : ''}` },
     { key: 'timeline', label: `执行时间线（${timeline.length}）` },
   ];
 
@@ -92,6 +78,17 @@ export function TaskDetailTabs({
       execution?.stage?.toUpperCase() === 'TERMINAL',
   );
   const confirmedReposFallback = planVersions[0]?.confirmed_repos ?? [];
+  const writeDisabled =
+    isConnectionLocked || isViewingHistory || task.readonly_workspace_only || writeActions.writeBusy;
+
+  const handleReconcileRepo = async (repo: DeliveryRepoItem) => {
+    const delId = repo.delivery_id ?? task.active_delivery_id;
+    if (delId) await writeActions.reconcileDeliveryRepo(task.id, delId, repo.repo_key, { expected_state_version: task.state_version });
+  };
+  const handleRefreshRepoMerge = async (repo: DeliveryRepoItem) => {
+    const delId = repo.delivery_id ?? task.active_delivery_id;
+    if (delId) await writeActions.refreshMergeStatus(task.id, delId, { repo_keys: [repo.repo_key] });
+  };
 
   const renderExecutionControl = () =>
     executionControl ? (
@@ -154,11 +151,14 @@ export function TaskDetailTabs({
 
       {taskSubTab === 'overview' ? (
         <div className="stack-24">
+          {taskRetention ? <RetentionNoticeCard retention={taskRetention} /> : null}
           {execution &&
-          execution.confirmed_repos.some((r) => !execution.writable_repos.includes(r))
+          (execution.confirmed_repos ?? []).some(
+            (r) => !(execution.writable_repos ?? []).includes(r),
+          )
             ? renderRepoGrantsPanel()
             : null}
-          {activeRevision ? (
+          {taskRetention?.user_access_expired ? null : activeRevision ? (
             <ACMatrix
               revisionNo={activeRevision.revision_no}
               criteria={activeRevision.acceptance_criteria}
@@ -170,7 +170,13 @@ export function TaskDetailTabs({
               showEvidenceCards
             />
           ) : null}
-          <DeliveryLedger repositories={deliveryRepositories} title="涉及仓库与当前交付核对" />
+          <DeliveryLedger
+            repositories={deliveryRepositories}
+            title="涉及仓库与当前交付核对"
+            actionDisabled={writeDisabled}
+            onReconcileRepo={handleReconcileRepo}
+            onRefreshMergeStatus={handleRefreshRepoMerge}
+          />
         </div>
       ) : null}
 
@@ -249,7 +255,9 @@ export function TaskDetailTabs({
               历史执行记录如实保留：包含失败重做轮次与首败复测记录，不掩盖历史失败，且隔离原件仅以合规占位展示。
             </div>
           ) : null}
-          {activeRevision ? (
+          {taskRetention?.user_access_expired ? (
+            <RetentionNoticeCard retention={taskRetention} />
+          ) : activeRevision ? (
             <ACMatrix
               revisionNo={activeRevision.revision_no}
               criteria={activeRevision.acceptance_criteria}
@@ -292,19 +300,29 @@ export function TaskDetailTabs({
             writeError={writeActions.writeError}
             onRunPreflight={(ver) => writeActions.runDeliveryPreflight(task.id, ver)}
             onExecuteSimulation={(body) => writeActions.executeSimulatedDelivery(task.id, body)}
+            onConfirmRealDecision={
+              primaryDecision?.decision_type === 'DELIVERY_CONFIRM_REAL'
+                ? async (payload) =>
+                    writeActions.resolveDecision(primaryDecision.id, {
+                      expected_state_version: task.state_version,
+                      expected_todo_version: primaryDecision.todo_version,
+                      action: 'CONFIRM_REAL_DELIVERY',
+                      payload,
+                    }, task.id)
+                : undefined
+            }
+            onExecuteRealDelivery={(body) => writeActions.executeRealDelivery(task.id, body)}
+            onStopDelivery={(deliveryId, body) => writeActions.stopDeliveryBeforeWrite(task.id, deliveryId, body)}
+            onTerminatePartial={async (deliveryId, body) => { await writeActions.terminatePartialDelivery(task.id, deliveryId, body); }}
             onRefreshState={onRefreshActiveTask}
             onConfirmNoopClose={
               primaryDecision?.decision_type === 'NOOP_CLOSE_CONFIRM'
                 ? async () => {
-                    await writeActions.resolveDecision(
-                      primaryDecision.id,
-                      {
-                        expected_state_version: task.state_version,
-                        expected_todo_version: primaryDecision.todo_version,
-                        action: 'CONFIRM_NOOP_CLOSE',
-                      },
-                      task.id,
-                    );
+                    await writeActions.resolveDecision(primaryDecision.id, {
+                      expected_state_version: task.state_version,
+                      expected_todo_version: primaryDecision.todo_version,
+                      action: 'CONFIRM_NOOP_CLOSE',
+                    }, task.id);
                   }
                 : undefined
             }
@@ -312,8 +330,55 @@ export function TaskDetailTabs({
           <DeliveryLedger
             repositories={deliveryRepositories}
             title="逐仓 MR 交付台账与只读合并进度"
+            actionDisabled={writeDisabled}
+            onReconcileRepo={handleReconcileRepo}
+            onRefreshMergeStatus={handleRefreshRepoMerge}
           />
         </div>
+      ) : null}
+
+      {taskSubTab === 'acceptance' ? (
+        <AcceptanceWorkspacePanel
+          task={task}
+          revision={activeRevision}
+          runs={runs}
+          artifacts={artifacts}
+          testReports={testReports}
+          workspace={acceptanceWorkspace}
+          retention={taskRetention}
+          connectionLocked={isConnectionLocked}
+          isViewingHistory={isViewingHistory}
+          readOnly={task.readonly_workspace_only}
+          writeBusy={writeActions.writeBusy}
+          writeError={writeActions.writeError}
+          onRefreshMergeStatus={async (deliveryId, repoKeys) => {
+            await writeActions.refreshMergeStatus(
+              task.id,
+              deliveryId,
+              repoKeys && repoKeys.length > 0 ? { repo_keys: repoKeys } : {},
+            );
+          }}
+          onRestartService={async (leaseId) => {
+            await writeActions.restartAcceptanceService(task.id, {
+              expected_state_version: task.state_version,
+              previous_lease_id: leaseId,
+            });
+          }}
+          onResolveAcceptance={async (decisionId, todoVersion, action, reason, payload) => {
+            await writeActions.resolveDecision(
+              decisionId,
+              {
+                expected_state_version: task.state_version,
+                expected_todo_version: todoVersion,
+                action,
+                ...(reason ? { reason } : {}),
+                ...(payload ? { payload } : {}),
+              },
+              task.id,
+            );
+          }}
+          onRecheckAccess={onRefreshActiveTask}
+        />
       ) : null}
 
       {taskSubTab === 'timeline' ? (

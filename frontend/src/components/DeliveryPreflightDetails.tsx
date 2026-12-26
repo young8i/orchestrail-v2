@@ -1,4 +1,5 @@
 import type { DeliveryPreflightResponse } from '../api/wave2Types';
+import { PreviousMrBranchCards } from './PreviousMrBranchCards';
 
 export interface DeliveryPreflightDetailsProps {
   preflight: DeliveryPreflightResponse;
@@ -7,6 +8,8 @@ export interface DeliveryPreflightDetailsProps {
   resolvedDecisionId: string | null;
   expandHash: boolean;
   onToggleExpandHash: () => void;
+  onRecheckPreviousMr?: () => void;
+  recheckDisabled?: boolean;
 }
 
 export function DeliveryPreflightDetails({
@@ -16,7 +19,10 @@ export function DeliveryPreflightDetails({
   resolvedDecisionId,
   expandHash,
   onToggleExpandHash,
+  onRecheckPreviousMr,
+  recheckDisabled = false,
 }: DeliveryPreflightDetailsProps) {
+  const isReal = preflight.delivery_mode.toUpperCase() === 'REAL';
   return (
     <div className="stack-12" data-testid="preflight-result-box">
       {hasBindingDrift ? (
@@ -98,6 +104,22 @@ export function DeliveryPreflightDetails({
             {preflight.checks_summary.owner_permissions_ok ? '✓ 权限齐全' : '✕ 缺仓权限阻塞'}
           </span>
         </li>
+        {isReal && preflight.checks_summary.owner_acceptance_access_ok !== undefined ? (
+          <li className="check-row">
+            <span>本人三合一验收访问资格核验</span>
+            <span className={preflight.checks_summary.owner_acceptance_access_ok ? 'st-ok' : 'st-danger'}>
+              {preflight.checks_summary.owner_acceptance_access_ok ? '✓ 三项访问权齐全' : '✕ 缺少验收访问权'}
+            </span>
+          </li>
+        ) : null}
+        {isReal && preflight.checks_summary.previous_mr_check_ok !== undefined ? (
+          <li className="check-row">
+            <span>再交付原 MR 四分支核验（无他人提交覆盖）</span>
+            <span className={preflight.checks_summary.previous_mr_check_ok ? 'st-ok' : 'st-danger'}>
+              {preflight.checks_summary.previous_mr_check_ok ? '✓ 原 MR 状态安全' : '✕ 原 MR 阻塞待处理'}
+            </span>
+          </li>
+        ) : null}
       </ul>
 
       <div className="table-wrap">
@@ -118,7 +140,15 @@ export function DeliveryPreflightDetails({
                   <strong>{repo.repo_key}</strong>
                 </td>
                 <td>
-                  <span className={repo.action_kind === 'PLANNED_NOOP' ? 'st-muted' : 'st-sim'}>
+                  <span
+                    className={
+                      repo.action_kind === 'PLANNED_NOOP'
+                        ? 'st-muted'
+                        : isReal
+                          ? 'st-accent'
+                          : 'st-sim'
+                    }
+                  >
                     {repo.action_kind === 'PLANNED_NOOP' ? '无需改动（无空 MR）' : repo.action_kind}
                   </span>
                 </td>
@@ -136,6 +166,14 @@ export function DeliveryPreflightDetails({
           </tbody>
         </table>
       </div>
+
+      {isReal ? (
+        <PreviousMrBranchCards
+          repositories={preflight.repositories}
+          onRecheck={onRecheckPreviousMr}
+          recheckDisabled={recheckDisabled}
+        />
+      ) : null}
 
       {preflight.blocking_items.length > 0 ? (
         <div className="callout-strip" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>

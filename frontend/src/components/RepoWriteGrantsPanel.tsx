@@ -47,7 +47,7 @@ export function RepoWriteGrantsPanel({
 }: RepoWriteGrantsPanelProps) {
   const confirmedRepos = useMemo(() => {
     const base =
-      execution && execution.confirmed_repos.length > 0
+      execution && Array.isArray(execution.confirmed_repos) && execution.confirmed_repos.length > 0
         ? execution.confirmed_repos
         : confirmedReposFallback;
     return Array.from(new Set(base));

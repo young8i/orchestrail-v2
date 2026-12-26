@@ -6,84 +6,13 @@ import type {
   SseTimelineEventPayload,
   SseTodoUpdatedPayload,
 } from '../api/types';
+import type {
+  SseAcceptanceLeaseUpdatedPayload,
+  SseDeliveryRepoUpdatedPayload,
+} from '../api/wave3Types';
+import { SseStreamParser, type ParsedSseFrame } from './sseParser';
 
-export interface ParsedSseFrame {
-  id: string | null;
-  event: string;
-  data: string;
-}
-
-/**
- * 增量 SSE 帧解析器，兼容分包、\r\n、注释心跳（: heartbeat）与多行 data。
- */
-export class SseStreamParser {
-  private buffer = '';
-
-  push(chunk: string): ParsedSseFrame[] {
-    this.buffer += chunk.replace(/\r\n/g, '\n');
-    const frames: ParsedSseFrame[] = [];
-
-    let boundary = this.buffer.indexOf('\n\n');
-    while (boundary !== -1) {
-      const rawBlock = this.buffer.slice(0, boundary);
-      this.buffer = this.buffer.slice(boundary + 2);
-      const frame = this.parseBlock(rawBlock);
-      if (frame) {
-        frames.push(frame);
-      }
-      boundary = this.buffer.indexOf('\n\n');
-    }
-
-    return frames;
-  }
-
-  flush(): ParsedSseFrame[] {
-    if (!this.buffer.trim()) {
-      this.buffer = '';
-      return [];
-    }
-    const frame = this.parseBlock(this.buffer);
-    this.buffer = '';
-    return frame ? [frame] : [];
-  }
-
-  private parseBlock(block: string): ParsedSseFrame | null {
-    const lines = block.split('\n');
-    let id: string | null = null;
-    let event = 'message';
-    const dataLines: string[] = [];
-
-    for (const line of lines) {
-      if (!line || line.startsWith(':')) {
-        continue;
-      }
-      const colonIdx = line.indexOf(':');
-      const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
-      let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
-      if (value.startsWith(' ')) {
-        value = value.slice(1);
-      }
-
-      if (field === 'id') {
-        id = value;
-      } else if (field === 'event') {
-        event = value || 'message';
-      } else if (field === 'data') {
-        dataLines.push(value);
-      }
-    }
-
-    if (dataLines.length === 0 && id === null && event === 'message') {
-      return null;
-    }
-
-    return {
-      id,
-      event,
-      data: dataLines.join('\n'),
-    };
-  }
-}
+export { SseStreamParser, type ParsedSseFrame };
 
 export interface SseStatusMeta {
   attempt: number;
@@ -107,17 +36,24 @@ export interface TaskEventStreamOptions {
   onConnected?: (info: { isReconnect: boolean; lastEventId: string | null }) => void;
   onTimelineEvent?: (payload: SseTimelineEventPayload, eventId: string | null) => void;
   onTodoUpdated?: (payload: SseTodoUpdatedPayload, eventId: string | null) => void;
+  onDeliveryRepoUpdated?: (
+    payload: SseDeliveryRepoUpdatedPayload,
+    eventId: string | null,
+  ) => void;
+  onAcceptanceLeaseUpdated?: (
+    payload: SseAcceptanceLeaseUpdatedPayload,
+    eventId: string | null,
+  ) => void;
   onPermissionInvalidated?: (payload: PermissionInvalidatedPayload) => void;
   onHttpError?: (error: ApiError) => void;
 }
 
 /**
  * /v2/tasks/{id}/events 只读 SSE 客户端（基于 fetch 流式读取）：
- * - 同时兼容 V2-1 联调头（X-Actor-Id）与 Wave 0 Cookie 会话（credentials: 'include'）；
- * - 支持 Last-Event-ID 断线续传（仅推进有效单调序号）；
- * - 指数退避重连；
- * - 收到 permission_invalidated 或 HTTP 403 时立即停止重试、彻底断开连接，避免重试拉取敏感内容；
- * - close() 彻底 abort 请求与清理定时器，确保切换任务/用户或卸载组件零泄漏。
+ * - 兼容 V2-1 联调头与 Cookie 会话，支持 Last-Event-ID 断线续传与指数退避重连；
+ * - 支持 V2-3 新增 2 类无正文增量帧（delivery_repo_updated、acceptance_lease_updated），
+ *   严禁携带敏感正文，非数字 id 不覆盖序列游标；
+ * - 收到 permission_invalidated 或 HTTP 403 时立即永久断开连接。
  */
 export class TaskEventStream {
   private readonly taskId: string;
@@ -156,16 +92,12 @@ export class TaskEventStream {
   }
 
   start(): void {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
     void this.connect();
   }
 
   reconnectNow(): void {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
     this.clearRetryTimer();
     this.abortController?.abort();
     this.abortController = null;
@@ -206,18 +138,16 @@ export class TaskEventStream {
   }
 
   private computeRetryDelayMs(attemptNumber: number): number {
-    const exp = Math.min(this.maxRetryDelayMs, this.baseRetryDelayMs * 2 ** Math.max(0, attemptNumber - 1));
-    if (this.jitterRatio <= 0) {
-      return exp;
-    }
-    const jitter = exp * this.jitterRatio * Math.random();
-    return Math.round(exp + jitter);
+    const exp = Math.min(
+      this.maxRetryDelayMs,
+      this.baseRetryDelayMs * 2 ** Math.max(0, attemptNumber - 1),
+    );
+    if (this.jitterRatio <= 0) return exp;
+    return Math.round(exp + exp * this.jitterRatio * Math.random());
   }
 
   private async connect(): Promise<void> {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
 
     const isReconnect = this.hasConnectedOnce || this.attempt > 0;
     this.options.onStatusChange?.(isReconnect ? 'reconnecting' : 'connecting', {
@@ -247,9 +177,7 @@ export class TaskEventStream {
         signal: controller.signal,
       });
 
-      if (this.closed) {
-        return;
-      }
+      if (this.closed) return;
 
       if (!response.ok) {
         let errBody: unknown = undefined;
@@ -294,14 +222,8 @@ export class TaskEventStream {
       this.hasConnectedOnce = true;
       this.attempt = 0;
 
-      this.options.onStatusChange?.('connected', {
-        attempt: 0,
-        lastEventId: this.lastEventId,
-      });
-      this.options.onConnected?.({
-        isReconnect: reconnected,
-        lastEventId: this.lastEventId,
-      });
+      this.options.onStatusChange?.('connected', { attempt: 0, lastEventId: this.lastEventId });
+      this.options.onConnected?.({ isReconnect: reconnected, lastEventId: this.lastEventId });
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
@@ -312,19 +234,15 @@ export class TaskEventStream {
         const { done, value } = await reader.read();
         if (done) {
           this.clearHeartbeatTimer();
-          const tailFrames = parser.flush();
-          for (const frame of tailFrames) {
-            if (this.dispatchFrame(frame)) {
-              return;
-            }
+          for (const frame of parser.flush()) {
+            if (this.dispatchFrame(frame)) return;
           }
           break;
         }
 
         this.armHeartbeatWatchdog(controller);
         const chunkText = decoder.decode(value, { stream: true });
-        const frames = parser.push(chunkText);
-        for (const frame of frames) {
+        for (const frame of parser.push(chunkText)) {
           if (this.dispatchFrame(frame)) {
             this.clearHeartbeatTimer();
             await reader.cancel().catch(() => undefined);
@@ -339,25 +257,27 @@ export class TaskEventStream {
       }
     } catch (err) {
       this.clearHeartbeatTimer();
-      if (this.closed) {
-        return;
-      }
+      if (this.closed) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
-        if (controller.signal.reason instanceof Error && controller.signal.reason.message === 'HEARTBEAT_TIMEOUT') {
+        if (
+          controller.signal.reason instanceof Error &&
+          controller.signal.reason.message === 'HEARTBEAT_TIMEOUT'
+        ) {
           this.scheduleReconnect('实时事件流心跳超时，等待重连并同步权威状态');
         }
         return;
       }
-      const reason = err instanceof Error ? err.message : '网络连接中断';
-      this.scheduleReconnect(reason);
+      this.scheduleReconnect(err instanceof Error ? err.message : '网络连接中断');
     }
   }
 
   /**
-   * 固化支持 2715c10 §2.3 三类标准事件名：
+   * 固化支持 5 类标准事件名（无敏感正文）：
    * - timeline_event（携带数字 task_sequence 作为 Last-Event-ID 续传游标）
-   * - todo_updated（触发权威待办与任务详情刷新，非数字 id 不覆盖序列游标）
-   * - permission_invalidated（返回 true 永久终止流并立即清空受限材料）
+   * - todo_updated（触发权威待办与任务详情刷新）
+   * - delivery_repo_updated（V2-3：逐仓交付/对账进度变更，触发权威刷新）
+   * - acceptance_lease_updated（V2-3：验收服务 24h 租约变更，触发权威刷新）
+   * - permission_invalidated（最高优先级：永久终止流并立即清空受限材料）
    */
   private dispatchFrame(frame: ParsedSseFrame): boolean {
     if (frame.event === 'permission_invalidated') {
@@ -384,10 +304,33 @@ export class TaskEventStream {
 
     if (frame.event === 'todo_updated' && frame.data) {
       try {
-        const parsed = JSON.parse(frame.data) as SseTodoUpdatedPayload;
-        this.options.onTodoUpdated?.(parsed, frame.id);
+        this.options.onTodoUpdated?.(JSON.parse(frame.data) as SseTodoUpdatedPayload, frame.id);
       } catch {
-        // ignore malformed todo_updated payload
+        // ignore malformed payload
+      }
+      return false;
+    }
+
+    if (frame.event === 'delivery_repo_updated' && frame.data) {
+      try {
+        this.options.onDeliveryRepoUpdated?.(
+          JSON.parse(frame.data) as SseDeliveryRepoUpdatedPayload,
+          frame.id,
+        );
+      } catch {
+        // ignore malformed payload
+      }
+      return false;
+    }
+
+    if (frame.event === 'acceptance_lease_updated' && frame.data) {
+      try {
+        this.options.onAcceptanceLeaseUpdated?.(
+          JSON.parse(frame.data) as SseAcceptanceLeaseUpdatedPayload,
+          frame.id,
+        );
+      } catch {
+        // ignore malformed payload
       }
       return false;
     }
@@ -404,7 +347,7 @@ export class TaskEventStream {
         }
         this.options.onTimelineEvent?.(parsed, frame.id);
       } catch {
-        // ignore malformed timeline payload
+        // ignore malformed payload
       }
     }
 
@@ -425,9 +368,7 @@ export class TaskEventStream {
   }
 
   private scheduleReconnect(reason: string): void {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
     this.attempt += 1;
     const delayMs = this.computeRetryDelayMs(this.attempt);
     this.options.onStatusChange?.('reconnecting', {

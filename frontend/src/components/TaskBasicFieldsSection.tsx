@@ -110,6 +110,7 @@ export function TaskBasicFieldsSection({
             role="radio"
             aria-checked={deliveryMode === 'SIMULATION'}
             className={`chip-btn ${deliveryMode === 'SIMULATION' ? 'active' : ''}`}
+            data-testid="delivery-mode-sim-btn"
             onClick={() => onChangeDeliveryMode('SIMULATION')}
           >
             模拟交付（SIMULATION · 零远端写入）
@@ -119,6 +120,7 @@ export function TaskBasicFieldsSection({
             role="radio"
             aria-checked={deliveryMode === 'REAL'}
             className={`chip-btn ${deliveryMode === 'REAL' ? 'active' : ''}`}
+            data-testid="delivery-mode-real-btn"
             onClick={() => onChangeDeliveryMode('REAL')}
           >
             正式交付（REAL · V2-3 启用）

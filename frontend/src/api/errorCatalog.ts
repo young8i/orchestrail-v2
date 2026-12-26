@@ -28,6 +28,20 @@ export type KnownErrorCode =
   | 'SAFE_STOP_EVIDENCE_REQUIRED'
   | 'EMERGENCY_HALT_ACTIVE'
   | 'SOFT_BUDGET_APPROVAL_REQUIRED'
+  | 'ACCEPTANCE_ACCESS_MISSING'
+  | 'REOPEN_PERMISSION_DENIED'
+  | 'EVIDENCE_RETENTION_EXPIRED'
+  | 'APPROVAL_EXPIRED_24H'
+  | 'TARGET_BRANCH_ADVANCED'
+  | 'STOP_REQUIRES_RECONCILIATION'
+  | 'PARTIAL_DELIVERY_UNRECONCILED'
+  | 'PREVIOUS_MR_EXTERNAL_COMMITS'
+  | 'PREVIOUS_MR_STATE_UNKNOWN'
+  | 'REAL_DELIVERY_NOT_ENABLED'
+  | 'DELIVERY_RESULT_UNKNOWN'
+  | 'ACCEPTANCE_MR_NOT_VERIFIED'
+  | 'SNAPSHOT_RESTORE_UNAVAILABLE'
+  | 'UNMERGED_MR_DEPENDENCY_REQUIRED'
   | 'INTERNAL_ERROR'
   | 'VALIDATION_ERROR'
   | 'NETWORK_ERROR';
@@ -182,6 +196,76 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
   SOFT_BUDGET_APPROVAL_REQUIRED: {
     title: '触发项目软预算限额，需申请单次额度放行',
     guidance: '请核对估算用途与当前限额，经既有预算审批机制获批单次软额度后由本人确认继续。',
+    defaultRetryable: false,
+  },
+  ACCEPTANCE_ACCESS_MISSING: {
+    title: '缺少三合一验收必要访问资格，已阻塞验收通过',
+    guidance: '受限地址已隐藏；请先在既有权限系统恢复受测业务系统、脱敏测试报告或缺失 MR 的只读权限后点击重查。',
+    defaultRetryable: false,
+  },
+  REOPEN_PERMISSION_DENIED: {
+    title: '无权重开该任务（仅具项目提单权的原任务本人可重开）',
+    guidance: '请核对当前账号是否为原任务负责人且仍具备该项目提单权，严禁他人代办重开。',
+    defaultRetryable: false,
+  },
+  EVIDENCE_RETENTION_EXPIRED: {
+    title: '普通访问期（结案后 90 天）已到期，已停止普通查看',
+    guidance: '受证据留存策略约束普通入口已关闭；脱敏审计材料按策略保留至结案后 365 天（未决审计继续保留）。',
+    defaultRetryable: false,
+  },
+  APPROVAL_EXPIRED_24H: {
+    title: '真实交付批准已过期（超过 24 小时或早于授权有效期到期）',
+    guidance: '已阻断远端写入；若提交与目标分支未变化，可点击「重新预检并生成交付待办」沿用有效检查重新确认。',
+    defaultRetryable: true,
+  },
+  TARGET_BRANCH_ADVANCED: {
+    title: '目标分支 Head 已前进，已暂停本次真实交付写入',
+    guidance: '请核对冻结目标 Head 与远端最新 Head 的差异，按业务影响重新预检或回到复测与独立审查。',
+    defaultRetryable: true,
+  },
+  STOP_REQUIRES_RECONCILIATION: {
+    title: '已有仓库发出写入或状态不明，无法按「首次写入前停止」处理',
+    guidance: '系统已暂停其余未开始仓库；请先对已发出仓库执行只读对账，严禁盲目重试或误判未写入。',
+    defaultRetryable: false,
+  },
+  PARTIAL_DELIVERY_UNRECONCILED: {
+    title: '存在写入结果未知（WRITE_UNKNOWN）的仓库未完成只读对账',
+    guidance: '在全部未知结果仓库通过只读对账核清前，禁止补缺、终止部分交付或进入用户验收。',
+    defaultRetryable: false,
+  },
+  PREVIOUS_MR_EXTERNAL_COMMITS: {
+    title: '原开放 MR 源分支检测到他人新提交，已阻塞交付防止覆盖',
+    guidance: '严禁强推覆盖他人代码；请查看远端提交差异，人工合入他人改动并复测重审，或改用新源分支另建 MR。',
+    defaultRetryable: false,
+  },
+  PREVIOUS_MR_STATE_UNKNOWN: {
+    title: '原 MR 远端状态不可核实或命中多个候选，已阻塞再交付',
+    guidance: '请等待远端平台恢复后重新执行只读核查，确认唯一 MR 事实后再发起再交付。',
+    defaultRetryable: true,
+  },
+  REAL_DELIVERY_NOT_ENABLED: {
+    title: '项目尚未获准启用真实交付或缺少内部 GitLab 试点配置',
+    guidance: '真实交付任务将保持待交付阻塞，严禁降级为模拟完成；请联系项目管理员完成试点接入配置。',
+    defaultRetryable: false,
+  },
+  DELIVERY_RESULT_UNKNOWN: {
+    title: '远端推送或建 MR 响应丢失（WRITE_UNKNOWN），已锁止后续写入',
+    guidance: '严禁重复推送；请点击该仓库的「只读对账」核实远端权威结果后再决定补缺或终止。',
+    defaultRetryable: false,
+  },
+  ACCEPTANCE_MR_NOT_VERIFIED: {
+    title: '尚有必要的交付 MR 未核实一致，禁止进入或提交用户验收',
+    guidance: '请先在交付台账完成全部必要仓库的推送与 MR 核实，确保受测提交 SHA 一致。',
+    defaultRetryable: false,
+  },
+  SNAPSHOT_RESTORE_UNAVAILABLE: {
+    title: '原受测版本镜像或测试数据快照不可还原，重启已阻塞',
+    guidance: '为守住按原受测版本验收的红线，平台绝不降级替换最新分支或脏环境；请核查缺失快照并联系运维处理。',
+    defaultRetryable: false,
+  },
+  UNMERGED_MR_DEPENDENCY_REQUIRED: {
+    title: '旧版本存在尚未合并的 MR，须先确认基线依赖策略后方可重开',
+    guidance: '请勾选确认默认分支未含旧 MR 变更，并明确本次重开的基线依赖处理方式后重试。',
     defaultRetryable: false,
   },
   INTERNAL_ERROR: {

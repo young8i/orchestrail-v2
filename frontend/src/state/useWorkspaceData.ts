@@ -14,6 +14,7 @@ import type {
   TimelineEvent,
 } from '../api/types';
 import type { ExecutionView, ReviewRecord, TaskTestReportsResponse } from '../api/wave2Types';
+import type { AcceptanceWorkspaceResponse, TaskRetentionResponse } from '../api/wave3Types';
 import type { TaskQueryParams } from '../api/writeTypes';
 import { sanitizeArtifactsForMemory } from './workspaceTypes';
 
@@ -43,6 +44,9 @@ export function useWorkspaceData({
   const [execution, setExecution] = useState<ExecutionView | null>(null);
   const [testReports, setTestReports] = useState<TaskTestReportsResponse | null>(null);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [acceptanceWorkspace, setAcceptanceWorkspace] =
+    useState<AcceptanceWorkspaceResponse | null>(null);
+  const [taskRetention, setTaskRetention] = useState<TaskRetentionResponse | null>(null);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveriesResponse['repositories']>([]);
   const [deliveriesSummary, setDeliveriesSummary] = useState<DeliveriesSummary | null>(null);
@@ -97,6 +101,19 @@ export function useWorkspaceData({
     [apiClient, epochRef],
   );
 
+  const loadAcceptanceAndRetention = useCallback(
+    async (taskId: string, epoch: number): Promise<void> => {
+      const [accRes, retRes] = await Promise.allSettled([
+        apiClient.getAcceptanceWorkspace(taskId),
+        apiClient.getTaskRetention(taskId),
+      ]);
+      if (epochRef.current !== epoch) return;
+      setAcceptanceWorkspace(accRes.status === 'fulfilled' ? accRes.value : null);
+      setTaskRetention(retRes.status === 'fulfilled' ? retRes.value : null);
+    },
+    [apiClient, epochRef],
+  );
+
   const loadTaskAuthoritativeState = useCallback(
     async (taskId: string, epoch: number, revisionId?: string | null): Promise<boolean> => {
       const targetRev = revisionId !== undefined ? revisionId : viewingRevisionIdRef.current;
@@ -114,13 +131,13 @@ export function useWorkspaceData({
         setRevocationNotice((prev) => (prev?.taskId === taskId ? null : prev));
         setGlobalError(null);
 
-        // Wave 2 扩展只读接口：历史版本严禁拉取当前版报告/执行面；仅当当前版携带 Wave 2 信号时按需拉取
+        const actions = detailRes.available_actions ?? [];
         const hasWave2Signals =
           !detailRes.is_viewing_history &&
           Boolean(
             detailRes.handover ||
               detailRes.execution_control ||
-              detailRes.available_actions?.some((a) =>
+              actions.some((a) =>
                 ['TEST_REPORTS', 'REVIEWS', 'HANDOVER', 'DELIVERY_PREFLIGHT', 'RETRY', 'GRANT_WRITE'].includes(a),
               ),
           );
@@ -140,10 +157,43 @@ export function useWorkspaceData({
           setTestReports(null);
           setReviews([]);
         }
+
+        // Wave 3A：按需拉取三合一验收工作区与 90d/365d 留存信息（仅在明确具备 V2-3 信号时调用，避免向 V2-1/V2-2 或已结案任务发出无效探测）
+        const isClosedTask = Boolean(
+          detailRes.task.closure_state && detailRes.task.closure_state !== 'OPEN',
+        );
+        const hasAcceptanceSignals =
+          !detailRes.is_viewing_history &&
+          !isClosedTask &&
+          (detailRes.open_decisions.some((d) => d.decision_type === 'ACCEPTANCE_DECIDE') ||
+            detailRes.task.delivery_status === 'ALL_VERIFIED' ||
+            detailRes.task.stage_label.includes('待用户验收') ||
+            actions.includes('ACCEPTANCE_WORKSPACE'));
+        const hasRetentionSignals =
+          !detailRes.is_viewing_history &&
+          Boolean(
+            isClosedTask ||
+              actions.includes('RETENTION') ||
+              actions.includes('REOPEN'),
+          );
+
+        if (hasAcceptanceSignals || hasRetentionSignals) {
+          void Promise.allSettled([
+            hasAcceptanceSignals ? apiClient.getAcceptanceWorkspace(taskId) : Promise.resolve(null),
+            hasRetentionSignals ? apiClient.getTaskRetention(taskId) : Promise.resolve(null),
+          ]).then(([accRes, retRes]) => {
+            if (epochRef.current !== epoch) return;
+            setAcceptanceWorkspace(accRes.status === 'fulfilled' ? accRes.value : null);
+            setTaskRetention(retRes.status === 'fulfilled' ? retRes.value : null);
+          });
+        } else {
+          setAcceptanceWorkspace(null);
+          setTaskRetention(null);
+        }
         return true;
       } catch (err) {
         if (epochRef.current !== epoch) return false;
-        if (err instanceof ApiError && err.isForbidden) {
+        if (err instanceof ApiError && err.triggersTaskIsolation) {
           onRevoked(taskId, err.code, err.userMessage, 'http_403');
         }
         return false;
@@ -157,6 +207,8 @@ export function useWorkspaceData({
     setExecution(null);
     setTestReports(null);
     setReviews([]);
+    setAcceptanceWorkspace(null);
+    setTaskRetention(null);
     setTimeline([]);
     setInbox([]);
     setTasks([]);
@@ -174,6 +226,8 @@ export function useWorkspaceData({
       setExecution(null);
       setTestReports(null);
       setReviews([]);
+      setAcceptanceWorkspace(null);
+      setTaskRetention(null);
       setTimeline([]);
       setInbox((prev) => prev.filter((item) => item.task_id !== taskId));
       setDeliveries((prev) => prev.filter((repo) => repo.task_id !== taskId));
@@ -219,6 +273,10 @@ export function useWorkspaceData({
     setTestReports,
     reviews,
     setReviews,
+    acceptanceWorkspace,
+    setAcceptanceWorkspace,
+    taskRetention,
+    setTaskRetention,
     timeline,
     setTimeline,
     deliveries,
@@ -230,6 +288,7 @@ export function useWorkspaceData({
     setGlobalError,
     loadWorkspaceLists,
     loadTaskAuthoritativeState,
+    loadAcceptanceAndRetention,
     wipeData,
     maskRevokedTaskData,
   };

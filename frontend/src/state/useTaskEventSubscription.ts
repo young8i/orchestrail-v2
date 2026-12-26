@@ -8,6 +8,10 @@ import type {
   SseTodoUpdatedPayload,
   TimelineEvent,
 } from '../api/types';
+import type {
+  SseAcceptanceLeaseUpdatedPayload,
+  SseDeliveryRepoUpdatedPayload,
+} from '../api/wave3Types';
 import { TaskEventStream, type SseStatusMeta } from '../sse/taskEventStream';
 
 export interface UseTaskEventSubscriptionParams {
@@ -23,6 +27,7 @@ export interface UseTaskEventSubscriptionParams {
   ) => TaskEventStream;
   loadTaskAuthoritativeState: (taskId: string, epoch: number) => Promise<boolean>;
   loadWorkspaceLists: (epoch: number) => Promise<{ firstTaskId: string | null; ok: boolean }>;
+  loadAcceptanceAndRetention: (taskId: string, epoch: number) => Promise<void>;
   onAppendTimelineEvent: (updater: (prev: TimelineEvent[]) => TimelineEvent[]) => void;
   onRevoked: (taskId: string, code: string, message: string, source: 'sse' | 'http_403') => void;
   onRefreshAll: () => Promise<void>;
@@ -39,6 +44,7 @@ export function useTaskEventSubscription({
   createEventStream,
   loadTaskAuthoritativeState,
   loadWorkspaceLists,
+  loadAcceptanceAndRetention,
   onAppendTimelineEvent,
   onRevoked,
   onRefreshAll,
@@ -48,6 +54,9 @@ export function useTaskEventSubscription({
   const [needsAuthoritativeSync, setNeedsAuthoritativeSync] = useState(false);
 
   const streamRef = useRef<TaskEventStream | null>(null);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const notificationSyncInFlightRef = useRef(false);
+  const notificationSyncPendingRef = useRef(false);
 
   const closeActiveStream = useCallback(() => {
     if (streamRef.current) {
@@ -68,6 +77,7 @@ export function useTaskEventSubscription({
 
   useEffect(() => {
     closeActiveStream();
+    seenNotificationIdsRef.current.clear();
 
     if (!subscribedTaskId) {
       setSseState('idle');
@@ -81,6 +91,30 @@ export function useTaskEventSubscription({
     }
 
     let active = true;
+    notificationSyncInFlightRef.current = false;
+    notificationSyncPendingRef.current = false;
+
+    const triggerAuthoritativeNotificationSync = () => {
+      if (!active || !subscribedTaskId) return;
+      if (notificationSyncInFlightRef.current) {
+        notificationSyncPendingRef.current = true;
+        return;
+      }
+      notificationSyncInFlightRef.current = true;
+      const syncEpoch = epochRef.current;
+      void Promise.all([
+        loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
+        loadWorkspaceLists(syncEpoch),
+        loadAcceptanceAndRetention(subscribedTaskId, syncEpoch),
+      ]).finally(() => {
+        notificationSyncInFlightRef.current = false;
+        if (active && notificationSyncPendingRef.current) {
+          notificationSyncPendingRef.current = false;
+          triggerAuthoritativeNotificationSync();
+        }
+      });
+    };
+
     const factory =
       createEventStream ??
       ((opts: ConstructorParameters<typeof TaskEventStream>[0]) => new TaskEventStream(opts));
@@ -155,6 +189,27 @@ export function useTaskEventSubscription({
           loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
           loadWorkspaceLists(syncEpoch),
         ]);
+      },
+      onDeliveryRepoUpdated: (payload: SseDeliveryRepoUpdatedPayload, eventId: string | null) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        if (eventId) {
+          if (seenNotificationIdsRef.current.has(eventId)) return;
+          if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
+          seenNotificationIdsRef.current.add(eventId);
+        }
+        triggerAuthoritativeNotificationSync();
+      },
+      onAcceptanceLeaseUpdated: (
+        payload: SseAcceptanceLeaseUpdatedPayload,
+        eventId: string | null,
+      ) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        if (eventId) {
+          if (seenNotificationIdsRef.current.has(eventId)) return;
+          if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
+          seenNotificationIdsRef.current.add(eventId);
+        }
+        triggerAuthoritativeNotificationSync();
       },
       onPermissionInvalidated: (payload: PermissionInvalidatedPayload) => {
         if (!active) return;

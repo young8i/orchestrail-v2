@@ -205,12 +205,12 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
                           </tr>
                         </thead>
                         <tbody>
-                          {round.ac_results.map((item) => {
+                          {round.ac_results.map((item, idx) => {
                             const itemCat = item.outcome_category
                               ? formatOutcomeCategory(item.outcome_category)
                               : null;
                             return (
-                              <tr key={`${round.round_no}-${item.ac_id}`}>
+                              <tr key={`${round.round_no}-${item.ac_id}-${idx}`}>
                                 <td className="mono">
                                   <strong>{item.ac_id}</strong>
                                 </td>
