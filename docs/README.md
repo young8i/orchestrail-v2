@@ -24,9 +24,13 @@
 
 | 文档 | 用途 |
 | --- | --- |
-| [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的签核状态、技术栈锁定、RFC 入口与评审记录 |
-| [V2-1 收口与 V2-2 实施计划](plans/v2-1-exit-and-v2-2-plan.md) | 明确 Wave 0（V2-1 生产化短收口）与 Wave 1~3（V2-2 受控开发验证版）拆包、门禁、依赖与合并顺序 |
-| [V2-1/V2-2 API 与错误码契约](architecture/api-contract-v2-1-to-v2-2.md) | 固化 Wave 0 与 Wave 1~2 前后端联调接口、SSE 帧格式、幂等/乐观锁与统一错误码 |
+| [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的签核状态、技术栈锁定、G2 实测留证边界与评审记录 |
+| [V2-3 首版完整交付试点版实施计划](plans/v2-3-pilot-delivery-plan.md) | 明确 V2-3 范围（`F-28`~`F-39`/`F-40`/`F-45`）、Wave 3A/3B 拆包、控频红线、门禁 G3 与开工前待拍板决策 |
+| [V2-3 API 与错误码契约](architecture/api-contract-v2-3-pilot.md) | 衔接 `contracts/openapi.json`（`083b131`），固化 V2-3 真实交付、对账、三合一验收、原版本重启与原 MR 四分支唯一联调契约 |
+| [V2-3 核心交互流程规范](design/v2-3-ux-flows.md) | 定义 V2-3 真实整单交付、写入未知对账、三合一验收、24h 原版本重启、退回四分支再交付与重开流程（`oil-ux` 交付物） |
+| [V2-3 增量界面规范](design/v2-3-ui-spec.md) | 继承 `DESIGN.md` 定义真实/模拟视觉强区隔、三合一验收布局、对账与四分支停顿卡、24h 双时钟与 A11y 检查项（`oil-ui` 交付物） |
+| [V2-1 收口与 V2-2 实施计划](plans/v2-1-exit-and-v2-2-plan.md) | 已验收基线（G2）：Wave 0（V2-1 生产化短收口）与 Wave 1~3（V2-2 受控开发验证版）拆包与门禁留档 |
+| [V2-1/V2-2 API 与错误码契约](architecture/api-contract-v2-1-to-v2-2.md) | 已验收基线（G2）：Wave 0 与 Wave 1~2 前后端联调接口、SSE 帧格式、幂等/乐观锁与统一错误码 |
 | [核心技术架构 RFC](architecture/rfc-core-design.md) | 详述物理数据模型草案、V2-003 至 V2-012 工程设计、增补 API 与组件矩阵 |
 | [候选技术架构](architecture/technical-proposal.md) | 保留总体部署边界、数据所有权与设计推演背景 |
 | [技术验证与试点计划](architecture/verification-plan.md) | 安排演练、区分模拟与真实交付，核对阶段退出条件和试点指标 |
