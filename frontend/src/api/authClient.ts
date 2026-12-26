@@ -1,16 +1,20 @@
 import { normalizeApiError } from './errors';
-import type { Actor, AuthMode, AuthSession, UserCapabilities } from './types';
+import {
+  clearPostLoginReturnPath,
+  OIDC_START_URL,
+  resolveSandboxAuthPolicy,
+  sanitizeSafeLoginUrl,
+  type Me401AuthPayload,
+} from './oidcAuth';
+import type { Actor, AuthMode, AuthSession, HealthResponse, UserCapabilities } from './types';
 
-export const OIDC_START_URL = '/v2/auth/oidc/start';
+export { OIDC_START_URL };
 
 export const SANDBOX_ACTORS: Record<string, Actor> = {
   wang: { id: 'wang', name: '王工', dept: '订单交易组', org_id: 'org-1', roles: ['DEVELOPER'] },
   li: { id: 'li', name: '李工', dept: '订单交易组', org_id: 'org-1', roles: ['DEVELOPER'] },
 };
 
-/**
- * Wave 0 沙箱同源 Cookie 登录快捷账号清单（对齐 0ff4173 POST /v2/auth/login）
- */
 export interface SandboxLoginAccount {
   id: 'wang' | 'li' | 'manager' | 'ops' | 'security' | 'audit';
   name: string;
@@ -44,10 +48,6 @@ export const EMPTY_CAPABILITIES: UserCapabilities = {
   can_view_audit_logs: false,
 };
 
-/**
- * 为每次认证 POST（login/logout）生成合法的唯一 Idempotency-Key：
- * 1–128 字符、不含任何空白字符（对齐 0ff4173 后端校验规则）。
- */
 export function generateIdempotencyKey(prefix = 'op'): string {
   const cleanPrefix = prefix.replace(/\s+/g, '').slice(0, 24) || 'op';
   const randomPart =
@@ -58,23 +58,8 @@ export function generateIdempotencyKey(prefix = 'op'): string {
 }
 
 export interface AuthClient {
-  /**
-   * 探测当前鉴权态（对齐 0ff4173 GET /v2/me）：
-   * 1. 以 credentials: 'include' 探测 GET /v2/me；
-   * 2. 返回 200 -> cookie_session 模式，消费 user / roles[] / 6 项 capabilities / milestone；
-   * 3. 返回 401 -> cookie_session 未认证态，展示登录引导（绝不回退演示头）；
-   * 4. 返回 404/405 -> 仅当对接尚未上线 /v2/me 的早期 V2-1 后端时平滑回退 sandbox_header（X-Actor-Id）。
-   */
   resolveSession(): Promise<AuthSession>;
-  /**
-   * 同源 Cookie 沙箱登录（POST /v2/auth/login + 唯一 Idempotency-Key + credentials: 'include'），
-   * 成功后自动刷新 GET /v2/me 返回权威会话。
-   */
   loginWithCookie(userId: string): Promise<AuthSession>;
-  /**
-   * 同源 Cookie 登出（POST /v2/auth/logout + 唯一 Idempotency-Key + credentials: 'include'），
-   * 撤销会话并重置本地认证态为未认证。
-   */
   logout(): Promise<AuthSession>;
   getSession(): AuthSession;
   getCredentials(): RequestCredentials;
@@ -83,32 +68,19 @@ export interface AuthClient {
   getKnownSandboxActors(): Actor[];
 }
 
-interface MeEndpointPayload {
-  user?: {
-    id?: string;
-    name?: string;
-    email?: string;
-    dept?: string;
-    org_id?: string;
-  };
+interface MeEndpointPayload extends Me401AuthPayload {
+  user?: { id?: string; name?: string; email?: string; dept?: string; org_id?: string };
   roles?: string[];
   capabilities?: Partial<UserCapabilities>;
   milestone?: string;
   server_time?: string;
-  login_url?: string;
-  /* 兼容简化载荷 */
   id?: string;
   user_id?: string;
   name?: string;
   display_name?: string;
   dept?: string;
   department?: string;
-  actor?: {
-    id?: string;
-    name?: string;
-    dept?: string;
-    roles?: string[];
-  };
+  actor?: { id?: string; name?: string; dept?: string; roles?: string[] };
 }
 
 export interface DefaultAuthClientOptions {
@@ -116,29 +88,26 @@ export interface DefaultAuthClientOptions {
   defaultSandboxActorId?: string;
   allowSandboxFallback?: boolean;
   meEndpoint?: string;
+  healthEndpoint?: string;
   loginEndpoint?: string;
   logoutEndpoint?: string;
 }
 
 function normalizeCapabilities(raw?: Partial<UserCapabilities>): UserCapabilities {
+  const canHalt = Boolean(raw?.can_trigger_emergency_halt ?? raw?.can_manage_emergency_halt ?? false);
   return {
     can_create_task: Boolean(raw?.can_create_task ?? false),
     can_manage_project_policy: Boolean(raw?.can_manage_project_policy ?? false),
-    can_trigger_emergency_halt: Boolean(raw?.can_trigger_emergency_halt ?? false),
+    can_trigger_emergency_halt: canHalt,
+    ...(raw?.can_manage_emergency_halt !== undefined ? { can_manage_emergency_halt: Boolean(raw.can_manage_emergency_halt) } : {}),
     can_verify_ops_safe_stop: Boolean(raw?.can_verify_ops_safe_stop ?? false),
     can_review_quarantine: Boolean(raw?.can_review_quarantine ?? false),
     can_view_audit_logs: Boolean(raw?.can_view_audit_logs ?? false),
+    ...(Array.isArray(raw?.real_delivery_pilot_projects) ? { real_delivery_pilot_projects: raw.real_delivery_pilot_projects } : {}),
   };
 }
 
-function parseMePayload(data: MeEndpointPayload): {
-  actor: Actor | null;
-  roles: string[];
-  capabilities: UserCapabilities;
-  milestone: string;
-  serverTime: string | null;
-  loginUrl: string;
-} {
+function parseMePayload(data: MeEndpointPayload) {
   const source = data.user ?? data.actor ?? data;
   const id = source.id ?? data.user_id;
   const name = source.name ?? data.display_name;
@@ -147,48 +116,62 @@ function parseMePayload(data: MeEndpointPayload): {
     : Array.isArray(data.actor?.roles)
       ? data.actor.roles
       : ['DEVELOPER'];
-
+  const loginUrl = sanitizeSafeLoginUrl(data.login_url);
   if (!id || !name) {
-    return {
-      actor: null,
-      roles: [],
-      capabilities: { ...EMPTY_CAPABILITIES },
-      milestone: data.milestone ?? 'V2-1',
-      serverTime: data.server_time ?? null,
-      loginUrl: data.login_url ?? OIDC_START_URL,
-    };
+    return { actor: null, roles: [], capabilities: { ...EMPTY_CAPABILITIES }, milestone: data.milestone ?? 'V2-1', serverTime: data.server_time ?? null, loginUrl };
   }
-
   return {
-    actor: {
-      id,
-      name,
-      dept: source.dept ?? data.department ?? '研发团队',
-      email: data.user?.email,
-      org_id: data.user?.org_id,
-      roles,
-    },
+    actor: { id, name, dept: source.dept ?? data.department ?? '研发团队', email: data.user?.email, org_id: data.user?.org_id, roles },
     roles,
-    capabilities: data.capabilities
-      ? normalizeCapabilities(data.capabilities)
-      : { ...DEFAULT_DEVELOPER_CAPABILITIES },
+    capabilities: data.capabilities ? normalizeCapabilities(data.capabilities) : { ...DEFAULT_DEVELOPER_CAPABILITIES },
     milestone: data.milestone ?? 'V2-1',
     serverTime: data.server_time ?? null,
-    loginUrl: data.login_url ?? OIDC_START_URL,
+    loginUrl,
   };
 }
 
-/**
- * 独立认证适配器：
- * - Wave 0 生产/联调采用同源 HttpOnly + SameSite=Lax Cookie 会话（orchestrail_session），
- *   后端当前无独立 csrf_token / X-CSRF-Token 校验（OIDC 登录回调校验 state）；
- * - 仅认证流（POST /v2/auth/login、POST /v2/auth/logout）在此封装并携带唯一 Idempotency-Key，
- *   业务 ReadOnlyApiClient 严格保持仅允许 GET。
- */
+function extract401ErrorInfo(body: Me401AuthPayload | null) {
+  const detailObj = body?.detail && typeof body.detail === 'object' ? body.detail : undefined;
+  return {
+    code: body?.error?.code ?? detailObj?.code ?? body?.code ?? 'UNAUTHENTICATED',
+    message:
+      body?.error?.message ??
+      detailObj?.message ??
+      (typeof body?.detail === 'string' ? body.detail : null) ??
+      body?.message ??
+      null,
+  };
+}
+
+function buildUnauthenticatedSession(params: {
+  milestone: string;
+  loginUrl: string;
+  sandboxAuthAllowed: boolean;
+  authProviderMode: string;
+  code?: string | null;
+  message?: string | null;
+}): AuthSession {
+  return {
+    mode: 'cookie_session',
+    actor: null,
+    roles: [],
+    capabilities: { ...EMPTY_CAPABILITIES },
+    milestone: params.milestone || 'V2-1',
+    serverTime: null,
+    authenticated: false,
+    loginUrl: params.loginUrl,
+    sandboxAuthAllowed: params.sandboxAuthAllowed,
+    authProviderMode: params.authProviderMode,
+    unauthenticatedCode: params.code ?? 'UNAUTHENTICATED',
+    unauthenticatedMessage: params.message ?? null,
+  };
+}
+
 export class DefaultAuthClient implements AuthClient {
   private readonly fetchImpl: typeof fetch;
   private readonly allowSandboxFallback: boolean;
   private readonly meEndpoint: string;
+  private readonly healthEndpoint: string;
   private readonly loginEndpoint: string;
   private readonly logoutEndpoint: string;
   private sandboxActorId: string;
@@ -198,23 +181,44 @@ export class DefaultAuthClient implements AuthClient {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.allowSandboxFallback = options.allowSandboxFallback ?? true;
     this.meEndpoint = options.meEndpoint ?? '/v2/me';
+    this.healthEndpoint = options.healthEndpoint ?? '/v2/health';
     this.loginEndpoint = options.loginEndpoint ?? '/v2/auth/login';
     this.logoutEndpoint = options.logoutEndpoint ?? '/v2/auth/logout';
-    const initialId =
+    this.sandboxActorId =
       options.defaultSandboxActorId && SANDBOX_ACTORS[options.defaultSandboxActorId]
         ? options.defaultSandboxActorId
         : 'wang';
-    this.sandboxActorId = initialId;
-    const actor = SANDBOX_ACTORS[initialId] ?? SANDBOX_ACTORS.wang!;
-    this.session = {
+    this.session = this.buildSandboxSession(this.sandboxActorId);
+  }
+
+  private buildSandboxSession(actorId: string): AuthSession {
+    const actor = SANDBOX_ACTORS[actorId] ?? SANDBOX_ACTORS.wang!;
+    return {
       mode: 'sandbox_header',
       actor,
       roles: actor.roles ?? ['DEVELOPER'],
       capabilities: { ...DEFAULT_DEVELOPER_CAPABILITIES },
       milestone: 'V2-1',
+      serverTime: null,
       authenticated: true,
       loginUrl: OIDC_START_URL,
+      sandboxAuthAllowed: true,
+      authProviderMode: 'sandbox',
     };
+  }
+
+  private async probeHealthForAuthPolicy(): Promise<HealthResponse | null> {
+    try {
+      const res = await this.fetchImpl(this.healthEndpoint, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      return res.ok ? ((await res.json()) as HealthResponse) : null;
+    } catch {
+      return null;
+    }
   }
 
   async resolveSession(): Promise<AuthSession> {
@@ -223,15 +227,13 @@ export class DefaultAuthClient implements AuthClient {
         method: 'GET',
         credentials: 'include',
         cache: 'no-store',
-        headers: {
-          Accept: 'application/json',
-        },
+        headers: { Accept: 'application/json' },
       });
-
       if (res.ok) {
         const body = (await res.json()) as MeEndpointPayload;
         const parsed = parseMePayload(body);
         if (parsed.actor) {
+          const policy = resolveSandboxAuthPolicy(body, null);
           this.session = {
             mode: 'cookie_session',
             actor: parsed.actor,
@@ -241,64 +243,54 @@ export class DefaultAuthClient implements AuthClient {
             serverTime: parsed.serverTime,
             authenticated: true,
             loginUrl: parsed.loginUrl,
+            sandboxAuthAllowed: policy.sandboxAuthAllowed,
+            authProviderMode: policy.authProviderMode,
+            unauthenticatedCode: null,
+            unauthenticatedMessage: null,
           };
           return this.session;
         }
       }
-
       if (res.status === 401) {
-        let loginUrl = OIDC_START_URL;
+        let body: Me401AuthPayload | null = null;
         try {
-          const body = (await res.json()) as {
-            login_url?: string;
-            error?: { details?: { login_url?: string } };
-            detail?: { login_url?: string };
-          };
-          loginUrl =
-            body.login_url ??
-            body.error?.details?.login_url ??
-            body.detail?.login_url ??
-            OIDC_START_URL;
+          body = (await res.json()) as Me401AuthPayload;
         } catch {
-          // 0ff4173 未认证 /v2/me 返回标准 401 Envelope（无 login_url），默认指向 /v2/auth/oidc/start
+          body = null;
         }
-        this.session = {
-          mode: 'cookie_session',
-          actor: null,
-          roles: [],
-          capabilities: { ...EMPTY_CAPABILITIES },
-          milestone: 'V2-1',
-          serverTime: null,
-          authenticated: false,
-          loginUrl,
-        };
+        const health = await this.probeHealthForAuthPolicy();
+        const policy = resolveSandboxAuthPolicy(body, health);
+        const errInfo = extract401ErrorInfo(body);
+        this.session = buildUnauthenticatedSession({
+          milestone: health?.milestone ?? this.session.milestone,
+          loginUrl: policy.loginUrl,
+          sandboxAuthAllowed: policy.sandboxAuthAllowed,
+          authProviderMode: policy.authProviderMode,
+          code: errInfo.code,
+          message: errInfo.message,
+        });
         return this.session;
       }
-
-      // 仅当后端尚未实现 /v2/me（404/405）时平滑回退到早期 V2-1 种子身份头
       if ((res.status === 404 || res.status === 405) && this.allowSandboxFallback) {
-        return this.useSandboxFallback();
+        this.session = this.buildSandboxSession(this.sandboxActorId);
+        return this.session;
       }
     } catch {
       if (this.allowSandboxFallback) {
-        return this.useSandboxFallback();
+        this.session = this.buildSandboxSession(this.sandboxActorId);
+        return this.session;
       }
     }
-
-    this.session = {
-      mode: 'cookie_session',
-      actor: null,
-      roles: [],
-      capabilities: { ...EMPTY_CAPABILITIES },
+    this.session = buildUnauthenticatedSession({
       milestone: 'V2-1',
-      authenticated: false,
       loginUrl: OIDC_START_URL,
-    };
+      sandboxAuthAllowed: true,
+      authProviderMode: 'sandbox',
+    });
     return this.session;
   }
 
   async loginWithCookie(userId: string): Promise<AuthSession> {
-    const cleanUserId = userId.trim();
     const res = await this.fetchImpl(this.loginEndpoint, {
       method: 'POST',
       credentials: 'include',
@@ -308,9 +300,8 @@ export class DefaultAuthClient implements AuthClient {
         'Content-Type': 'application/json',
         'Idempotency-Key': generateIdempotencyKey('login'),
       },
-      body: JSON.stringify({ user_id: cleanUserId }),
+      body: JSON.stringify({ user_id: userId.trim() }),
     });
-
     if (!res.ok) {
       let errBody: unknown = undefined;
       try {
@@ -320,11 +311,17 @@ export class DefaultAuthClient implements AuthClient {
       }
       throw normalizeApiError(res.status, errBody);
     }
-
     return this.resolveSession();
   }
 
   async logout(): Promise<AuthSession> {
+    const prev = {
+      milestone: this.session.milestone || 'V2-1',
+      loginUrl: this.session.loginUrl || OIDC_START_URL,
+      sandboxAuthAllowed: this.session.sandboxAuthAllowed ?? true,
+      authProviderMode: this.session.authProviderMode ?? 'sandbox',
+    };
+    clearPostLoginReturnPath();
     try {
       const res = await this.fetchImpl(this.logoutEndpoint, {
         method: 'POST',
@@ -345,32 +342,8 @@ export class DefaultAuthClient implements AuthClient {
         throw normalizeApiError(res.status, errBody);
       }
     } finally {
-      this.session = {
-        mode: 'cookie_session',
-        actor: null,
-        roles: [],
-        capabilities: { ...EMPTY_CAPABILITIES },
-        milestone: this.session.milestone || 'V2-1',
-        serverTime: null,
-        authenticated: false,
-        loginUrl: OIDC_START_URL,
-      };
+      this.session = buildUnauthenticatedSession(prev);
     }
-    return this.session;
-  }
-
-  private useSandboxFallback(): AuthSession {
-    const actor = SANDBOX_ACTORS[this.sandboxActorId] ?? SANDBOX_ACTORS.wang!;
-    this.session = {
-      mode: 'sandbox_header',
-      actor,
-      roles: actor.roles ?? ['DEVELOPER'],
-      capabilities: { ...DEFAULT_DEVELOPER_CAPABILITIES },
-      milestone: 'V2-1',
-      serverTime: null,
-      authenticated: true,
-      loginUrl: OIDC_START_URL,
-    };
     return this.session;
   }
 
@@ -387,16 +360,10 @@ export class DefaultAuthClient implements AuthClient {
   }
 
   getRequestHeaders(extra: Record<string, string> = {}): Record<string, string> {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      ...extra,
-    };
-
-    // Cookie 会话模式无需 X-Actor-Id 或 X-CSRF-Token；仅早期 V2-1 回退模式附带 X-Actor-Id
+    const headers: Record<string, string> = { Accept: 'application/json', ...extra };
     if (this.session.mode === 'sandbox_header' && this.session.actor) {
       headers['X-Actor-Id'] = this.session.actor.id;
     }
-
     return headers;
   }
 
@@ -404,20 +371,9 @@ export class DefaultAuthClient implements AuthClient {
     if (this.session.mode !== 'sandbox_header') {
       throw new Error('Cookie 会话模式下禁止直接切换 X-Actor-Id，请通过登出/登录切换账号');
     }
-    const next = SANDBOX_ACTORS[actorId];
-    if (!next) {
-      throw new Error(`未知的 V2-1 联调账号: ${actorId}`);
-    }
+    if (!SANDBOX_ACTORS[actorId]) throw new Error(`未知的 V2-1 联调账号: ${actorId}`);
     this.sandboxActorId = actorId;
-    this.session = {
-      mode: 'sandbox_header',
-      actor: next,
-      roles: next.roles ?? ['DEVELOPER'],
-      capabilities: { ...DEFAULT_DEVELOPER_CAPABILITIES },
-      milestone: 'V2-1',
-      authenticated: true,
-      loginUrl: OIDC_START_URL,
-    };
+    this.session = this.buildSandboxSession(actorId);
     return this.session;
   }
 

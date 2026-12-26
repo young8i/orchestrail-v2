@@ -1,5 +1,9 @@
 export type KnownErrorCode =
   | 'UNAUTHENTICATED'
+  | 'SESSION_EXPIRED'
+  | 'OIDC_CALLBACK_FAILED'
+  | 'OIDC_STATE_MISMATCH'
+  | 'OIDC_ACCESS_DENIED'
   | 'OWNER_ONLY_FORBIDDEN'
   | 'PERMISSION_REVOKED'
   | 'PERMISSION_INVALIDATED'
@@ -56,6 +60,26 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
   UNAUTHENTICATED: {
     title: '未登录或会话已过期',
     guidance: '请重新登录（Cookie/OAuth 会话）后继续访问；页面未提交输入仅暂存内存，绝不写入 URL 或 localStorage。',
+    defaultRetryable: false,
+  },
+  SESSION_EXPIRED: {
+    title: '登录会话已过期',
+    guidance: '受控会话已自动失效并清空页面内存，请点击「重新使用企业身份登录」重新认证。',
+    defaultRetryable: false,
+  },
+  OIDC_CALLBACK_FAILED: {
+    title: '企业身份认证（OIDC）回调失败',
+    guidance: '请点击「重新使用企业身份登录」重新发起认证；若持续失败请携带 operation_id 联系运维排查。',
+    defaultRetryable: true,
+  },
+  OIDC_STATE_MISMATCH: {
+    title: '企业身份登录状态校验失败（State 不匹配）',
+    guidance: '可能因登录页超时或旧回调链接重复提交所致，请重新发起企业身份登录。',
+    defaultRetryable: true,
+  },
+  OIDC_ACCESS_DENIED: {
+    title: '企业身份认证已取消或未获准访问',
+    guidance: '请确认当前企业账号具备访问资格后重新使用企业身份登录。',
     defaultRetryable: false,
   },
   OWNER_ONLY_FORBIDDEN: {

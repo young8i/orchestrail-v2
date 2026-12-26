@@ -1,12 +1,29 @@
-import { useState } from 'react';
-import { AdminAuditLogsPanel } from '../components/AdminAuditLogsPanel';
-import { AdminBudgetOpsTab } from '../components/AdminBudgetOpsTab';
-import { AdminEmergencyTab } from '../components/AdminEmergencyTab';
-import { AdminQuarantineReviewPanel } from '../components/AdminQuarantineReviewPanel';
+import { lazy, Suspense, useState } from 'react';
 import { GuardBanner } from '../components/GuardBanner';
+import { ViewSkeleton } from '../components/ViewSkeleton';
 import { useWorkspace } from '../state/workspaceStore';
 
-type AdminTab = 'overview' | 'emergency' | 'ops' | 'audit';
+const AdminAuditLogsPanel = lazy(() =>
+  import('../components/AdminAuditLogsPanel').then((m) => ({ default: m.AdminAuditLogsPanel })),
+);
+const AdminBudgetOpsTab = lazy(() =>
+  import('../components/AdminBudgetOpsTab').then((m) => ({ default: m.AdminBudgetOpsTab })),
+);
+const AdminEmergencyTab = lazy(() =>
+  import('../components/AdminEmergencyTab').then((m) => ({ default: m.AdminEmergencyTab })),
+);
+const AdminInfraReadinessPanel = lazy(() =>
+  import('../components/AdminInfraReadinessPanel').then((m) => ({
+    default: m.AdminInfraReadinessPanel,
+  })),
+);
+const AdminQuarantineReviewPanel = lazy(() =>
+  import('../components/AdminQuarantineReviewPanel').then((m) => ({
+    default: m.AdminQuarantineReviewPanel,
+  })),
+);
+
+type AdminTab = 'overview' | 'infra' | 'emergency' | 'ops' | 'audit';
 
 export function AdminCenterView() {
   const {
@@ -24,11 +41,15 @@ export function AdminCenterView() {
   const [tab, setTab] = useState<AdminTab>('overview');
 
   const { capabilities, roles, milestone } = authSession;
-  const hasAnyGovernanceCap =
-    capabilities.can_trigger_emergency_halt ||
-    capabilities.can_verify_ops_safe_stop ||
-    capabilities.can_review_quarantine ||
-    capabilities.can_view_audit_logs;
+  const canManageEmergencyHalt = Boolean(
+    capabilities.can_trigger_emergency_halt || capabilities.can_manage_emergency_halt,
+  );
+  const canViewInfraReadiness = Boolean(
+    capabilities.can_view_audit_logs ||
+      capabilities.can_verify_ops_safe_stop ||
+      canManageEmergencyHalt,
+  );
+  const hasAnyGovernanceCap = canViewInfraReadiness || capabilities.can_review_quarantine;
 
   const capRows: Array<{
     key: keyof typeof capabilities;
@@ -51,7 +72,7 @@ export function AdminCenterView() {
     {
       key: 'can_trigger_emergency_halt',
       label: '触发/解除紧急停用与软预算放行',
-      granted: capabilities.can_trigger_emergency_halt,
+      granted: canManageEmergencyHalt,
       scopeNote: '须二次确认，不改写任务已冻结检查规则，不授予任务代办权',
     },
     {
@@ -106,7 +127,7 @@ export function AdminCenterView() {
         title="权限隔离红线声明（按 /v2/me capabilities 显隐）"
         description={
           hasAnyGovernanceCap
-            ? '当前账号具备专项治理能力，可按权限执行紧急停用二次确认或软预算放行；治理模块严禁代办任何人的研发任务决定。'
+            ? '当前账号具备专项治理能力，可按权限执行紧急停用二次确认、基础设施就绪度只读核查或软预算放行；治理模块严禁代办任何人的研发任务决定。'
             : '当前账号未获授紧急停用、运维安全结束、隔离复查或审计检索专项角色，以下仅展示控制面健康度与会话诊断只读信息。'
         }
       />
@@ -121,6 +142,18 @@ export function AdminCenterView() {
         >
           控制面与会话诊断
         </button>
+        {canViewInfraReadiness ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'infra'}
+            className={`sub-tab ${tab === 'infra' ? 'active' : ''}`}
+            data-capability-tab="infra"
+            onClick={() => setTab('infra')}
+          >
+            试点基础设施就绪度
+          </button>
+        ) : null}
         <button
           type="button"
           role="tab"
@@ -132,7 +165,7 @@ export function AdminCenterView() {
             setTab('emergency');
           }}
         >
-          紧急停用{capabilities.can_trigger_emergency_halt ? '' : '（无权限）'}
+          紧急停用{canManageEmergencyHalt ? '' : '（无权限）'}
         </button>
         <button
           type="button"
@@ -146,9 +179,7 @@ export function AdminCenterView() {
           }}
         >
           软预算放行与节点运维
-          {capabilities.can_trigger_emergency_halt || capabilities.can_verify_ops_safe_stop
-            ? ''
-            : '（无权限）'}
+          {canManageEmergencyHalt || capabilities.can_verify_ops_safe_stop ? '' : '（无权限）'}
         </button>
         <button
           type="button"
@@ -237,58 +268,74 @@ export function AdminCenterView() {
         </>
       ) : null}
 
+      {tab === 'infra' && canViewInfraReadiness ? (
+        <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载基础设施就绪度探针..." />}>
+          <AdminInfraReadinessPanel
+            canViewInfraReadiness={canViewInfraReadiness}
+            apiClient={apiClient}
+            health={health}
+          />
+        </Suspense>
+      ) : null}
+
       {tab === 'emergency' ? (
-        <AdminEmergencyTab
-          canTriggerHalt={capabilities.can_trigger_emergency_halt}
-          connectionLocked={isConnectionLocked}
-          writeBusy={writeActions.writeBusy}
-          writeError={writeActions.writeError}
-          halts={projectReadiness?.emergency_halts ?? []}
-          onSubmitHalt={async (body) => {
-            await writeActions.submitEmergencyHalt(body);
-          }}
-        />
+        <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载紧急停用治理面板..." />}>
+          <AdminEmergencyTab
+            canTriggerHalt={canManageEmergencyHalt}
+            connectionLocked={isConnectionLocked}
+            writeBusy={writeActions.writeBusy}
+            writeError={writeActions.writeError}
+            halts={projectReadiness?.emergency_halts ?? []}
+            onSubmitHalt={async (body) => {
+              await writeActions.submitEmergencyHalt(body);
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {tab === 'ops' ? (
-        <AdminBudgetOpsTab
-          canApproveBudget={capabilities.can_trigger_emergency_halt}
-          canViewOps={capabilities.can_verify_ops_safe_stop}
-          connectionLocked={isConnectionLocked}
-          writeBusy={writeActions.writeBusy}
-          writeError={writeActions.writeError}
-          apiClient={apiClient}
-          onSubmitBudgetOverride={async (body) => {
-            await writeActions.submitBudgetOverride(body);
-          }}
-          onVerifySafeStop={async (taskId, runId, body) => {
-            await writeActions.verifyOpsSafeStop(taskId, runId, body);
-          }}
-        />
+        <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载软预算与节点运维面板..." />}>
+          <AdminBudgetOpsTab
+            canApproveBudget={canManageEmergencyHalt}
+            canViewOps={capabilities.can_verify_ops_safe_stop}
+            connectionLocked={isConnectionLocked}
+            writeBusy={writeActions.writeBusy}
+            writeError={writeActions.writeError}
+            apiClient={apiClient}
+            onSubmitBudgetOverride={async (body) => {
+              await writeActions.submitBudgetOverride(body);
+            }}
+            onVerifySafeStop={async (taskId, runId, body) => {
+              await writeActions.verifyOpsSafeStop(taskId, runId, body);
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {tab === 'audit' ? (
         capabilities.can_view_audit_logs || capabilities.can_review_quarantine ? (
-          <div className="stack-24" data-testid="admin-audit-panel">
-            {capabilities.can_review_quarantine ? (
-              <AdminQuarantineReviewPanel
-                actorId={authSession.actor?.id ?? 'security-reviewer'}
-                canReviewQuarantine={capabilities.can_review_quarantine}
-                connectionLocked={isConnectionLocked}
-                writeBusy={writeActions.writeBusy}
-                apiClient={apiClient}
-                onVerifyCopy={async (artifactId, body) => {
-                  await writeActions.verifyQuarantineCopy(artifactId, body);
-                }}
-              />
-            ) : null}
-            {capabilities.can_view_audit_logs ? (
-              <AdminAuditLogsPanel
-                canViewAuditLogs={capabilities.can_view_audit_logs}
-                apiClient={apiClient}
-              />
-            ) : null}
-          </div>
+          <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载审计与隔离复查面板..." />}>
+            <div className="stack-24" data-testid="admin-audit-panel">
+              {capabilities.can_review_quarantine ? (
+                <AdminQuarantineReviewPanel
+                  actorId={authSession.actor?.id ?? 'security-reviewer'}
+                  canReviewQuarantine={capabilities.can_review_quarantine}
+                  connectionLocked={isConnectionLocked}
+                  writeBusy={writeActions.writeBusy}
+                  apiClient={apiClient}
+                  onVerifyCopy={async (artifactId, body) => {
+                    await writeActions.verifyQuarantineCopy(artifactId, body);
+                  }}
+                />
+              ) : null}
+              {capabilities.can_view_audit_logs ? (
+                <AdminAuditLogsPanel
+                  canViewAuditLogs={capabilities.can_view_audit_logs}
+                  apiClient={apiClient}
+                />
+              ) : null}
+            </div>
+          </Suspense>
         ) : (
           <GuardBanner
             variant="forbidden"

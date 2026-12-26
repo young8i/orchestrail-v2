@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AdmissionBlockedPanel } from '../components/AdmissionBlockedPanel';
 import {
   BlockedDecisionPanel,
@@ -7,11 +7,15 @@ import {
 import { DecisionCard } from '../components/DecisionCard';
 import { GateStepper } from '../components/GateStepper';
 import { GuardBanner } from '../components/GuardBanner';
-import { ReopenTaskModal } from '../components/ReopenTaskModal';
 import { RevokedPlaceholderView } from '../components/RevokedPlaceholderView';
 import { TaskRevisionBar } from '../components/TaskRevisionBar';
+import { ViewSkeleton } from '../components/ViewSkeleton';
 import { useWorkspace } from '../state/workspaceStore';
 import { TaskDetailTabs } from './TaskDetailTabs';
+
+const ReopenTaskModal = lazy(() =>
+  import('../components/ReopenTaskModal').then((m) => ({ default: m.ReopenTaskModal })),
+);
 
 function sseBadge(sseState: string, needsSync: boolean): { text: string; className: string } {
   if (sseState === 'revoked') return { text: '权限已撤销 · 已断开', className: 'badge-danger' };
@@ -357,18 +361,22 @@ export function TaskDetailView() {
         </aside>
       </div>
 
-      <ReopenTaskModal
-        open={showReopenModal}
-        task={task}
-        revision={activeRevision}
-        repositories={delivery_repositories}
-        disabled={isConnectionLocked || writeActions.writeBusy}
-        writeError={writeActions.writeError}
-        onClose={() => setShowReopenModal(false)}
-        onSubmitReopen={async (body) => {
-          await writeActions.reopenTask(task.id, body);
-        }}
-      />
+      {showReopenModal ? (
+        <Suspense fallback={<ViewSkeleton variant="modal" label="正在加载重开任务确认框..." />}>
+          <ReopenTaskModal
+            open={showReopenModal}
+            task={task}
+            revision={activeRevision}
+            repositories={delivery_repositories}
+            disabled={isConnectionLocked || writeActions.writeBusy}
+            writeError={writeActions.writeError}
+            onClose={() => setShowReopenModal(false)}
+            onSubmitReopen={async (body) => {
+              await writeActions.reopenTask(task.id, body);
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -10,6 +10,11 @@ import {
 import { DefaultAuthClient } from '../api/authClient';
 import { ReadOnlyApiClient } from '../api/client';
 import type { ApiError } from '../api/errors';
+import {
+  clearPostLoginReturnPath,
+  consumePostLoginReturnPath,
+  savePostLoginReturnPath,
+} from '../api/oidcAuth';
 import type { NavView, TaskSubTab } from '../api/types';
 import { ControlledWriteClient } from '../api/writeClient';
 import type { TaskQueryParams } from '../api/writeTypes';
@@ -197,6 +202,9 @@ export function WorkspaceProvider({
   useEffect(() => {
     if (!auth.authReady) return;
     if (!auth.authSession.authenticated || !auth.authSession.actor) {
+      if (!auth.explicitLogout) {
+        savePostLoginReturnPath();
+      }
       wipeAllWorkspaceMemory();
       return;
     }
@@ -206,7 +214,28 @@ export function WorkspaceProvider({
     void (async () => {
       const { firstTaskId } = await loadWorkspaceLists(epoch);
       if (epochRef.current !== epoch) return;
-      const targetTaskId = activeTaskIdRef.current ?? readInitialRoute().taskId ?? firstTaskId;
+      const urlRoute = readInitialRoute();
+      let targetTaskId = activeTaskIdRef.current ?? urlRoute.taskId;
+      if (urlRoute.taskId) {
+        clearPostLoginReturnPath();
+      } else if (!targetTaskId) {
+        const restored = consumePostLoginReturnPath();
+        if (restored) {
+          setActiveViewState(restored.view);
+          if (restored.taskId) {
+            targetTaskId = restored.taskId;
+            setActiveTaskId(restored.taskId);
+          }
+          if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+            try {
+              window.history.replaceState(null, '', restored.path);
+            } catch {
+              // ignore restricted history environments
+            }
+          }
+        }
+      }
+      targetTaskId = targetTaskId ?? firstTaskId;
       if (targetTaskId && !activeTaskIdRef.current) setActiveTaskId(targetTaskId);
       if (targetTaskId) await loadTaskAuthoritativeState(targetTaskId, epoch);
       if (epochRef.current === epoch) setLoading(false);
@@ -331,6 +360,7 @@ export function WorkspaceProvider({
 
   const value: WorkspaceContextValue = {
     authSession: auth.authSession, authReady: auth.authReady, authBusy: auth.authBusy, authError: auth.authError,
+    oidcCallbackError: auth.oidcCallbackError,
     knownSandboxActors: authClient.getKnownSandboxActors(), activeView, activeTaskId, viewingRevisionId,
     editingDraftTaskId, taskSubTab, loading: data.loading, health: data.health, inbox: data.inbox,
     tasks: data.tasks, taskQuery: data.taskQuery, taskPagination: data.taskPagination,
