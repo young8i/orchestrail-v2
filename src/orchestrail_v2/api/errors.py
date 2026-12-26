@@ -9,7 +9,12 @@ from starlette.exceptions import HTTPException as StarletteError
 
 CODES = {
     401: ["UNAUTHENTICATED"],
-    403: ["OWNER_ONLY_FORBIDDEN", "PERMISSION_REVOKED", "ROLE_FORBIDDEN", "QUARANTINE_OWNER_FORBIDDEN"],
+    403: [
+        "OWNER_ONLY_FORBIDDEN",
+        "PERMISSION_REVOKED",
+        "ROLE_FORBIDDEN",
+        "QUARANTINE_OWNER_FORBIDDEN",
+    ],
     404: ["RESOURCE_NOT_FOUND"],
     405: ["READ_ONLY_MILESTONE_V2_1"],
     409: [
@@ -90,6 +95,12 @@ def install_errors(app):
     @app.middleware("http")
     async def protect(request, call_next):
         response = await call_next(request)
+        if request.url.path.startswith("/v2/quarantine"):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; frame-ancestors 'none'; sandbox"
+            )
+            response.headers["X-Download-Options"] = "noopen"
+            response.headers["Content-Disposition"] = "inline"
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response

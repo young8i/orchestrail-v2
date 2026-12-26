@@ -29,7 +29,9 @@ from .schemas import Me, User
 
 COOKIE = "orchestrail_session"
 cookie_auth = APIKeyCookie(name=COOKIE, auto_error=False)
-Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")]
+Key = Annotated[
+    str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^\S+$")
+]
 
 
 def digest(value):
@@ -88,7 +90,9 @@ def issue(db, user_id, response, secure, old_token=None):
     now = utcnow()
     if old_token:
         db.execute(
-            update(SessionRow).where(SessionRow.token_hash == digest(old_token)).values(revoked_at=now)
+            update(SessionRow)
+            .where(SessionRow.token_hash == digest(old_token))
+            .values(revoked_at=now)
         )
     token = secrets.token_urlsafe(32)
     db.add(
@@ -99,9 +103,10 @@ def issue(db, user_id, response, secure, old_token=None):
             expires_at=now + timedelta(hours=8),
         )
     )
-    response.set_cookie(
-        COOKIE, token, max_age=28800, httponly=True, secure=secure, samesite="lax", path="/v2"
-    )
+    for path in ("/v2", "/preview") if os.getenv("ORCHESTRAIL_EXECUTION") == "true" else ("/v2",):
+        response.set_cookie(
+            COOKIE, token, max_age=28800, httponly=True, secure=secure, samesite="lax", path=path
+        )
 
 
 def lock_operation(db, org, key):
@@ -193,9 +198,10 @@ def install_auth(app, get_db, oidc=None):
             {"logged_out": True},
             lambda: setattr(db.get(SessionRow, digest(token)), "revoked_at", utcnow()),
         )
-        response.delete_cookie(
-            COOKIE, path="/v2", secure=not app.state.sandbox, httponly=True, samesite="lax"
-        )
+        for path in ("/v2", "/preview"):
+            response.delete_cookie(
+                COOKIE, path=path, secure=not app.state.sandbox, httponly=True, samesite="lax"
+            )
         return result
 
     if app.state.sandbox:
@@ -228,7 +234,9 @@ def install_auth(app, get_db, oidc=None):
             or not os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"].startswith("https://")
             or len(os.environ["ORCHESTRAIL_OIDC_STATE_SECRET"]) < 32
         ):
-            raise ValueError("OIDC requires HTTPS and a random state secret of at least 32 characters")
+            raise ValueError(
+                "OIDC requires HTTPS and a random state secret of at least 32 characters"
+            )
         oidc = OAuth().register(
             "internal",
             server_metadata_url=issuer.rstrip("/") + "/.well-known/openid-configuration",
@@ -251,7 +259,9 @@ def install_auth(app, get_db, oidc=None):
 
         @app.get("/v2/auth/oidc/start", response_model=None, status_code=302)
         async def start(request: Request):
-            return await oidc.authorize_redirect(request, os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"])
+            return await oidc.authorize_redirect(
+                request, os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"]
+            )
 
         @app.get("/v2/auth/oidc/callback", responses=responses(401))
         async def callback(request: Request, response: Response, db=Depends(get_db)) -> Login:

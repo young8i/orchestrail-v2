@@ -238,6 +238,23 @@ def resolve(decision_id: i.Id, body: i.Resolve, w: Tx) -> i.Resolved:
         todo(d, body)
         state(t, body.expected_state_version)
         run = active(w)
+        if w.request.app.state.execution and d.decision_type in (
+            "ADD_REPO_CONFIRM",
+            "BASELINE_IMPACT_CONFIRM",
+            "BIZ_IMPACT_CONFIRM",
+        ):
+            from .execution import resolve_blocked
+
+            return resolve_blocked(w, run, d, body)
+        if w.request.app.state.execution and d.decision_type in (
+            "DELIVERY_CONFIRM_SIMULATION",
+            "NOOP_CLOSE_CONFIRM",
+        ):
+            from .simulation import resolve_delivery
+
+            return resolve_delivery(w, run, d, body)
+        if isinstance(body.payload, (i.ImpactBinding, i.DeliveryBinding)):
+            invalid()
         p = bound(w, run, d)
         if d.decision_type == PLAN and run.status == "WAITING_PLAN" and not run.approved_plan_id:
             if body.action == "REJECT_REPLAN":
@@ -274,7 +291,11 @@ def resolve(decision_id: i.Id, body: i.Resolve, w: Tx) -> i.Resolved:
                 invalid()
         elif d.decision_type == STEPS:
             before_test(run)
-            if body.payload or body.action not in ("CONFIRM", "CANCEL") or not p.snapshot["changed_ids"]:
+            if (
+                body.payload
+                or body.action not in ("CONFIRM", "CANCEL")
+                or not p.snapshot["changed_ids"]
+            ):
                 invalid()
             if body.action == "CONFIRM":
                 run.approved_plan_id = p.id

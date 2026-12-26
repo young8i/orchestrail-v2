@@ -40,6 +40,16 @@ def detail_fields(db, t, actor, selected, editable, decisions):
                         actions += ["CONFIRM", "CANCEL"]
             elif any(d.decision_type == "OWNER_ACCEPTANCE" for d in decisions):
                 actions = ["NEXT_REVISION_DRAFT"]
+    if editable and run and run.workflow_exec_id and not stops and not t.review_required:
+        x = db.get(m.Execution, run.id)
+        if x:
+            from .engine import actions as execution_actions
+
+            actions = execution_actions(x)
+            if not run.testing_started_at and not decisions and run.status == "RUNNING":
+                actions.append("STEPS_SUPPLEMENT")
+            if any(d.decision_type == "STEPS_SUPPLEMENT_CONFIRM" for d in decisions):
+                actions += ["CONFIRM", "CANCEL"]
     if "SWITCH_NEW_REVISION" in actions and in_flight(db, t):
         actions.remove("SWITCH_NEW_REVISION")
     versions = m.PlanVersionRow

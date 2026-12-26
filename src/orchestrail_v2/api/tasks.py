@@ -1,13 +1,16 @@
 import json
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, func, update
-from orchestrail_v2.persistence import models as m
+from sqlalchemy import func, select, update
+
 from orchestrail_v2.domain.models import ACTIVE_RUN_STATUSES
+from orchestrail_v2.persistence import models as m
+
 from . import inputs as i
-from .control import WRITE, Tx, uid, event, expired, check_halt, halts, state, enqueue
+from .control import WRITE, Tx, check_halt, enqueue, event, expired, halts, state, uid
 from .errors import fail
-from .governance import limits, release, CURRENT
+from .governance import CURRENT, limits, release
 
 router = APIRouter(prefix="/v2/tasks", responses=WRITE)
 DRAFT = {"DRAFT", "ADMISSION_BLOCKED"}
@@ -89,7 +92,12 @@ def missing(db, actor, t, r, p):
         items.append("hard_budget")
     elif cost > soft:
         grant = db.get(m.BudgetOverrideRow, r.id)
-        if not grant or grant.consumed_at or expired(grant.expires_at) or grant.amount < cost - soft:
+        if (
+            not grant
+            or grant.consumed_at
+            or expired(grant.expires_at)
+            or grant.amount < cost - soft
+        ):
             items.append("soft_budget")
     return items
 
@@ -246,7 +254,9 @@ def stop_local(db, t):
         run.status = "CANCELLED"
         run.attempt_fence_token += 1
         run.safe_stop_evidence_ref = "CONTROL_ONLY:no-executor"
-    db.execute(update(m.DecisionRow).filter_by(task_id=t.id, status="OPEN").values(status="SUPERSEDED"))
+    db.execute(
+        update(m.DecisionRow).filter_by(task_id=t.id, status="OPEN").values(status="SUPERSEDED")
+    )
     db.execute(
         update(m.OutboxRow)
         .filter_by(task_id=t.id, dispatch_status="PENDING")
@@ -294,8 +304,9 @@ def start(w, r):
     grant = db.get(m.BudgetOverrideRow, r.id)
     if grant:
         grant.consumed_at = m.utcnow()
-    r.pinned_policy_release_id = release(db, p).id
-    r.workflow_release_id = CURRENT.id
+    if not r.pinned_policy_release_id:
+        r.pinned_policy_release_id = release(db, p).id
+        r.workflow_release_id = CURRENT.id
     n = (db.scalar(select(func.max(m.TaskRunRow.run_no)).filter_by(task_id=t.id)) or 0) + 1
     t.active_run_id = uid()
     t.stage_label = "PLANNING"

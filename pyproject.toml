@@ -13,10 +13,14 @@ dependencies = [
     "alembic>=1.14",
     "authlib>=1.10.0",
     "itsdangerous>=2.2.0",
+    "temporalio>=1.38.0",
+    "minio>=7.2.20",
+    "playwright>=1.66.1",
 ]
 
 [dependency-groups]
 dev = [
+    "ruff==0.14.10",
     "pytest>=8.3.0",
 ]
 

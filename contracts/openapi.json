@@ -34,6 +34,58 @@
         "title": "AC",
         "type": "object"
       },
+      "ACResult": {
+        "properties": {
+          "ac_id": {
+            "title": "Ac Id",
+            "type": "string"
+          },
+          "actual": {
+            "title": "Actual",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "quarantined_count": {
+            "title": "Quarantined Count",
+            "type": "integer"
+          },
+          "sanitized_screenshots": {
+            "items": {
+              "$ref": "#/components/schemas/Screenshot"
+            },
+            "title": "Sanitized Screenshots",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ac_id",
+          "status",
+          "expected",
+          "actual",
+          "sanitized_screenshots",
+          "quarantined_count"
+        ],
+        "title": "ACResult",
+        "type": "object"
+      },
       "AccessResult": {
         "properties": {
           "updated": {
@@ -85,6 +137,65 @@
           "revoked"
         ],
         "title": "AccessToggleRequest",
+        "type": "object"
+      },
+      "AddRepo": {
+        "properties": {
+          "baseline_sha": {
+            "title": "Baseline Sha",
+            "type": "string"
+          },
+          "extra_testcases": {
+            "items": {
+              "$ref": "#/components/schemas/TestcaseSummary"
+            },
+            "title": "Extra Testcases",
+            "type": "array"
+          },
+          "impact_scope": {
+            "title": "Impact Scope",
+            "type": "string"
+          },
+          "plan_diff": {
+            "title": "Plan Diff",
+            "type": "string"
+          },
+          "previous_role": {
+            "title": "Previous Role",
+            "type": "string"
+          },
+          "range_confirmed": {
+            "title": "Range Confirmed",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "repo_grants": {
+            "items": {
+              "$ref": "#/components/schemas/RepoGrant"
+            },
+            "title": "Repo Grants",
+            "type": "array"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "previous_role",
+          "baseline_sha",
+          "reason",
+          "impact_scope",
+          "plan_diff",
+          "extra_testcases",
+          "repo_grants",
+          "range_confirmed"
+        ],
+        "title": "AddRepo",
         "type": "object"
       },
       "Artifact": {
@@ -211,6 +322,100 @@
         "title": "Audit",
         "type": "object"
       },
+      "AuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Audit"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "AuditPage",
+        "type": "object"
+      },
+      "Barrier": {
+        "properties": {
+          "acked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acked At"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "stopped": {
+            "title": "Stopped",
+            "type": "boolean"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "stream_id",
+          "stopped"
+        ],
+        "title": "Barrier",
+        "type": "object"
+      },
+      "BaselineImpact": {
+        "properties": {
+          "affected_testcases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Testcases",
+            "type": "array"
+          },
+          "impact_level": {
+            "enum": [
+              "UNKNOWN_IMPACT",
+              "CLEAR_IMPACT",
+              "NO_IMPACT"
+            ],
+            "title": "Impact Level",
+            "type": "string"
+          },
+          "plan_adjustment_summary": {
+            "title": "Plan Adjustment Summary",
+            "type": "string"
+          },
+          "repo_changes": {
+            "items": {
+              "$ref": "#/components/schemas/RepoChange"
+            },
+            "title": "Repo Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "impact_level",
+          "repo_changes",
+          "plan_adjustment_summary",
+          "affected_testcases"
+        ],
+        "title": "BaselineImpact",
+        "type": "object"
+      },
       "Binding": {
         "additionalProperties": false,
         "properties": {
@@ -265,6 +470,43 @@
         "title": "Binding",
         "type": "object"
       },
+      "BizImpact": {
+        "properties": {
+          "affected_modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleImpact"
+            },
+            "title": "Affected Modules",
+            "type": "array"
+          },
+          "evidence_summary": {
+            "title": "Evidence Summary",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "unknown_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "affected_modules",
+          "evidence_summary",
+          "unknown_points",
+          "options"
+        ],
+        "title": "BizImpact",
+        "type": "object"
+      },
       "Budget": {
         "additionalProperties": false,
         "properties": {
@@ -315,6 +557,34 @@
           "reason"
         ],
         "title": "Budget",
+        "type": "object"
+      },
+      "CancelStage": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DONE",
+              "IN_PROGRESS",
+              "PENDING"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "status"
+        ],
+        "title": "CancelStage",
         "type": "object"
       },
       "Capabilities": {
@@ -465,6 +735,226 @@
         "title": "Check",
         "type": "object"
       },
+      "Choice": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "ACCEPT",
+              "REPLAN",
+              "ISOLATE"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "expected_todo_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Todo Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "expected_todo_version",
+          "choice"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
+      "Closure": {
+        "properties": {
+          "closed_at": {
+            "format": "date-time",
+            "title": "Closed At",
+            "type": "string"
+          },
+          "counts_as_success": {
+            "const": false,
+            "title": "Counts As Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "PLANNED_NOOP",
+              "CANCELLED",
+              "FAILED",
+              "SIMULATED"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason",
+          "closed_at",
+          "counts_as_success"
+        ],
+        "title": "Closure",
+        "type": "object"
+      },
+      "Confirm": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_hash": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Binding Hash",
+            "type": "string"
+          },
+          "decision_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "preflight_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Preflight Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "decision_id",
+          "preflight_id",
+          "binding_hash"
+        ],
+        "title": "Confirm",
+        "type": "object"
+      },
+      "ConflictFile": {
+        "properties": {
+          "conflict_type": {
+            "title": "Conflict Type",
+            "type": "string"
+          },
+          "file_path": {
+            "title": "File Path",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "file_path",
+          "conflict_type",
+          "summary"
+        ],
+        "title": "ConflictFile",
+        "type": "object"
+      },
+      "Copy": {
+        "additionalProperties": false,
+        "properties": {
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "replacement_artifact_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Replacement Artifact Id",
+            "type": "string"
+          },
+          "review_note": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Review Note",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Step Id",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Tested Commits Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "replacement_artifact_id",
+          "step_id",
+          "tested_commits_hash",
+          "passed",
+          "review_note"
+        ],
+        "title": "Copy",
+        "type": "object"
+      },
+      "CopyResult": {
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "VERIFIED_REPLACED",
+              "KEPT_QUARANTINED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "passed",
+          "verified",
+          "status",
+          "operation_id"
+        ],
+        "title": "CopyResult",
+        "type": "object"
+      },
       "Create": {
         "additionalProperties": false,
         "properties": {
@@ -571,6 +1061,16 @@
             "title": "Binding Hash",
             "type": "string"
           },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision_type": {
             "title": "Decision Type",
             "type": "string"
@@ -633,6 +1133,42 @@
         "title": "Decision",
         "type": "object"
       },
+      "DecisionContext": {
+        "properties": {
+          "add_repo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddRepo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseline_impact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineImpact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "biz_impact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BizImpact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DecisionContext",
+        "type": "object"
+      },
       "Deliveries": {
         "properties": {
           "actor": {
@@ -640,7 +1176,7 @@
           },
           "repositories": {
             "items": {
-              "$ref": "#/components/schemas/Repository"
+              "$ref": "#/components/schemas/orchestrail_v2__api__schemas__Repository"
             },
             "title": "Repositories",
             "type": "array"
@@ -655,6 +1191,31 @@
           "repositories"
         ],
         "title": "Deliveries",
+        "type": "object"
+      },
+      "DeliveryBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_hash": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Binding Hash",
+            "type": "string"
+          },
+          "preflight_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Preflight Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preflight_id",
+          "binding_hash"
+        ],
+        "title": "DeliveryBinding",
         "type": "object"
       },
       "Detail": {
@@ -678,7 +1239,7 @@
           },
           "delivery_repositories": {
             "items": {
-              "$ref": "#/components/schemas/Repository"
+              "$ref": "#/components/schemas/orchestrail_v2__api__schemas__Repository"
             },
             "title": "Delivery Repositories",
             "type": "array"
@@ -689,6 +1250,26 @@
             },
             "title": "Emergency Halts",
             "type": "array"
+          },
+          "execution_control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Handover"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "is_viewing_history": {
             "title": "Is Viewing History",
@@ -1196,6 +1777,185 @@
         "title": "Event",
         "type": "object"
       },
+      "ExecutionControl": {
+        "properties": {
+          "cancel_stages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CancelStage"
+            },
+            "title": "Cancel Stages",
+            "type": "array"
+          },
+          "node_lost_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LostNode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pause_prechecks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Precheck"
+            },
+            "title": "Pause Prechecks",
+            "type": "array"
+          },
+          "pending_external_ops": {
+            "const": false,
+            "default": false,
+            "title": "Pending External Ops",
+            "type": "boolean"
+          },
+          "resume_prechecks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Precheck"
+            },
+            "title": "Resume Prechecks",
+            "type": "array"
+          },
+          "run_status": {
+            "title": "Run Status",
+            "type": "string"
+          },
+          "terminal_closure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Closure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_status"
+        ],
+        "title": "ExecutionControl",
+        "type": "object"
+      },
+      "ExecutionView": {
+        "properties": {
+          "available_actions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Actions",
+            "type": "array"
+          },
+          "confirmed_repos": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Confirmed Repos",
+            "type": "array"
+          },
+          "conflict_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflict Files",
+            "type": "array"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImpactView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node_online": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Online"
+          },
+          "optional_checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Optional Checks",
+            "type": "object"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "workspaces": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspaces"
+          },
+          "writable_repos": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Writable Repos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stage",
+          "state_version",
+          "run_id"
+        ],
+        "title": "ExecutionView",
+        "type": "object"
+      },
       "Expected": {
         "additionalProperties": false,
         "properties": {
@@ -1280,6 +2040,133 @@
         "title": "Halt",
         "type": "object"
       },
+      "Handover": {
+        "properties": {
+          "allowed_repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Repos",
+            "type": "array"
+          },
+          "baseline_map": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Baseline Map",
+            "type": "object"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "can_write_repos": {
+            "title": "Can Write Repos",
+            "type": "boolean"
+          },
+          "conflict_files": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictFile"
+            },
+            "title": "Conflict Files",
+            "type": "array"
+          },
+          "diff_summary": {
+            "title": "Diff Summary",
+            "type": "string"
+          },
+          "fence_token": {
+            "title": "Fence Token",
+            "type": "integer"
+          },
+          "last_operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Operation Id"
+          },
+          "missing_write_repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Write Repos",
+            "type": "array"
+          },
+          "repo_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Repo Keys",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "WAITING_AGENT_STOP",
+              "IN_HANDOVER",
+              "RETURN_CONFLICT"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_barriers": {
+            "items": {
+              "$ref": "#/components/schemas/Barrier"
+            },
+            "title": "Stop Barriers",
+            "type": "array"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          }
+        },
+        "required": [
+          "status",
+          "can_write_repos",
+          "missing_write_repos",
+          "allowed_repos",
+          "repo_keys",
+          "fence_token",
+          "stop_barriers",
+          "baseline_map",
+          "diff_summary",
+          "conflict_files"
+        ],
+        "title": "Handover",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "external_mcp_required": {
@@ -1316,6 +2203,188 @@
         "title": "Health",
         "type": "object"
       },
+      "Impact": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Assessment",
+            "type": "string"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "ADD_REPO",
+              "BASELINE_CHANGED",
+              "BUSINESS_IMPACT",
+              "APPROACH"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "repo_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Key"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "kind",
+          "assessment"
+        ],
+        "title": "Impact",
+        "type": "object"
+      },
+      "ImpactBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_extra_tests": {
+            "default": [],
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "type": "string"
+            },
+            "title": "Confirmed Extra Tests",
+            "type": "array"
+          },
+          "recheck_permission": {
+            "default": false,
+            "title": "Recheck Permission",
+            "type": "boolean"
+          },
+          "repo_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Key"
+          },
+          "selected_option_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Id"
+          },
+          "sync_strategy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CONFIRM_ADJUSTMENT",
+                  "REPLAN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Strategy"
+          }
+        },
+        "title": "ImpactBinding",
+        "type": "object"
+      },
+      "ImpactView": {
+        "properties": {
+          "assessment": {
+            "title": "Assessment",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old"
+          },
+          "repo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Key"
+          },
+          "todo_version": {
+            "title": "Todo Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "assessment",
+          "todo_version"
+        ],
+        "title": "ImpactView",
+        "type": "object"
+      },
       "Inbox": {
         "properties": {
           "actor": {
@@ -1334,6 +2403,90 @@
           "items"
         ],
         "title": "Inbox",
+        "type": "object"
+      },
+      "Issue": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issue_id": {
+            "title": "Issue Id",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "issue_id",
+          "severity",
+          "repo_key",
+          "title",
+          "detail",
+          "status"
+        ],
+        "title": "Issue",
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "facts": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Facts",
+            "type": "string"
+          },
+          "issue_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Issue Id",
+            "type": "string"
+          },
+          "rationale": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "testcase_ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Testcase Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "facts",
+          "testcase_ref",
+          "rationale"
+        ],
+        "title": "Item",
         "type": "object"
       },
       "ListedTask": {
@@ -1472,6 +2625,64 @@
         "title": "Logout",
         "type": "object"
       },
+      "LostNode": {
+        "properties": {
+          "last_heartbeat": {
+            "format": "date-time",
+            "title": "Last Heartbeat",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "run_id",
+          "last_heartbeat",
+          "reason"
+        ],
+        "title": "LostNode",
+        "type": "object"
+      },
+      "LostRun": {
+        "properties": {
+          "last_heartbeat": {
+            "format": "date-time",
+            "title": "Last Heartbeat",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "run_id",
+          "reason",
+          "last_heartbeat"
+        ],
+        "title": "LostRun",
+        "type": "object"
+      },
       "Me": {
         "properties": {
           "capabilities": {
@@ -1506,6 +2717,37 @@
           "server_time"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "ModuleImpact": {
+        "properties": {
+          "behavior_diff": {
+            "title": "Behavior Diff",
+            "type": "string"
+          },
+          "module_name": {
+            "title": "Module Name",
+            "type": "string"
+          },
+          "related_apis": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Apis",
+            "type": "array"
+          },
+          "stakeholders": {
+            "title": "Stakeholders",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module_name",
+          "stakeholders",
+          "behavior_diff",
+          "related_apis"
+        ],
+        "title": "ModuleImpact",
         "type": "object"
       },
       "NextDraft": {
@@ -1574,6 +2816,14 @@
             "title": "Heartbeat",
             "type": "string"
           },
+          "lost_runs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LostRun"
+            },
+            "title": "Lost Runs",
+            "type": "array"
+          },
           "node_id": {
             "title": "Node Id",
             "type": "string"
@@ -1603,6 +2853,204 @@
           "status"
         ],
         "title": "Node",
+        "type": "object"
+      },
+      "Objection": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "items"
+        ],
+        "title": "Objection",
+        "type": "object"
+      },
+      "ObjectionRecord": {
+        "properties": {
+          "facts": {
+            "title": "Facts",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issue_id": {
+            "title": "Issue Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "testcase_ref": {
+            "title": "Testcase Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "issue_id",
+          "facts",
+          "testcase_ref",
+          "rationale",
+          "submitted_at",
+          "status"
+        ],
+        "title": "ObjectionRecord",
+        "type": "object"
+      },
+      "Operation": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "PAUSE",
+              "RESUME",
+              "CANCEL",
+              "REDO",
+              "CLOSE_CANCELLED",
+              "CLOSE_FAILED",
+              "CLOSE_NOOP",
+              "RETRY"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "redo_notes": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Notes"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "action"
+        ],
+        "title": "Operation",
+        "type": "object"
+      },
+      "OperationView": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "SUCCEEDED",
+              "FAILED",
+              "UNKNOWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "action",
+          "status",
+          "retryable"
+        ],
+        "title": "OperationView",
+        "type": "object"
+      },
+      "Option": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "extra_tests": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Tests",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "residual_risk": {
+            "title": "Residual Risk",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "extra_tests",
+          "residual_risk"
+        ],
+        "title": "Option",
         "type": "object"
       },
       "Pagination": {
@@ -1895,6 +3343,199 @@
         "title": "Policy",
         "type": "object"
       },
+      "Precheck": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "passed"
+        ],
+        "title": "Precheck",
+        "type": "object"
+      },
+      "Preflight": {
+        "properties": {
+          "binding_hash": {
+            "title": "Binding Hash",
+            "type": "string"
+          },
+          "blocking_items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocking Items",
+            "type": "array"
+          },
+          "checks_summary": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Checks Summary",
+            "type": "object"
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "delivery_mode": {
+            "enum": [
+              "SIMULATION",
+              "REAL"
+            ],
+            "title": "Delivery Mode",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "preflight_id": {
+            "title": "Preflight Id",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/orchestrail_v2__api__wave2_types__Repository"
+            },
+            "title": "Repositories",
+            "type": "array"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "revision_id",
+          "run_id",
+          "decision_id",
+          "preflight_id",
+          "state_version",
+          "delivery_mode",
+          "ready",
+          "binding_hash",
+          "expires_at",
+          "repositories",
+          "checks_summary",
+          "blocking_items"
+        ],
+        "title": "Preflight",
+        "type": "object"
+      },
+      "PreflightRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_state_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected State Version"
+          }
+        },
+        "title": "PreflightRequest",
+        "type": "object"
+      },
+      "PreviewLease": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "lease_id": {
+            "title": "Lease Id",
+            "type": "string"
+          },
+          "preview_path": {
+            "title": "Preview Path",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "EXPIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_id",
+          "preview_path",
+          "expires_at",
+          "status",
+          "tested_commits_hash"
+        ],
+        "title": "PreviewLease",
+        "type": "object"
+      },
       "ProjectRepo": {
         "properties": {
           "baseline": {
@@ -1932,6 +3573,93 @@
           "status"
         ],
         "title": "ProjectRepo",
+        "type": "object"
+      },
+      "QuarantineDetail": {
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "cache_control": {
+            "const": "no-store",
+            "title": "Cache Control",
+            "type": "string"
+          },
+          "replacement_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Artifact Id"
+          },
+          "replacement_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Summary"
+          },
+          "restricted_preview_text": {
+            "title": "Restricted Preview Text",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sanitization_reason": {
+            "title": "Sanitization Reason",
+            "type": "string"
+          },
+          "sensitive_categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sensitive Categories",
+            "type": "array"
+          },
+          "status": {
+            "const": "PENDING_REVIEW",
+            "title": "Status",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "task_id",
+          "run_id",
+          "step_id",
+          "tested_commits_hash",
+          "sanitization_reason",
+          "sensitive_categories",
+          "restricted_preview_text",
+          "replacement_artifact_id",
+          "replacement_summary",
+          "status",
+          "cache_control"
+        ],
+        "title": "QuarantineDetail",
         "type": "object"
       },
       "Readiness": {
@@ -2012,95 +3740,103 @@
         "title": "Readiness",
         "type": "object"
       },
-      "Repository": {
+      "RepoChange": {
         "properties": {
-          "action_kind": {
-            "enum": [
-              "CREATE_MR",
-              "UPDATE_MR",
-              "PLANNED_NOOP"
-            ],
-            "title": "Action Kind",
+          "affected_commits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Commits",
+            "type": "array"
+          },
+          "affected_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Files",
+            "type": "array"
+          },
+          "diff_summary": {
+            "title": "Diff Summary",
             "type": "string"
           },
-          "delivery_id": {
-            "title": "Delivery Id",
+          "new_baseline": {
+            "title": "New Baseline",
             "type": "string"
           },
-          "merge_state": {
-            "title": "Merge State",
+          "old_baseline": {
+            "title": "Old Baseline",
             "type": "string"
-          },
-          "mode": {
-            "enum": [
-              "SIMULATION",
-              "REAL"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "mr_ref": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mr Ref"
-          },
-          "mr_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mr Url"
           },
           "repo_key": {
             "title": "Repo Key",
             "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "old_baseline",
+          "new_baseline",
+          "affected_commits",
+          "affected_files",
+          "diff_summary"
+        ],
+        "title": "RepoChange",
+        "type": "object"
+      },
+      "RepoGrant": {
+        "properties": {
+          "has_write_grant": {
+            "title": "Has Write Grant",
+            "type": "boolean"
           },
-          "repo_status": {
-            "title": "Repo Status",
-            "type": "string"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "target_branch": {
-            "title": "Target Branch",
-            "type": "string"
-          },
-          "task_id": {
-            "title": "Task Id",
-            "type": "string"
-          },
-          "tested_commit": {
-            "title": "Tested Commit",
+          "repo_key": {
+            "title": "Repo Key",
             "type": "string"
           }
         },
         "required": [
-          "task_id",
-          "delivery_id",
-          "mode",
           "repo_key",
-          "action_kind",
-          "tested_commit",
-          "target_branch",
-          "mr_ref",
-          "mr_url",
-          "repo_status",
-          "merge_state",
-          "summary"
+          "has_write_grant"
         ],
-        "title": "Repository",
+        "title": "RepoGrant",
+        "type": "object"
+      },
+      "Reports": {
+        "properties": {
+          "fix_rounds_limit": {
+            "const": 3,
+            "title": "Fix Rounds Limit",
+            "type": "integer"
+          },
+          "fix_rounds_used": {
+            "title": "Fix Rounds Used",
+            "type": "integer"
+          },
+          "preview_lease": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewLease"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/Round"
+            },
+            "title": "Rounds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fix_rounds_used",
+          "fix_rounds_limit",
+          "rounds"
+        ],
+        "title": "Reports",
         "type": "object"
       },
       "Resolve": {
@@ -2110,7 +3846,17 @@
             "enum": [
               "CONFIRM",
               "REJECT_REPLAN",
-              "CANCEL"
+              "CANCEL",
+              "REJECT",
+              "CONFIRM_ADJUSTMENT",
+              "REPLAN",
+              "SELECT_OPTION",
+              "CONFIRM_NOOP_CLOSE",
+              "RETURN_CLARIFY",
+              "PAUSE_TASK",
+              "CONFIRM_SIMULATION",
+              "RETURN_TO_FIX",
+              "CANCEL_DELIVERY"
             ],
             "title": "Action",
             "type": "string"
@@ -2133,9 +3879,16 @@
                 "$ref": "#/components/schemas/Binding"
               },
               {
+                "$ref": "#/components/schemas/ImpactBinding"
+              },
+              {
+                "$ref": "#/components/schemas/DeliveryBinding"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Payload"
           },
           "reason": {
             "anyOf": [
@@ -2195,6 +3948,150 @@
           "operation_id"
         ],
         "title": "Resolved",
+        "type": "object"
+      },
+      "RestrictedArtifact": {
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "task_id",
+          "step_id",
+          "tested_commits_hash"
+        ],
+        "title": "RestrictedArtifact",
+        "type": "object"
+      },
+      "Return": {
+        "additionalProperties": false,
+        "properties": {
+          "change_summary": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Change Summary",
+            "type": "string"
+          },
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "remaining_notes": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Notes"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "change_summary"
+        ],
+        "title": "Return",
+        "type": "object"
+      },
+      "Review": {
+        "properties": {
+          "advisory_notes": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Advisory Notes",
+            "type": "array"
+          },
+          "blocking_issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Blocking Issues",
+            "type": "array"
+          },
+          "covers_manual_changes": {
+            "title": "Covers Manual Changes",
+            "type": "boolean"
+          },
+          "objections": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectionRecord"
+            },
+            "title": "Objections",
+            "type": "array"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "reviewed_commits_map": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Reviewed Commits Map",
+            "type": "object"
+          },
+          "reviewer_identity": {
+            "title": "Reviewer Identity",
+            "type": "string"
+          },
+          "reviewer_profile": {
+            "title": "Reviewer Profile",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "PASS",
+              "CHANGES_REQUESTED",
+              "INCOMPLETE"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_id",
+          "reviewer_profile",
+          "reviewer_identity",
+          "reviewed_commits_map",
+          "covers_manual_changes",
+          "verdict",
+          "blocking_issues",
+          "advisory_notes",
+          "objections",
+          "refs"
+        ],
+        "title": "Review",
         "type": "object"
       },
       "Revision": {
@@ -2362,6 +4259,87 @@
         "title": "Revision",
         "type": "object"
       },
+      "Round": {
+        "properties": {
+          "ac_results": {
+            "items": {
+              "$ref": "#/components/schemas/ACResult"
+            },
+            "title": "Ac Results",
+            "type": "array"
+          },
+          "counts_against_fix_limit": {
+            "title": "Counts Against Fix Limit",
+            "type": "boolean"
+          },
+          "env_retry_count": {
+            "title": "Env Retry Count",
+            "type": "integer"
+          },
+          "env_retry_limit": {
+            "const": 1,
+            "default": 1,
+            "title": "Env Retry Limit",
+            "type": "integer"
+          },
+          "lease_id": {
+            "title": "Lease Id",
+            "type": "string"
+          },
+          "manual_code_edit": {
+            "default": false,
+            "title": "Manual Code Edit",
+            "type": "boolean"
+          },
+          "outcome_category": {
+            "enum": [
+              "PASS",
+              "ENV_INTERRUPTED",
+              "FUNCTIONAL_FAILURE",
+              "EVIDENCE_INCOMPLETE"
+            ],
+            "title": "Outcome Category",
+            "type": "string"
+          },
+          "round_no": {
+            "title": "Round No",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "testcase_digest": {
+            "title": "Testcase Digest",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          },
+          "tested_commits_map": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Tested Commits Map",
+            "type": "object"
+          }
+        },
+        "required": [
+          "round_no",
+          "run_id",
+          "tested_commits_map",
+          "tested_commits_hash",
+          "lease_id",
+          "outcome_category",
+          "env_retry_count",
+          "counts_against_fix_limit",
+          "ac_results",
+          "testcase_digest"
+        ],
+        "title": "Round",
+        "type": "object"
+      },
       "Run": {
         "properties": {
           "approved_plan_id": {
@@ -2441,6 +4419,177 @@
           "state_version"
         ],
         "title": "Saved",
+        "type": "object"
+      },
+      "Scope": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_state_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected State Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "repo_keys": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Repo Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_state_version",
+          "repo_keys",
+          "reason"
+        ],
+        "title": "Scope",
+        "type": "object"
+      },
+      "Screenshot": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "Screenshot",
+        "type": "object"
+      },
+      "SimulatedRepo": {
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "CREATE_MR",
+              "PLANNED_NOOP"
+            ],
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "frozen_target_head": {
+            "title": "Frozen Target Head",
+            "type": "string"
+          },
+          "has_delivery_permission": {
+            "title": "Has Delivery Permission",
+            "type": "boolean"
+          },
+          "mr_ref": {
+            "title": "Mr Ref",
+            "type": "null"
+          },
+          "mr_url": {
+            "title": "Mr Url",
+            "type": "null"
+          },
+          "real_remote_writes": {
+            "const": 0,
+            "title": "Real Remote Writes",
+            "type": "integer"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "SIMULATED",
+              "PLANNED_NOOP"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          },
+          "tested_commit": {
+            "title": "Tested Commit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "action_kind",
+          "tested_commit",
+          "target_branch",
+          "frozen_target_head",
+          "has_delivery_permission",
+          "status",
+          "mr_ref",
+          "mr_url",
+          "real_remote_writes"
+        ],
+        "title": "SimulatedRepo",
+        "type": "object"
+      },
+      "Simulation": {
+        "properties": {
+          "can_enter_acceptance": {
+            "const": false,
+            "title": "Can Enter Acceptance",
+            "type": "boolean"
+          },
+          "counts_as_success": {
+            "const": false,
+            "title": "Counts As Success",
+            "type": "boolean"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "mode": {
+            "const": "SIMULATION",
+            "title": "Mode",
+            "type": "string"
+          },
+          "notice": {
+            "title": "Notice",
+            "type": "string"
+          },
+          "real_remote_writes": {
+            "const": 0,
+            "title": "Real Remote Writes",
+            "type": "integer"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/SimulatedRepo"
+            },
+            "title": "Repositories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "delivery_id",
+          "mode",
+          "real_remote_writes",
+          "can_enter_acceptance",
+          "counts_as_success",
+          "notice",
+          "repositories"
+        ],
+        "title": "Simulation",
         "type": "object"
       },
       "Source": {
@@ -2525,6 +4674,171 @@
           "operation_id"
         ],
         "title": "Started",
+        "type": "object"
+      },
+      "StepResult": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "conflict_files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ConflictFile"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Files"
+          },
+          "diff_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff Summary"
+          },
+          "handover_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "WAITING_AGENT_STOP",
+                  "AVAILABLE",
+                  "RETURN_CONFLICT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover Status"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImpactView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manual_changes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Changes"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "run_slot_released": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Slot Released"
+          },
+          "safe_stop_evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safe Stop Evidence Ref"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "operation_id",
+          "state_version",
+          "stage"
+        ],
+        "title": "StepResult",
         "type": "object"
       },
       "Stop": {
@@ -2713,6 +5027,29 @@
           "tasks"
         ],
         "title": "Tasks",
+        "type": "object"
+      },
+      "TestcaseSummary": {
+        "properties": {
+          "expected_result": {
+            "title": "Expected Result",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "expected_result"
+        ],
+        "title": "TestcaseSummary",
         "type": "object"
       },
       "Timeline": {
@@ -2961,6 +5298,29 @@
         "title": "User",
         "type": "object"
       },
+      "Verify": {
+        "additionalProperties": false,
+        "properties": {
+          "no_external_write_verified": {
+            "default": false,
+            "title": "No External Write Verified",
+            "type": "boolean"
+          },
+          "termination_evidence_ref": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Termination Evidence Ref",
+            "type": "string"
+          },
+          "verification_note": {
+            "default": "",
+            "title": "Verification Note",
+            "type": "string"
+          }
+        },
+        "title": "Verify",
+        "type": "object"
+      },
       "ViewedTask": {
         "properties": {
           "active_run_id": {
@@ -3047,6 +5407,139 @@
         ],
         "title": "ViewedTask",
         "type": "object"
+      },
+      "orchestrail_v2__api__schemas__Repository": {
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "CREATE_MR",
+              "UPDATE_MR",
+              "PLANNED_NOOP"
+            ],
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "delivery_id": {
+            "title": "Delivery Id",
+            "type": "string"
+          },
+          "merge_state": {
+            "title": "Merge State",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "SIMULATION",
+              "REAL"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "mr_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Ref"
+          },
+          "mr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mr Url"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_status": {
+            "title": "Repo Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tested_commit": {
+            "title": "Tested Commit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "delivery_id",
+          "mode",
+          "repo_key",
+          "action_kind",
+          "tested_commit",
+          "target_branch",
+          "mr_ref",
+          "mr_url",
+          "repo_status",
+          "merge_state",
+          "summary"
+        ],
+        "title": "Repository",
+        "type": "object"
+      },
+      "orchestrail_v2__api__wave2_types__Repository": {
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "CREATE_MR",
+              "PLANNED_NOOP"
+            ],
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "frozen_target_head": {
+            "title": "Frozen Target Head",
+            "type": "string"
+          },
+          "has_delivery_permission": {
+            "title": "Has Delivery Permission",
+            "type": "boolean"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          },
+          "tested_commit": {
+            "title": "Tested Commit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "action_kind",
+          "tested_commit",
+          "target_branch",
+          "frozen_target_head",
+          "has_delivery_permission"
+        ],
+        "title": "Repository",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3070,6 +5563,122 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/preview/{lease_id}/{path}": {
+      "get": {
+        "operationId": "preview_preview__lease_id___path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Lease Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {},
+              "text/html": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Preview"
+      }
+    },
     "/v2/_sandbox/access": {
       "post": {
         "description": "仅沙箱：项目 OPS 可模拟授权与撤权。",
@@ -3248,6 +5857,79 @@
               ],
               "title": "Actor Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -3255,11 +5937,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Audit"
-                  },
-                  "title": "Response Audit V2 Admin Audit Logs Get",
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/Audit"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuditPage"
+                    }
+                  ],
+                  "title": "Response Audit V2 Admin Audit Logs Get"
                 }
               }
             },
@@ -4155,6 +6844,112 @@
         "summary": "Deliveries"
       }
     },
+    "/v2/evidence/{artifact_id}": {
+      "get": {
+        "operationId": "clean_v2_evidence__artifact_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Clean"
+      }
+    },
     "/v2/health": {
       "get": {
         "operationId": "health_v2_health_get",
@@ -4321,6 +7116,113 @@
           }
         ],
         "summary": "Me"
+      }
+    },
+    "/v2/operations/{operation_id}": {
+      "get": {
+        "operationId": "operation_v2_operations__operation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Operation"
       }
     },
     "/v2/projects/{project_id}/policy-packs": {
@@ -4540,6 +7442,391 @@
           }
         ],
         "summary": "Readiness"
+      }
+    },
+    "/v2/quarantine": {
+      "get": {
+        "operationId": "queue_v2_quarantine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RestrictedArtifact"
+                  },
+                  "title": "Response Queue V2 Quarantine Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Queue"
+      }
+    },
+    "/v2/quarantine/{artifact_id}": {
+      "get": {
+        "operationId": "quarantine_v2_quarantine__artifact_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "copy",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Copy",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuarantineDetail"
+                }
+              },
+              "image/png": {}
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "const": "inline",
+                  "type": "string"
+                }
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; frame-ancestors 'none'; sandbox",
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff",
+                  "type": "string"
+                }
+              },
+              "X-Download-Options": {
+                "schema": {
+                  "const": "noopen",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Quarantine"
+      }
+    },
+    "/v2/quarantine/{artifact_id}/verify-copy": {
+      "post": {
+        "operationId": "verify_copy_v2_quarantine__artifact_id__verify_copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Copy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Verify Copy"
       }
     },
     "/v2/tasks": {
@@ -5174,6 +8461,270 @@
         "summary": "Resume"
       }
     },
+    "/v2/tasks/{task_id}/deliveries/simulate": {
+      "post": {
+        "operationId": "simulate_v2_tasks__task_id__deliveries_simulate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Simulation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Simulate"
+      }
+    },
+    "/v2/tasks/{task_id}/delivery-preflight": {
+      "post": {
+        "operationId": "preflight_v2_tasks__task_id__delivery_preflight_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreflightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preflight"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Preflight"
+      }
+    },
     "/v2/tasks/{task_id}/events": {
       "get": {
         "description": "follow=true 订阅就绪后首帧为无 ID 注释 : connected，随后按序补发并保持心跳；follow=false 只补发。Last-Event-ID 为最后的数字 task_sequence。timeline_event {task_id,run_id,task_sequence,tag,title} 仅固定安全标题；todo_updated {task_id,decision_id,state_version,todo_version,action:REFRESH_REQUIRED}；permission_invalidated {type,task_id,reason_code,occurred_at} 后关流。断线时全量核对待办。",
@@ -5293,6 +8844,656 @@
             "$ref": "#/components/schemas/TodoUpdatedData"
           }
         }
+      }
+    },
+    "/v2/tasks/{task_id}/execution": {
+      "get": {
+        "operationId": "execution_v2_tasks__task_id__execution_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Execution"
+      }
+    },
+    "/v2/tasks/{task_id}/handover/request": {
+      "post": {
+        "operationId": "request_handover_v2_tasks__task_id__handover_request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Request Handover"
+      }
+    },
+    "/v2/tasks/{task_id}/handover/return": {
+      "post": {
+        "operationId": "return_handover_v2_tasks__task_id__handover_return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Return"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Return Handover"
+      }
+    },
+    "/v2/tasks/{task_id}/impacts": {
+      "post": {
+        "operationId": "impact_v2_tasks__task_id__impacts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Impact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Impact"
+      }
+    },
+    "/v2/tasks/{task_id}/impacts/{impact_id}/resolve": {
+      "post": {
+        "operationId": "resolve_impact_v2_tasks__task_id__impacts__impact_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "impact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Impact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Resolve Impact"
       }
     },
     "/v2/tasks/{task_id}/next-revision-draft": {
@@ -5425,6 +9626,146 @@
           }
         ],
         "summary": "Next Draft"
+      }
+    },
+    "/v2/tasks/{task_id}/operations": {
+      "post": {
+        "operationId": "operations_v2_tasks__task_id__operations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Operation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StepResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Started"
+                    }
+                  ],
+                  "title": "Response Operations V2 Tasks  Task Id  Operations Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Operations"
       }
     },
     "/v2/tasks/{task_id}/plans/{plan_id}/steps-supplement": {
@@ -5715,6 +10056,396 @@
         "summary": "Edit"
       }
     },
+    "/v2/tasks/{task_id}/repo-write-grants": {
+      "post": {
+        "operationId": "grant_v2_tasks__task_id__repo_write_grants_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Grant"
+      }
+    },
+    "/v2/tasks/{task_id}/reviews": {
+      "get": {
+        "operationId": "reviews_v2_tasks__task_id__reviews_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Review"
+                  },
+                  "title": "Response Reviews V2 Tasks  Task Id  Reviews Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Reviews"
+      }
+    },
+    "/v2/tasks/{task_id}/reviews/{review_id}/objections": {
+      "post": {
+        "operationId": "objections_v2_tasks__task_id__reviews__review_id__objections_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Objection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Objections"
+      }
+    },
     "/v2/tasks/{task_id}/revisions": {
       "post": {
         "operationId": "submit_v2_tasks__task_id__revisions_post",
@@ -5845,6 +10576,150 @@
           }
         ],
         "summary": "Submit"
+      }
+    },
+    "/v2/tasks/{task_id}/runs/{run_id}/safe-stop-verify": {
+      "post": {
+        "operationId": "verify_v2_tasks__task_id__runs__run_id__safe_stop_verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Verify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Verify"
       }
     },
     "/v2/tasks/{task_id}/sources/check-duplicates": {
@@ -5981,6 +10856,116 @@
           }
         ],
         "summary": "Duplicates"
+      }
+    },
+    "/v2/tasks/{task_id}/test-reports": {
+      "get": {
+        "operationId": "reports_v2_tasks__task_id__test_reports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reports"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Reports"
       }
     },
     "/v2/tasks/{task_id}/timeline": {
@@ -6134,5 +11119,48 @@
     "500": [
       "INTERNAL_ERROR"
     ]
+  },
+  "x-wave2": {
+    "actions": {
+      "ADD_REPO_CONFIRM": [
+        "CONFIRM",
+        "REJECT"
+      ],
+      "BASELINE_IMPACT_CONFIRM": [
+        "CONFIRM_ADJUSTMENT",
+        "REPLAN"
+      ],
+      "BIZ_IMPACT_CONFIRM": [
+        "SELECT_OPTION",
+        "PAUSE_TASK"
+      ],
+      "DELIVERY_CONFIRM_SIMULATION": [
+        "CONFIRM_SIMULATION",
+        "RETURN_TO_FIX",
+        "CANCEL_DELIVERY"
+      ],
+      "NOOP_CLOSE_CONFIRM": [
+        "CONFIRM_NOOP_CLOSE",
+        "RETURN_CLARIFY"
+      ]
+    },
+    "audit": "启用执行面时分页返回 items 和 pagination，兼容模式可返回数组。",
+    "client": "bf28437",
+    "client_changes": [
+      "补上逐仓授权与缺权重试入口",
+      "无需改动结案按 NOOP_CLOSE_CONFIRM 待办显示，不依赖已交付仓库行",
+      "终态停用执行控制按钮，失联核实时使用 lost_runs 的真实 run_id",
+      "审计只返回元数据，不回显自由文本和内部记录"
+    ],
+    "enable": "ORCHESTRAIL_EXECUTION=true",
+    "grant": "确认方案不授予写权。另行 POST /v2/tasks/{task_id}/repo-write-grants，传 expected_state_version、repo_keys、reason。",
+    "preflight": "{} 只读取有效绑定。提供 expected_state_version 可在过期后重新建待办。交付使用服务端 decision_id，禁止构造 DEC-SIM-*。",
+    "quarantine": "仅独立安全员可读 JSON 的 restricted_preview_text，copy=true 返回脱敏 PNG，禁下载且不可缓存。",
+    "safety": {
+      "can_enter_acceptance": false,
+      "counts_as_success": false,
+      "mode": "SIMULATION",
+      "real_remote_writes": 0
+    }
   }
 }

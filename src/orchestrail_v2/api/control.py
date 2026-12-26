@@ -2,21 +2,23 @@
 
 import json
 from datetime import UTC
-from uuid import uuid4
 from typing import Annotated
+from uuid import uuid4
+
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, func, text
+from sqlalchemy import func, select, text
 
 from orchestrail_v2.persistence import models as m
+
 from .auth import (
-    Key,
-    lock_operation,
-    assert_task_read_access,
-    get_current_actor,
-    authenticate,
     COOKIE,
+    Key,
+    assert_task_read_access,
+    authenticate,
     digest,
+    get_current_actor,
+    lock_operation,
 )
 from .errors import fail, responses
 
@@ -32,7 +34,9 @@ def fingerprint(data):
 
 
 def expired(stamp):
-    return stamp is not None and (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)) <= m.utcnow()
+    return (
+        stamp is not None and (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)) <= m.utcnow()
+    )
 
 
 def gate(db, org, exclusive=False):
@@ -173,7 +177,9 @@ class Write:
                 fail(404)
         if task_id:
             project_id = db.scalar(
-                select(m.TaskRow.project_id).where(m.TaskRow.id == task_id, m.TaskRow.org_id == self.org)
+                select(m.TaskRow.project_id).where(
+                    m.TaskRow.id == task_id, m.TaskRow.org_id == self.org
+                )
             )
             if not project_id:
                 fail(404)
@@ -187,7 +193,16 @@ class Write:
                 fail(404)
         if task_id:
             self.task = db.get(m.TaskRow, task_id, with_for_update=True)
-        if action in ("halt", "budget"):
+        if action in ("safe-stop", "verify-copy"):
+            assigned = locked_roles(db, self.actor, project_id)
+            if self.task.owner_user_id == self.actor["id"] or "DEVELOPER" in assigned:
+                fail(
+                    403,
+                    "QUARANTINE_OWNER_FORBIDDEN" if action == "verify-copy" else "ROLE_FORBIDDEN",
+                )
+            if ("OPS" if action == "safe-stop" else "INDEPENDENT_SECURITY") not in assigned:
+                fail(403, "ROLE_FORBIDDEN")
+        elif action in ("halt", "budget"):
             if "PLATFORM_ADMIN" not in locked_roles(db, self.actor) and (
                 not project_id or "PROJECT_MANAGER" not in locked_roles(db, self.actor, project_id)
             ):
@@ -289,13 +304,16 @@ class Write:
                 project_id=self.project.id if self.project else None,
                 task_id=self.task.id if self.task else None,
                 action=action,
-                reason=getattr(body, "reason", None) or getattr(body, "change_reason", None),
+                reason=(getattr(body, "reason", None) or getattr(body, "change_reason", None))
+                if action in ("halt", "budget", "policy", "resolve", "submit", "supplement")
+                else None,
                 record=dict(
                     http_status=status,
                     payload_hash=payload,
                     real_remote_writes=0,
                     business_code_writes=0,
-                    repos=getattr(getattr(body, "payload", None), "confirmed_repos", []),
+                    repos=getattr(body, "repo_keys", None)
+                    or getattr(getattr(body, "payload", None), "confirmed_repos", []),
                     parameters=body.model_dump(mode="json")
                     if action in ("halt", "budget", "policy")
                     else None,

@@ -3,14 +3,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from decimal import Decimal
 from datetime import UTC
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy import select
 from orchestrail_v2.persistence import models as m
 from . import inputs as i
 from .control import WRITE, Tx, uid, event, expired, check_halt
 from .auth import roles, get_current_actor
 from .errors import fail
-from .schemas import Timestamp
+from .schemas import Timestamp, Pagination
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/v2", responses=WRITE)
@@ -35,7 +35,9 @@ class WorkflowRelease:
 
 
 CURRENT = WorkflowRelease(
-    "wave1-control-v1", tuple(MANDATORY), frozenset({"PLAN", "DEVELOP", "STEPS_CONFIRM", "STEPS_CANCEL"})
+    "wave1-control-v1",
+    tuple(MANDATORY),
+    frozenset({"PLAN", "DEVELOP", "STEPS_CONFIRM", "STEPS_CANCEL"}),
 )
 WORKFLOWS = MappingProxyType({CURRENT.id: CURRENT})
 
@@ -98,7 +100,9 @@ def policy(project_id: i.Id, body: i.Policy, w: Tx) -> i.Governed:
         p.policy_version = uid()
         p.policy_updated_by = w.actor["id"]
         p.policy_updated_at = m.utcnow()
-        p.checks_json = json.dumps([{**c, "enabled": settings.get(c["key"], True)} for c in checks(p)])
+        p.checks_json = json.dumps(
+            [{**c, "enabled": settings.get(c["key"], True)} for c in checks(p)]
+        )
         w.db.add(
             m.PolicyPackRow(
                 id=p.policy_version,
@@ -120,7 +124,9 @@ def halt(body: i.Halt, w: Tx) -> i.Governed:
 
     def apply():
         scope = project or w.org
-        h = w.db.scalar(select(m.EmergencyHaltRow).filter_by(scope_type=body.scope_type, scope_id=scope))
+        h = w.db.scalar(
+            select(m.EmergencyHaltRow).filter_by(scope_type=body.scope_type, scope_id=scope)
+        )
         if not h:
             h = m.EmergencyHaltRow(id=uid(), scope_type=body.scope_type, scope_id=scope)
             w.db.add(h)
@@ -198,7 +204,20 @@ class Audit(BaseModel):
     created_at: Timestamp
 
 
+class AuditPage(BaseModel):
+    items: list[Audit]
+    pagination: Pagination
+
+
+class LostRun(BaseModel):
+    task_id: str
+    run_id: str
+    reason: str
+    last_heartbeat: Timestamp
+
+
 class Node(BaseModel):
+    lost_runs: list[LostRun] = []
     node_id: str
     heartbeat: Timestamp
     capabilities: list[str]
@@ -212,7 +231,50 @@ def nodes(request: Request, actor=Depends(get_current_actor)) -> list[Node]:
     with request.app.state.session_factory() as db:
         if not {"OPS", "PLATFORM_ADMIN"}.intersection(roles(db, actor)):
             fail(403, "ROLE_FORBIDDEN")
-        return []  # Wave 1 has no registered execution nodes.
+        from .engine import online
+
+        tasks = m.TaskRow
+        runs = m.TaskRunRow
+        query = (
+            select(tasks.id, runs)
+            .join(runs, runs.id == tasks.active_run_id)
+            .join(m.Execution, m.Execution.run_id == runs.id)
+            .where(tasks.org_id == actor["org_id"])
+        )
+        if "PLATFORM_ADMIN" not in roles(db, actor):
+            query = query.where(
+                tasks.project_id.in_(
+                    select(m.ProjectRoleRow.project_id).filter_by(user_id=actor["id"], role="OPS")
+                )
+            )
+        grouped = {}
+        for task, r in db.execute(query):
+            node = db.get(m.Node, r.node_id)
+            if node:
+                grouped.setdefault(
+                    node.id,
+                    dict(
+                        node_id=node.id,
+                        heartbeat=node.heartbeat,
+                        capabilities=node.capabilities,
+                        status="ONLINE" if online(db, r) else "OFFLINE",
+                        task_ids=[],
+                        lost_runs=[],
+                        queued=0,
+                    ),
+                )["task_ids"].append(task)
+                if not online(db, r) or r.status == "STOP_UNKNOWN":
+                    grouped[node.id]["lost_runs"].append(
+                        dict(
+                            task_id=task,
+                            run_id=r.id,
+                            reason="停止待核实"
+                            if r.status in ("STOP_UNKNOWN", "CANCELLING")
+                            else "节点心跳超时",
+                            last_heartbeat=node.heartbeat,
+                        )
+                    )
+        return list(grouped.values())
 
 
 @router.get("/admin/audit-logs")
@@ -222,8 +284,13 @@ def audit(
     repo_key: str | None = None,
     operation_id: str | None = None,
     actor_id: str | None = None,
+    action: str | None = None,
+    from_time: i.AwareDatetime | None = None,
+    to_time: i.AwareDatetime | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     actor=Depends(get_current_actor),
-) -> list[Audit]:
+) -> list[Audit] | AuditPage:
     with request.app.state.session_factory() as db:
         assigned = roles(db, actor)
         if not {"AUDITOR", "PLATFORM_ADMIN"}.intersection(assigned):
@@ -233,18 +300,37 @@ def audit(
         if "PLATFORM_ADMIN" not in assigned:
             stmt = stmt.where(
                 a.project_id.in_(
-                    select(m.ProjectRoleRow.project_id).filter_by(user_id=actor["id"], role="AUDITOR")
+                    select(m.ProjectRoleRow.project_id).filter_by(
+                        user_id=actor["id"], role="AUDITOR"
+                    )
                 )
             )
         for column, value in [
             (a.task_id, task_id),
             (a.actor_id, actor_id),
+            (a.action, action),
             (a.operation_id, operation_id),
         ]:
             if value is not None:
                 stmt = stmt.where(column == value)
-        return [
+        if from_time and to_time and from_time > to_time:
+            fail(422, missing_items=["from_time", "to_time"])
+        if from_time:
+            stmt = stmt.where(a.created_at >= from_time.astimezone(UTC))
+        if to_time:
+            stmt = stmt.where(a.created_at <= to_time.astimezone(UTC))
+        rows = [
             row
-            for row in db.scalars(stmt.order_by(a.created_at.desc()))
+            for row in db.scalars(stmt.order_by(a.created_at.desc(), a.operation_id))
             if repo_key is None or repo_key in row.record.get("repos", [])
         ]
+
+        if not request.app.state.execution and not any(
+            key in request.query_params
+            for key in ("page", "page_size", "action", "from_time", "to_time")
+        ):
+            return rows
+        return dict(
+            items=rows[(page - 1) * page_size : page * page_size],
+            pagination=dict(page=page, page_size=page_size, total=len(rows)),
+        )

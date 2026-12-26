@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from . import inputs as i
+from . import inputs as i, wave2_types as w2
 from pydantic import AfterValidator, BaseModel
 
 Timestamp = Annotated[
@@ -138,6 +138,7 @@ class Run(BaseModel):
 
 
 class Decision(BaseModel):
+    context: w2.DecisionContext | None = None
     target_ref: str | None
     expires_at: Timestamp | None
     run_id: str
@@ -185,6 +186,8 @@ class Stop(BaseModel):
 
 
 class Detail(BaseModel):
+    handover: w2.Handover | None = None
+    execution_control: w2.ExecutionControl | None = None
     plan_versions: list[i.Plan]
     next_revision_draft: i.NextDraft | None
     emergency_halts: list[Stop]

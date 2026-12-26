@@ -1,4 +1,114 @@
-# V2-2 Wave 1 控制面联调
+# V2-2 Wave 2 后端联调
+
+[OpenAPI 契约](openapi.json) 随导出显式启用 Wave 2。默认进程保留 Wave 1 路由集。执行面需要 `ORCHESTRAIL_EXECUTION=true`，建议先用以下临时沙箱。所有联调只使用本机临时库和无 remote 的模板仓。不要配置业务 Git 凭据或共享服务。
+
+## 快速演练
+
+在仓库根目录使用 Python 3.12、uv、Git 及本机 Chrome。命令从 [order-api](../sandbox_demo/order-api/order.json) 和 [shop-web](../sandbox_demo/shop-web/index.html) 建库。每个 Run 有两份独立的本地 main 和 detached Worktree。仅联调的 mall-gateway 不挂载源码。启动器在临时目录生成 SQLite、Git 仓、证据和快照，退出自动清理。服务模式按 Ctrl+C 停止并清理。单仓模式只建 order-api，页面由只读夹具提供。
+
+```sh
+uv sync --locked
+uv run python -m sandbox_demo
+uv run python -m sandbox_demo --single
+ORCHESTRAIL_BROWSER=ego uv run python -m sandbox_demo
+uv run python -m sandbox_demo --serve --port 8012
+```
+
+`--serve` 将 API 与本地执行器一起启动在 `http://127.0.0.1:8012`，供前端同源代理 `/v2` 和 `/preview`。请勿把开发身份头代理到公网。演练程序通过真实 HTTP 路由的 TestClient 调用控制面，服务探测与浏览器使用真实回环端口。固定业务断言是订单接口返回 `{"status":"paid"}` 且页面 output 显示 paid。确认用例以 testcase_digest 绑定并保留 AC 关联。执行器只验证本模板行为，不会解释任意自然语言步骤。只读审查器检查整单二进制差异、人工修改覆盖及 TODO、FIXME、新增文件，异议记录进入新审查会话。审查器是纯规则函数，未调用外部模型。
+
+### 分进程和依赖选项
+
+API 和 Worker 共用下方临时 PG16 的变量以及同一个新建的 `ORCHESTRAIL_LAB` 目录。PG16 已有 0002 的隔离副本运行 `uv run alembic upgrade head` 升至 0003。SQLite 请创建新库。不要并行运行两种执行器。
+
+```sh
+export ORCHESTRAIL_ENV=dev ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true ORCHESTRAIL_EXECUTION=true
+export ORCHESTRAIL_LAB=$(mktemp -d /tmp/orchestrail-lab.XXXXXXXX)
+uv run python -m orchestrail_v2.api.worker --once
+# 另开同一环境终端运行常驻 Worker
+uv run python -m orchestrail_v2.api.worker
+# API 终端
+uv run uvicorn orchestrail_v2.api.app:app --host 127.0.0.1 --port 8012
+```
+
+- `--once` 处理一批已有命令和活动检查点。常驻进程每两秒扫描一次。可选 `ORCHESTRAIL_TEMPORAL=127.0.0.1:7233` 在隔离 Temporal 中运行相同的 pending / advance 活动，按节点名固定队列。幂等依据是 command_key、活动 Run 和 expected 状态版本。工作区故障后核对当前提交及脏状态，无法证明一致时停止，不会换节点或覆盖未知改动。
+- `ORCHESTRAIL_NODE` 默认 runner-sh-02，对应项目仓的 node。90 秒无心跳显示离线。沙箱用 projects.admission 中 write、deliver、accept 三组按用户映射的仓名数组模拟实时权限，每次加锁复核。缺配置默认拒绝。配置 already_paid 仓名数组可模拟基线已满足目标。授权期限 24 小时。既有样例数据不会自动补授权。
+- `ORCHESTRAIL_BROWSER` 默认 chrome，经 Playwright 驱动。ego 使用已安装的 ego-browser CLI，仅打开原始或已知 paid 模板。手改 HTML 需要离线 Chrome 路径。默认服务在回环随机端口按租约从受测提交启动，测试或反代结束回收。可选 `ORCHESTRAIL_DOCKER_IMAGE` 只接受本地已加载 Python 镜像的 sha256 ID，使用本机 Unix socket、内部网络、只读挂载和 --pull=never。Docker、Temporal 服务端和 MinIO 未实联验证。
+- 本地双目录 evidence-clean 与 evidence-quarantine 分开。分进程可用 `ORCHESTRAIL_MINIO=localhost:9000` 指定可信 TLS 端点，预建同名双桶，通过环境注入 MINIO_ACCESS_KEY 与 MINIO_SECRET_KEY，勿写入仓库。一次性启动器强制用本地目录。探测记录按敏感文本规则隔离，截图仅采可信模板或重建的白名单结果，未实现通用图像 OCR。清洁材料保存 90 天访问、365 天审计元数据，隔离替代通过后由下次扫描清理原件。长期归档和外部权限同步不在本地演练内。
+
+## 前端交互
+
+所有写接口使用 Idempotency-Key，重放必须同人、同路径、同请求。以下相对路径以 `/v2/tasks/{task_id}` 开始。每次状态变更后重读 GET `/execution` 的 state_version、stage、phase、available_actions、node_online、confirmed_repos 和 writable_repos。本人写请求携带最新 expected_state_version。Run 的 status 仍表示并发占位，细分阶段用 phase。登录会话给 /preview 单独签发同一 HttpOnly Cookie。SSE 沿用下文无正文刷新事件，不能把事件视为写许可。
+
+| 路径 | 请求与结果 |
+| --- | --- |
+| POST /repo-write-grants | repo_keys、reason。先确认方案，再给当前版逐仓授权。WRITE_GRANT_MISSING 时显示缺项，联调仓永远不授权。 |
+| POST /impacts 和 /impacts/{impact_id}/resolve | kind 取 ADD_REPO、BASELINE_CHANGED、BUSINESS_IMPACT、APPROACH，提供 assessment 及可选 repo_key。IMPACT_PENDING 下传 expected_todo_version 和 choice，取 ACCEPT、ISOLATE 或 REPLAN。REPLAN_REQUIRED 后需安全结束再重做。 |
+| POST /handover/request 和 /handover/return | repo_keys、reason 返回 202、operation_id、WAITING_AGENT_STOP。STOPPING_AGENT_FOR_HANDOVER 时无路径，提前交还 409 AGENT_STOP_PENDING。仅 OWNER_HANDOVER 或 HANDOVER_CONFLICT 下本人可查 workspaces。交还传 change_summary、可选 remaining_notes，冲突见 conflict_files，RETURNING 核对后复测。 |
+| POST /operations | action 可选 PAUSE、RESUME、CANCEL、REDO、RETRY、CLOSE_FAILED、CLOSE_CANCELLED、CLOSE_NOOP。redo_notes 仅允许 REDO。CANCELLING 只有进度，STOP_UNKNOWN 须核实。GET /v2/operations/{operation_id} 查状态。 |
+| POST /runs/{run_id}/safe-stop-verify | 仅 can_verify_ops_safe_stop 的独立 OPS 提交 no_external_write_verified=true、termination_evidence_ref、verification_note，缺证据 422 SAFE_STOP_EVIDENCE_REQUIRED。不会自动重做。 |
+| GET /test-reports 和 /reviews | 按 Run 展开 rounds，含 tested_commits_map、lease_id、ac_results、env_retry_count、counts_against_fix_limit 和 outcome_category。环境最多自动重试一次，补证不扣次，FIX_ROUNDS_EXHAUSTED 后禁止自动改码。GET /preview/{lease_id}/ 或 /api/order 仅本人可访问原版本。 |
+| POST /reviews/{review_id}/objections | items 每项提交 issue_id、facts、testcase_ref、rationale。只接受当前阻断项。独立复审未通过时 422 INDEPENDENT_REVIEW_INCOMPLETE。 |
+| POST /delivery-preflight | 整单检查通过后出现 DELIVERY_CONFIRM_SIMULATION，回读 decision_id、preflight_id、binding_hash、state_version、expires_at 和 repositories。绑定版本、冻结策略、逐仓 SHA 与目标 Head、检查、报告、独立审查和栅栏。REAL 返回 ready=false。 |
+| POST /deliveries/simulate | 传 expected_state_version、decision_id、preflight_id、binding_hash。漂移 409 APPROVAL_BINDING_INVALIDATED。成功仅指模拟完成，固定 mode=SIMULATION、real_remote_writes=0、can_enter_acceptance=false、counts_as_success=false，MR 字段为空。 |
+
+普通截图通过 GET `/v2/evidence/{artifact_id}` 获取。独立安全员通过 GET `/v2/quarantine` 查项目内待复查材料，通过 GET `/v2/quarantine/{artifact_id}?copy=true` 核对副本。GET `/v2/quarantine/{artifact_id}` 只允许独立安全员，返回 JSON、no-store、CSP sandbox、X-Download-Options 和 X-Step-Id（URL 编码）、X-Tested-Commits-Hash、X-Replacement-Artifact-Id。禁止渲染为 HTML 或提供下载操作。POST 同路径追加 `/verify-copy`，传 replacement_artifact_id、step_id、tested_commits_hash、passed、review_note。本人或开发者收到 403 QUARANTINE_OWNER_FORBIDDEN。缺证据阻塞 422 QUARANTINE_EVIDENCE_BLOCKED。治理审计接口仅返回元数据。
+
+## 对接前端 bf28437
+
+只读核对该提交的 client、writeClient、wave2Types、wave2VerifyTypes、writeTypes 和对应页面，依据 [API 契约](../docs/architecture/api-contract-v2-1-to-v2-2.md) §3.2、§4。使用默认 Wave 1 模式时没有以下执行路由。请在 API 与 Worker 同时设置 `ORCHESTRAIL_EXECUTION=true`，或直接使用上面的 --serve。OpenAPI 顶层 x-wave2 记录开关和客户端差异。联调依据是服务端返回的真实任务、运行、待办、材料和操作 ID。
+
+### 详情、裁决与执行控制
+
+- GET `/v2/tasks/{task_id}` 的当前版增加 handover、execution_control。读历史版不投影活动工作区，受权只读者无接手路径、待办或操作授权。使用 task.state_version 和 open_decisions[].todo_version，不使用本地推测的版本。新执行进入节点后才有执行信号。节点绑定前无工作区。
+- handover.status 取 AVAILABLE、WAITING_AGENT_STOP、IN_HANDOVER、RETURN_CONFLICT，字段包含 can_write_repos、allowed_repos、missing_write_repos、repo_keys、fence_token、baseline_map、last_operation_id、diff_summary 和 stop_barriers[]（repo_key、stream_id、stopped、acked_at）。未收到全单回执无 workspace_path。接手及冲突态按实时权限显示 workspace_path、branch_name、stopped_at，单仓为仓目录，双仓为 Run 目录，只允许编辑 repo_keys 对应 Worktree。交还响应提供 handover_status、diff_summary、conflict_files[]（repo_key、file_path、conflict_type、summary），不返回代码正文。无冲突时返回 AVAILABLE，实际阶段为 RETURNING，须等待重新核对，禁止继续写。
+- execution_control.run_status 取 RUNNING、PAUSED、CANCELLING、STOP_VERIFICATION_PENDING、CANCELLED、FAILED、COMPLETED。pause_prechecks 和 resume_prechecks 每项含 key、label、passed。cancel_stages 每项含 key、label、status，按令牌撤销、停写回执、释放名额展示进度。node_lost_info 仅提供 node_id、run_id、last_heartbeat、reason。terminal_closure 含 kind、reason、closed_at、counts_as_success=false。GET /execution 的 STOP_UNKNOWN 映射到详情 STOP_VERIFICATION_PENDING。operations 返回 operation_id、action、status、state_version，可按操作号轮询。安全停机返回 task_id、run_id、safe_stop_evidence_ref、run_slot_released=true、operation_id，证明引用只向有权运维返回。
+- 受阻待办在 open_decisions[].context 中按决定类型填充相应对象。统一 POST `/v2/decisions/{decision_id}/resolve` 传 expected_state_version、expected_todo_version、action、可选 reason 和 payload。返回 202，含 resolution_id、decision_id、operation_id、status、state_version。与 /impacts/{impact_id}/resolve 共用一条持久化待办，一处生效后另一处不可重放旧裁决。
+
+| 决定与上下文 | 实际请求及约束 |
+| --- | --- |
+| ADD_REPO_CONFIRM · add_repo | 展示 repo_key、previous_role、baseline_sha、reason、impact_scope、plan_diff、extra_testcases、repo_grants 与 range_confirmed。CONFIRM 提交 repo_key 和可选 recheck_permission，REJECT 需理由。确认范围不产生写授权。 |
+| BASELINE_IMPACT_CONFIRM · baseline_impact | 展示 impact_level、repo_changes、plan_adjustment_summary、affected_testcases。CONFIRM_ADJUSTMENT 或 REPLAN，payload.sync_strategy 同 action，confirmed_extra_tests 原样提交受影响用例 ID。 |
+| BIZ_IMPACT_CONFIRM · biz_impact | 展示 affected_modules、evidence_summary、unknown_points 和 options。SELECT_OPTION 或 PAUSE_TASK 要求理由、selected_option_id 和所选项的 confirmed_extra_tests。 |
+| DELIVERY_CONFIRM_SIMULATION | 可按卡片 CONFIRM_SIMULATION 使用已绑定待办，或走预检面板和 /deliveries/simulate。两路均重验整单、绑定和有效期并只走 DryRun。RETURN_TO_FIX 退回待修，CANCEL_DELIVERY 撤销本次交付。 |
+| NOOP_CLOSE_CONFIRM | CONFIRM_NOOP_CLOSE 再查基线干净且全部检查通过。RETURN_CLARIFY 进入 REPLAN_REQUIRED。无需改动不写虚构的交付行。 |
+
+### 报告、治理和安全
+
+- GET /test-reports 返回 fix_rounds_used、fix_rounds_limit、rounds（由早到晚）、preview_lease（本人可见 lease_id、preview_path、expires_at、status 为 ACTIVE 或 EXPIRED、tested_commits_hash）。ac_results[].sanitized_screenshots 是 id、title 组成的数组。GET /reviews 返回最新在前的数组，blocking_issues 带 id、severity、repo_key、title、detail、status，objections 带 id、issue_id、facts、testcase_ref、rationale、submitted_at、status。POST 异议返回 review_id、operation_id、state_version、status=PENDING_RE_REVIEW，后续从最新记录看复审结论。
+- GET `/v2/admin/nodes` 返回项目范围内实际绑定的活动节点数组。lost_runs 每项含 task_id、run_id、reason、last_heartbeat。仅在本人取消后可提交运维安全停止核验。失联本身不释放名额。GET `/v2/admin/audit-logs` 支持 task_id、repo_key、operation_id、actor_id、action、from_time、to_time（ISO 带时区，含边界）、page（默认 1）、page_size（默认 20，上限 100），返回 items 与 pagination（page、page_size、total）。兼容模式无分页和扩展筛选时保留数组。仅返回 operation_id、task_id、project_id、actor_id、action、created_at，避免泄露原始参数或证明。
+- GET `/v2/quarantine/{artifact_id}` 默认是独立安全员专属 JSON，含 artifact_id、task_id、run_id、step_id、tested_commits_hash、sanitization_reason、sensitive_categories、restricted_preview_text、replacement_artifact_id、replacement_summary、status=PENDING_REVIEW、cache_control=no-store。核验回执含 artifact_id、passed、verified、operation_id、status=VERIFIED_REPLACED 或 KEPT_QUARANTINED。响应头包含 Cache-Control: no-store、Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox、X-Content-Type-Options: nosniff、X-Download-Options: noopen、Content-Disposition: inline。受限预览内容只进安全页内存，禁止日志、持久化和下载。浏览器响应头不能阻止有权人员拍屏。
+
+### bf28437 仍需调整的地方
+
+1. 该提交未调用 /repo-write-grants。首次确认或增补后即便已有模拟外部权限，也需要本版本授权。增加本人授权按钮与缺权恢复，不能把 recheck_permission 解释为授予写权限。按 /execution 的 confirmed_repos、writable_repos 计算缺项。/impacts 发起入口、/operations 的 RETRY 及隔离队列与副本预览也需另接。
+2. 前端空对象 POST /delivery-preflight 只读现有有效绑定。过期、暂停恢复或补权后需要发送带最新 expected_state_version 的预检以重新建待办，再刷新详情。使用服务端 decision_id、preflight_id、binding_hash 和最新 state_version。禁止构造 DEC-SIM-* 或 CLEAN-*，无副本时等待补采，不可虚构 ID。
+3. 无需改动结案按 NOOP_CLOSE_CONFIRM 和预检 repositories 展示，不能要求已有 delivery_repositories 行。卡片通用 CANCEL 不适用于任意决定，PAUSE_TASK 需提交选择与理由。非成功结案仅提供匹配当前状态的动作，终态隐藏暂停、取消和重做。优先看 execution_control.terminal_closure。REPLAN_REQUIRED 需先安全结束再重做。
+4. 预览依赖同源代理 /preview，页面不返回节点端口和原始 diff。独立复查的原件与副本分开读取。审计详情抽屉不可假定存在自由文本 summary 或 details。历史版不自动拉取当前版报告。本次为静态核对与后端协议回归，尚未运行 bf28437 浏览器联合验收。
+
+## G2 后端验证索引
+
+```sh
+uv lock --check
+uv run ruff check src tests
+uv run pytest -qs
+uv run pytest -qs tests/test_wave2.py
+for i in 1 2; do uv run python -m orchestrail_v2.api.export && shasum -a 256 contracts/openapi.json; done
+```
+
+PG16 测试要求非 root 且 initdb、pg_ctl 在 PATH。测试只使用自建临时 Unix socket 集群。以下索引为后端行为，联合双窗口验收需另测。
+
+| 场景 | 实测入口 |
+| --- | --- |
+| S07、S08、S14、S33、S34 | [Wave 1](../tests/test_wave1.py)、[PostgreSQL 并发](../tests/test_wave0_postgres.py)，并由 [Wave 2](../tests/test_wave2.py) 的 Run 断言确认前和未授权没有工作区 |
+| S09–S11、S35–S37 | test_add_repository、test_impact_revocation_and_replay、test_missing_evidence_and_revision。覆盖新增范围、撤权、基线、影响未知、跨版本。业务影响由显式提交或基线变化触发 |
+| S12、S13、S38–S40、S43–S47 | test_handover、test_concurrent_handover、test_offline、test_env_fix、test_impact_revocation_and_replay。S41、S42 的取消草稿按 V2-056 延后 |
+| S15、S16、S19、S20、S48 | test_env_fix、test_evidence、test_missing_evidence_and_revision、test_lease_cleanup_and_audit。故障注入覆盖三类分流、修复账本、隔离复查 |
+| S17、S18、S21、S22、S49、S50 | test_binding_denials、test_simulation、test_handover。验证审查缺口、适用检查缺失、权限漂移、异议复审 |
+| S23、S24、S32 | test_simulation、test_real_and_drift、test_noop。验证本地无 remote、main 未移动、未建模拟分支、真实适配器不可达、无验收待办和落库约束 |
+| bf28437 接口联调 | test_bf28437_client_contract、test_add_repository、test_handover、test_offline、test_evidence 核对详情、统一裁决、空体预检、分页、失联和受限头 |
+| Temporal | test_temporal_sandbox 校验工作流在 SDK 沙箱可加载。实际调度使用离线执行器 |
+
+## Wave 1 控制面兼容模式
 
 [openapi.json](openapi.json) 包含通用接口、沙箱专用接口及配置 OIDC 后的登录入口。用 `uv sync --locked` 安装，再从仓库根目录运行 `uv run python -m orchestrail_v2.api.export`。导出使用内存 SQLite，不连接部署数据库。读接口使用 Cookie，前端通过同源代理访问 `/v2`，关闭 SSE 代理缓冲。
 
@@ -26,7 +136,7 @@ pg_ctl -D "$root/data" -m fast -w stop
 unset ORCHESTRAIL_DATABASE_URL
 ```
 
-Wave 0 的 PG16 库从 0001 执行 `uv run alembic upgrade head` 到 0002。旧样例库无核定基线时会报 project_environment，请在全新临时集群联调。生产使用 PG16 库，设置 `ORCHESTRAIL_ENV=production` 和 `ORCHESTRAIL_DATABASE_URL=postgresql+psycopg://…`，先执行相同的迁移命令，再启动应用。直接连接 PG 或使用会话池以支持 LISTEN。迁移 0001 从空库建表，不自动接管旧 SQLite 样例库。生产不会写入样例。未配置登录时仅健康检查公开。
+Wave 0 的 PG16 库从 0001 执行 `uv run alembic upgrade head` 到 0003。旧样例库无核定基线时会报 project_environment，请在全新临时集群联调。生产使用 PG16 库，设置 `ORCHESTRAIL_ENV=production` 和 `ORCHESTRAIL_DATABASE_URL=postgresql+psycopg://…`，先执行相同的迁移命令，再启动应用。直接连接 PG 或使用会话池以支持 LISTEN。迁移 0001 从空库建表，不自动接管旧 SQLite 样例库。生产不会写入样例。未配置登录时仅健康检查公开。
 
 OIDC 需提供同前缀 `ORCHESTRAIL_OIDC_` 下的 `ISSUER`、`CLIENT_ID`、`CLIENT_SECRET`、`STATE_SECRET`（各进程共享的至少 32 字符随机密钥）和 `CALLBACK_URL`（HTTPS，路径 `/v2/auth/oidc/callback`）。预先在 users 绑定 oidc_issuer 与 oidc_subject，在 project_roles 配置项目成员角色，在 user_access 单独配置材料读权。浏览器导航到 `GET /v2/auth/oidc/start`，回调成功签发 8 小时 HttpOnly、SameSite=Lax、Secure Cookie `orchestrail_session`，路径为 `/v2`。服务端检查过期和撤销。生产及预发忽略 X-Actor-Id，沙箱登录、授权路由不注册。
 
@@ -110,4 +220,4 @@ PY
 | 428 SOFT_BUDGET_APPROVAL_REQUIRED | 项目配置 projects.admission 示例 `{"estimated_cost":120,"soft_limit":100,"hard_limit":200,"read_allowed":true}`。manager 或 admin POST `/v2/admin/budget-overrides` 传 task_id、revision_id、extra_amount_limit、带时区的 expires_at、reason。单次放行后仍须本人 resume。硬限额和紧急停用无法放行。 |
 | 422 MANDATORY_CHECK_LOCKED | 仅 PROJECT_POLICY_ADMIN（manager）可 POST `/v2/projects/mall-core/policy-packs`，示例 `{"optional_checks":[{"key":"contract_check","enabled":false}],"change_reason":"调整检查"}`。按 readiness.checks.key 选择可选项，四项必做门禁始终开启。 |
 | 422 EMERGENCY_HALT_ACTIVE | PROJECT_MANAGER 可对本项目、PLATFORM_ADMIN 可跨项目 POST `/v2/admin/emergency-halts`，示例 `{"scope_type":"PROJECT","scope_id":"mall-core","active":true,"reason":"检查环境"}`。GLOBAL 作用于当前组织。解除用新键和 active=false。重读 emergency_halts，review_required 为真时须本人 resume。 |
-| 治理只读 | OPS 或 PLATFORM_ADMIN 可 GET `/v2/admin/nodes`，本期无执行节点。AUDITOR 或 PLATFORM_ADMIN 可 GET `/v2/admin/audit-logs`，支持 task_id、repo_key、operation_id、actor_id。治理角色没有本人裁决权。 |
+| 治理只读 | OPS 或 PLATFORM_ADMIN 可 GET `/v2/admin/nodes`，仅显示有权限项目的活动执行节点。AUDITOR 或 PLATFORM_ADMIN 可 GET `/v2/admin/audit-logs`，支持 task_id、repo_key、operation_id、actor_id。治理角色没有本人裁决权。 |
