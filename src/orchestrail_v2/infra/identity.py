@@ -1,0 +1,87 @@
+import os
+import json
+from urllib.parse import urlsplit
+
+ROLES = {
+    "DEVELOPER",
+    "PROJECT_MANAGER",
+    "PROJECT_POLICY_ADMIN",
+    "OPS",
+    "INDEPENDENT_SECURITY",
+    "AUDITOR",
+    "PLATFORM_ADMIN",
+}
+
+
+def secure(url):
+    parsed = urlsplit(url)
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname
+        and not (
+            parsed.username
+            or parsed.password
+            or parsed.fragment
+            or parsed.query
+            or "@" in parsed.netloc
+        )
+    )
+
+
+def settings():
+    issuer = os.environ["ORCHESTRAIL_OIDC_ISSUER"]
+    callback = os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"]
+    allowed = os.getenv("ORCHESTRAIL_OIDC_CALLBACK_ALLOWLIST", callback).split(",")
+    if not (
+        secure(issuer)
+        and secure(callback)
+        and callback in allowed
+        and urlsplit(callback).path == "/v2/auth/oidc/callback"
+        and len(os.environ["ORCHESTRAIL_OIDC_STATE_SECRET"]) >= 32
+    ):
+        raise ValueError("invalid OIDC configuration")
+    return issuer.rstrip("/") + "/.well-known/openid-configuration"
+
+
+def validate(metadata):
+    if metadata["issuer"] != os.environ["ORCHESTRAIL_OIDC_ISSUER"] or not all(
+        secure(metadata[k]) for k in ("authorization_endpoint", "token_endpoint", "jwks_uri")
+    ):
+        raise ValueError("invalid issuer metadata")
+    return True
+
+
+def permits(claims, org, assigned):
+    raw = claims.get(os.getenv("ORCHESTRAIL_OIDC_ROLE_CLAIM", "roles"))
+    if not isinstance(raw, list) or not all(isinstance(k, str) for k in raw):
+        return False
+    mapping = json.loads(os.getenv("ORCHESTRAIL_OIDC_ROLE_MAP", "{}"))
+    mapped = {mapping.get(k, k if not mapping else None) for k in raw}
+    return bool(assigned) and claims.get("org_id") == org and set(assigned) <= mapped & ROLES
+
+
+def destination(raw):
+    """Only the SPA root and the exact reviewable navigation vocabulary."""
+    import re
+    from urllib.parse import parse_qsl, urlencode
+
+    if raw == "/":
+        return raw
+    if not re.fullmatch(r"/\?[A-Za-z0-9._=&-]{1,120}", raw):
+        raise ValueError()
+    pairs = parse_qsl(raw[2:], keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+    params = dict(pairs)
+    if len(pairs) != len(params) or params.keys() - {"view", "task"}:
+        raise ValueError()
+    if "task" in params and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", params["task"]):
+        raise ValueError()
+    if "view" in params and params["view"] not in {
+        "workbench",
+        "create",
+        "task",
+        "delivery",
+        "project",
+        "admin",
+    }:
+        raise ValueError()
+    return "/?" + urlencode(params)

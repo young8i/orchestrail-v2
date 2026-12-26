@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import stat
+import re
+import ssl
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -40,10 +42,21 @@ class BuiltinGitLabDeliveryService:
         credential_provider: CredentialProvider,
         http_client: httpx.Client | None = None,
         timeout_seconds: float = 30.0,
+        projects=None,
+        ca_bundle=None,
     ) -> None:
         self._gitlab_base_url = gitlab_base_url.rstrip("/")
+        if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self._gitlab_base_url):
+            raise DeliverySafetyError("HTTPS origin required")
+        self.projects = projects or {}
+        self.ca = ca_bundle
+        self.timeout = min(30, max(1, timeout_seconds))
         self._credential_provider = credential_provider
-        self._http = http_client or httpx.Client(timeout=timeout_seconds)
+        self._http = http_client or httpx.Client(
+            timeout=self.timeout,
+            trust_env=False,
+            verify=ssl.create_default_context(cafile=ca_bundle),
+        )
 
     def _verify_exact_local_head(self, worktree_path: str, expected_sha: str) -> str:
         proc = subprocess.run(
@@ -55,6 +68,7 @@ class BuiltinGitLabDeliveryService:
                 "GIT_ALLOW_PROTOCOL": "",
             },
             capture_output=True,
+            timeout=self.timeout,
             text=True,
             check=False,
         )
@@ -67,6 +81,16 @@ class BuiltinGitLabDeliveryService:
             )
         return actual_sha
 
+    def fetch_main(self, path, key):
+        self._run_controlled_git_push(
+            worktree_path=str(path),
+            remote_url=self._gitlab_base_url + "/" + self.projects[key] + ".git",
+            commit_sha="",
+            source_branch="main",
+            repo_key=key,
+            fetch=True,
+        )
+
     def _run_controlled_git_push(
         self,
         *,
@@ -75,11 +99,48 @@ class BuiltinGitLabDeliveryService:
         commit_sha: str,
         source_branch: str,
         repo_key: str,
+        fetch=False,
     ) -> None:
         if source_branch.startswith("+") or ":" in source_branch:
             raise DeliverySafetyError("非法分支名：禁止强制 refspec 覆盖")
 
-        if (
+        if self.projects:
+            if remote_url != self._gitlab_base_url + "/" + self.projects[
+                repo_key
+            ] + ".git" or not remote_url.startswith("https://"):
+                raise DeliverySafetyError("untrusted destination")
+            config = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    worktree_path,
+                    "config",
+                    "--local",
+                    "--no-includes",
+                    "--name-only",
+                    "--list",
+                ],
+                capture_output=True,
+                timeout=5,
+                check=True,
+                text=True,
+                env={
+                    "PATH": os.environ["PATH"],
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": "/dev/null",
+                },
+            )
+            if set(config.stdout.splitlines()) - {
+                "core.repositoryformatversion",
+                "core.filemode",
+                "core.bare",
+                "core.logallrefupdates",
+                "core.ignorecase",
+                "core.precomposeunicode",
+                "core.symlinks",
+            }:
+                raise DeliverySafetyError("unexpected git config")
+        elif (
             not Path(remote_url).is_absolute()
             or Path(remote_url).resolve() != Path(remote_url)
             or not (Path(remote_url) / "HEAD").is_file()
@@ -100,12 +161,15 @@ class BuiltinGitLabDeliveryService:
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_CONFIG_GLOBAL": "/dev/null",
-                "GIT_ALLOW_PROTOCOL": "file",
+                "GIT_ALLOW_PROTOCOL": "https" if self.projects else "file",
+                "LC_ALL": "C",
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_ASKPASS": askpass_path,
                 "ORCHESTRAIL_GIT_USER": username,
                 "ORCHESTRAIL_GIT_TOKEN": token,
             }
+            if self.ca:
+                env["GIT_SSL_CAINFO"] = self.ca
             # 显式使用精确 SHA:refs/heads/<branch> 非强推，避免依赖本地分支名漂移或隐式配置
             refspec = f"{commit_sha}:refs/heads/{source_branch}"
             proc = subprocess.run(
@@ -119,15 +183,27 @@ class BuiltinGitLabDeliveryService:
                     "push.followTags=false",
                     "-c",
                     "push.recurseSubmodules=no",
-                    "push",
-                    "--porcelain",
-                    remote_url,
-                    refspec,
+                    "-c",
+                    "credential.helper=",
+                    "-c",
+                    "http.followRedirects=false",
+                    "-c",
+                    "http.sslVerify=true",
+                    *(
+                        [
+                            "fetch",
+                            "--no-tags",
+                            remote_url,
+                            "refs/heads/main:refs/heads/main",
+                        ]
+                        if fetch
+                        else ["push", "--porcelain", remote_url, refspec]
+                    ),
                 ],
                 env=env,
-                timeout=30,
+                timeout=self.timeout,
                 capture_output=True,
-                text=True,
+                text=False,
                 check=False,
             )
             if proc.returncode != 0:
@@ -157,14 +233,34 @@ class BuiltinGitLabDeliveryService:
             real_remote_writes=1,
         )
 
+    def _read(self, url, **kwargs):
+        for attempt in range(2):
+            try:
+                response = self._http.get(url, **kwargs)
+                if response.headers.get("x-next-page") or 'rel="next"' in response.headers.get(
+                    "link", ""
+                ):
+                    raise ValueError("ambiguous page")
+                if response.status_code not in (502, 503, 504) or attempt:
+                    return response
+            except httpx.TransportError:
+                if attempt:
+                    raise httpx.ReadTimeout("GitLab unavailable") from None
+
     def _gitlab_headers(self, repo_key: str) -> dict[str, str]:
         _, token = self._credential_provider(repo_key)
         return {"PRIVATE-TOKEN": token, "Content-Type": "application/json"}
 
+    def _mr_url(self, req, mr):
+        iid = mr["iid"]
+        if type(iid) is not int or iid < 1:
+            raise DeliverySafetyError("invalid MR")
+        return f"{self._gitlab_base_url}/{req.gitlab_project_path}/-/merge_requests/{iid}"
+
     def _list_open_mrs(self, req: RepoDeliveryRequest) -> list[dict]:
         encoded_proj = quote(req.gitlab_project_path, safe="")
         url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests"
-        resp = self._http.get(
+        resp = self._read(
             url,
             headers=self._gitlab_headers(req.repo_key),
             params={
@@ -174,37 +270,56 @@ class BuiltinGitLabDeliveryService:
             },
         )
         resp.raise_for_status()
-        return list(resp.json())
+        return self._checked_mrs(list(resp.json()), req.source_branch)
 
     def member_can_push(self, project, user, *, repo_key):
-        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/members/all/{quote(user, safe='')}"
-        resp = self._http.get(url, headers=self._gitlab_headers(repo_key))
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/members/all/{quote(user, safe='')}"
+        resp = self._read(url, headers=self._gitlab_headers(repo_key))
         resp.raise_for_status()
         return resp.json().get("can_push") is True
 
     def commit_history(self, project, start, end, *, repo_key):
-        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/repository/compare"
-        resp = self._http.get(
-            url, headers=self._gitlab_headers(repo_key), params={"from": start, "to": end}
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/repository/compare"
+        resp = self._read(
+            url,
+            headers=self._gitlab_headers(repo_key),
+            params={"from": start, "to": end},
         )
         resp.raise_for_status()
         return resp.json()["commits"]
 
     def fetch_branch_head(self, project, branch, *, repo_key):
-        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/repository/branches/{quote(branch, safe='')}"
-        response = self._http.get(url, headers=self._gitlab_headers(repo_key))
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/repository/branches/{quote(branch, safe='')}"
+        response = self._read(url, headers=self._gitlab_headers(repo_key))
         if response.status_code == 404:
             return None
         response.raise_for_status()
-        return response.json()["commit"]["id"]
+        sha = response.json()["commit"]["id"]
+        if self.projects and not re.fullmatch("[a-f0-9]{40}", sha):
+            raise ValueError("invalid head")
+        return sha
 
     def inspect_previous_mr(self, project, branch, *, repo_key):
-        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/merge_requests"
-        response = self._http.get(
-            url, headers=self._gitlab_headers(repo_key), params={"source_branch": branch}
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/merge_requests"
+        response = self._read(
+            url,
+            headers=self._gitlab_headers(repo_key),
+            params={"source_branch": branch},
         )
         response.raise_for_status()
-        return response.json()
+        return self._checked_mrs(response.json(), branch)
+
+    def _checked_mrs(self, items, branch):
+        if self.projects:
+            for item in items:
+                if (
+                    type(item["iid"]) is not int
+                    or item["iid"] < 1
+                    or item["source_branch"] != branch
+                    or item["source_project_id"] != item["target_project_id"]
+                ):
+                    raise ValueError("untrusted MR")
+        return items
 
     def upsert_mr(self, req: RepoDeliveryRequest, *, previous=None) -> RepoDeliveryResult:
         if req.mode != DeliveryMode.REAL:
@@ -238,7 +353,7 @@ class BuiltinGitLabDeliveryService:
                     tested_commit_sha=req.tested_commit_sha,
                     remote_head_sha=mr.get("sha"),
                     mr_ref=f"!{mr['iid']}",
-                    mr_url=mr.get("web_url"),
+                    mr_url=self._mr_url(req, mr),
                     merge_state=str(mr.get("state", "opened")).upper(),
                     detail="幂等复用已有开放 MR，远端提交与受测提交一致。",
                     real_remote_writes=0,
@@ -287,7 +402,7 @@ class BuiltinGitLabDeliveryService:
             tested_commit_sha=req.tested_commit_sha,
             remote_head_sha=mr.get("sha", req.tested_commit_sha),
             mr_ref=f"!{mr['iid']}",
-            mr_url=mr.get("web_url"),
+            mr_url=self._mr_url(req, mr),
             merge_state=str(mr.get("state", "opened")).upper(),
             detail="已通过内置 GitLab REST API 创建并核实 MR（不自动合并）。",
             real_remote_writes=1,
@@ -307,7 +422,7 @@ class BuiltinGitLabDeliveryService:
                 tested_commit_sha=req.tested_commit_sha,
                 remote_head_sha=mr.get("sha"),
                 mr_ref=f"!{mr['iid']}",
-                mr_url=mr.get("web_url"),
+                mr_url=self._mr_url(req, mr),
                 merge_state=str(mr.get("state", "opened")).upper(),
                 detail="只读对账唯一匹配远端 MR，直接补记结果且零重复写入。",
                 real_remote_writes=0,
@@ -325,9 +440,9 @@ class BuiltinGitLabDeliveryService:
     def fetch_mr_observation(
         self, gitlab_project_path: str, mr_iid: int, *, repo_key: str = "default"
     ) -> dict[str, str]:
-        encoded_proj = quote(gitlab_project_path, safe="")
+        encoded_proj = quote(self.projects.get(repo_key, gitlab_project_path), safe="")
         url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests/{mr_iid}"
-        resp = self._http.get(url, headers=self._gitlab_headers(repo_key))
+        resp = self._read(url, headers=self._gitlab_headers(repo_key))
         resp.raise_for_status()
         mr = resp.json()
         return {

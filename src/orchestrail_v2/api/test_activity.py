@@ -46,16 +46,16 @@ def test_step(db, t, r, x, v):
     outcome = "ENV_INTERRUPTED"
     raw = shot = None
     try:
-        with lab.serve(lease, content) as url:
+        with lab.serve(lease, content, run=r.id) as url:
             ok, raw, shot = lab.probe(url)
             if d.get("prior_delivery"):
                 import httpx
 
                 for page in range(2, d["generation"] + 1):
                     if "order-api" in d["keys"]:
-                        ok = ok and httpx.get(url + f"/api/order/{page}", trust_env=False).json() == {
-                            "status": "paid"
-                        }
+                        ok = ok and httpx.get(
+                            url + f"/api/order/{page}", trust_env=False
+                        ).json() == {"status": "paid"}
                     if "shop-web" in d["keys"]:
                         ok = (
                             ok

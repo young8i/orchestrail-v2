@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+ulimit -c 0
+for file in /run/injected/*; do
+  [ -f "$file" ] || continue
+  name=$(basename "$file")
+  case "$name" in ORCHESTRAIL_*|CLEAN_*|QUARANTINE_*|MINIO_ROOT_*) export "$name=$(cat "$file")";; esac
+done
+exec "$@"

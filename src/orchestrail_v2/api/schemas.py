@@ -39,6 +39,9 @@ class Me(BaseModel):
 
 
 class Health(BaseModel):
+    auth_mode: Literal["sandbox", "oidc", "oidc_only"]
+    allow_sandbox_auth: bool
+    oidc_login_url: str | None
     real_delivery_enabled: bool
     status: str
     milestone: Literal["V2-3"]

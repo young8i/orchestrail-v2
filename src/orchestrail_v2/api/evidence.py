@@ -61,7 +61,7 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
         if path.startswith("api/order/") and not lease.snapshot_manifest_ref.startswith("snap://"):
             fail(404)
         if lease.snapshot_manifest_ref.startswith("snap://"):
-            from .lifecycle import restore
+            from .lifecycle import restore, snapshot_image
             from .control import owner_access
 
             owner_access(db, actor, t)
@@ -72,9 +72,11 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
             files = restore(db, lease, restart=False)
             if "/" + path not in files:
                 fail(404)
-            with lab.serve(lease.id, files) as url:
+            with lab.serve(
+                lease.id, files, run=lease.run_id, existing=True, image=snapshot_image(db, lease)
+            ) as url:
                 res = httpx.get(url + "/" + path, trust_env=False, follow_redirects=False)
-            if lab.SENSITIVE.search(res.text):
+            if res.content != files["/" + path] or lab.SENSITIVE.search(res.text):
                 fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
             return Response(res.content, media_type=res.headers["content-type"], headers=HEADERS)
         commits = next(
@@ -82,7 +84,7 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
         )
         if not commits or fingerprint(commits) != lease.tested_commits_hash:
             fail(404)
-        with lab.serve(lease.id, engine.files(lease.run_id, commits)) as url:
+        with lab.serve(lease.id, engine.files(lease.run_id, commits), run=lease.run_id) as url:
             res = httpx.get(url + "/" + path, trust_env=False, follow_redirects=False)
         if lab.SENSITIVE.search(res.text):
             fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
@@ -178,7 +180,8 @@ def queue(request: Request, actor: Actor) -> list[RestrictedArtifact]:
         200: {
             "content": {"image/png": {}},
             "headers": {
-                name: {"schema": {"type": "string", "const": value}} for name, value in HEADERS.items()
+                name: {"schema": {"type": "string", "const": value}}
+                for name, value in HEADERS.items()
             },
         }
     },

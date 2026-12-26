@@ -37,7 +37,9 @@ def activate(w, d):
         d.context,
         waiting_since=iso(m.utcnow()),
         acceptance=key,
-        plan={a.repo_key: dict(d.context["plan"][a.repo_key], mr_ref=a.mr_ref) for a in l.rows(db, d)},
+        plan={
+            a.repo_key: dict(d.context["plan"][a.repo_key], mr_ref=a.mr_ref) for a in l.rows(db, d)
+        },
     )
     life.provision(db, t, d)
     d.status = "ALL_VERIFIED"
@@ -92,7 +94,7 @@ def workspace(task_id: i.Id, request: Request, actor: Actor) -> types.Workspace:
                 action_kind=a.action_kind,
                 tested_commit=a.tested_commit,
                 mr_ref=a.mr_ref,
-                mr_url=l.url(d, a) if a.repo_key not in miss else None,
+                mr_url=l.url(d, a, git) if a.repo_key not in miss else None,
                 owner_can_access_mr=a.repo_key not in miss,
                 merge_state=a.merge_state,
                 observed_at=l.observed(db, a),
@@ -131,7 +133,9 @@ def workspace(task_id: i.Id, request: Request, actor: Actor) -> types.Workspace:
                 ac_passed=count,
                 sanitized_all_clean=True,
             ),
-            review_summary={} if "report" in miss else dict(verdict=x.data["reviews"][-1]["verdict"]),
+            review_summary={}
+            if "report" in miss
+            else dict(verdict=x.data["reviews"][-1]["verdict"]),
             repositories=repos,
             overdue_status=life.overdue(d),
             next_revision_draft=dict(
@@ -251,7 +255,8 @@ def decide(w, r, x, dec, b):
                 or not {c.ac_id for c in payload.updated_testcases} <= set(payload.failed_ac_ids)
                 or len({c.id for c in payload.updated_testcases}) != len(payload.updated_testcases)
                 or any(
-                    c.id in cases and cases[c.id]["ac_id"] != c.ac_id for c in payload.updated_testcases
+                    c.id in cases and cases[c.id]["ac_id"] != c.ac_id
+                    for c in payload.updated_testcases
                 )
             ):
                 fail(422, missing_items=["failed_ac_ids"])
@@ -269,6 +274,7 @@ def decide(w, r, x, dec, b):
         else:
             invalid()
     life.record(db, t, "ACCEPTANCE", delivery=d.id, action=b.action, details=b.model_dump())
+    life.stop(db, lease)
     lease.status = "STOPPED"
     life.signal(db, t, lease)
 
@@ -294,7 +300,9 @@ def reopen(task_id: i.Id, body: types.Reopen, w: Tx) -> types.Reopened:
             invalid()
         v = db.get(m.TaskRevisionRow, t.current_revision_id)
         r = db.scalar(
-            select(m.TaskRunRow).filter_by(revision_id=v.id).order_by(m.TaskRunRow.created_at.desc())
+            select(m.TaskRunRow)
+            .filter_by(revision_id=v.id)
+            .order_by(m.TaskRunRow.created_at.desc())
         )
         x = db.get(m.Execution, r.id) if r else None
         d = db.get(m.DeliveryRow, x.data["delivery"]) if x and x.data.get("delivery") else None

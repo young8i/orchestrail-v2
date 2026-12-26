@@ -188,7 +188,13 @@ def implement(db, t, p, r, x, v, token):
     ledger = None
     for key in d["keys"]:
         guard(db, t, p, r, x, token, key)
-        path = lab.prepare(r.id, key, key in (p.admission or {}).get("already_paid", []))
+        git = db.info.get("pilot")
+        if getattr(git, "live", False) and v.delivery_mode == "REAL":
+            if p.id != "mall-core":
+                fail(422, "REAL_DELIVERY_NOT_ENABLED")
+            path = git.prepare(r.id, key, t.owner_user_id)
+        else:
+            path = lab.prepare(r.id, key, key in (p.admission or {}).get("already_paid", []))
         if fixing and d.get("repair_heads"):
             head = d["repair_heads"][key]
             if head != heads[key]:
@@ -324,7 +330,9 @@ def release_run(db, t, r, x, proof):
     r.status = "CANCELLED"
     r.safe_stop_evidence_ref = proof
     t.active_run_id = None
-    db.execute(update(m.DecisionRow).filter_by(run_id=r.id, status="OPEN").values(status="SUPERSEDED"))
+    db.execute(
+        update(m.DecisionRow).filter_by(run_id=r.id, status="OPEN").values(status="SUPERSEDED")
+    )
     db.execute(update(m.TestServiceLeaseRow).filter_by(run_id=r.id).values(status="STOPPED"))
     transition(db, t, x, "CANCELLED")
 
@@ -334,7 +342,9 @@ def step(factory, run_id, expected=None):
         if db.bind.dialect.name == "sqlite":
             db.execute(text("BEGIN IMMEDIATE"))
         row = db.execute(
-            select(m.TaskRow.org_id, m.TaskRow.project_id, m.TaskRow.id).filter_by(active_run_id=run_id)
+            select(m.TaskRow.org_id, m.TaskRow.project_id, m.TaskRow.id).filter_by(
+                active_run_id=run_id
+            )
         ).first()
         if not row:
             return
@@ -382,7 +392,10 @@ def step(factory, run_id, expected=None):
             return
         check_halt(db, p)
         owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
-        if p.readiness_status != "READY" or (p.admission or {}).get("read_allowed", True) is not True:
+        if (
+            p.readiness_status != "READY"
+            or (p.admission or {}).get("read_allowed", True) is not True
+        ):
             return
         if not writable(db, t, p, x, d["keys"]):
             return transition(db, t, x, "WRITE_GRANT_MISSING", resume=x.phase)

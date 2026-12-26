@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+ulimit -c 0
+export POSTGRES_PWD="$(cat /run/db/password)"
+# The upstream entrypoint renders the DB connection into docker.yaml on tmpfs.
+cp -R /opt/pilot-template/. /etc/temporal/config/
+exec /etc/temporal/entrypoint.sh autosetup

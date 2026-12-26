@@ -157,6 +157,22 @@ class Login(BaseModel):
 
 
 def install_auth(app, get_db, oidc=None):
+    from ..infra import identity, preflight
+
+    enterprise = oidc is None and not app.state.sandbox
+
+    @app.get(
+        "/v2/admin/infra-readiness",
+        response_model=preflight.InfraReadiness,
+        responses=responses(401, 403),
+    )
+    def readiness(actor=Depends(get_current_actor), db=Depends(get_db)):
+        if not {"AUDITOR", "PLATFORM_ADMIN", "OPS", "PROJECT_MANAGER"}.intersection(
+            roles(db, actor)
+        ):
+            fail(403, "ROLE_FORBIDDEN")
+        return preflight.dashboard(app.state.sandbox)
+
     @app.get("/v2/me", response_model=Me, responses=responses(401))
     def me(actor=Depends(get_current_actor), db=Depends(get_db)):
         assigned = roles(db, actor)
@@ -242,50 +258,119 @@ def install_auth(app, get_db, oidc=None):
             )
         oidc = OAuth().register(
             "internal",
-            server_metadata_url=issuer.rstrip("/") + "/.well-known/openid-configuration",
+            server_metadata_url=identity.settings(),
             client_id=os.environ["ORCHESTRAIL_OIDC_CLIENT_ID"],
             client_secret=os.environ["ORCHESTRAIL_OIDC_CLIENT_SECRET"],
             client_kwargs={"scope": "openid", "code_challenge_method": "S256"},
         )
-    if oidc is not None:
-        from authlib.integrations.base_client.errors import OAuthError
-        from joserfc.errors import JoseError
-        from starlette.middleware.sessions import SessionMiddleware
+    app.state.auth_policy = dict(
+        auth_mode="sandbox" if app.state.sandbox else "oidc" if oidc is not None else "oidc_only",
+        allow_sandbox_auth=app.state.sandbox,
+        oidc_login_url="/v2/auth/oidc/start"
+        if oidc is not None and not app.state.sandbox
+        else None,
+    )
+    if oidc is None:
+        return
+    from starlette.middleware.sessions import SessionMiddleware
+    from starlette.responses import RedirectResponse
 
-        app.add_middleware(
-            SessionMiddleware,
-            secret_key=os.environ["ORCHESTRAIL_OIDC_STATE_SECRET"],
-            https_only=True,
-            max_age=600,
-            session_cookie="oidc_state",
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=os.environ["ORCHESTRAIL_OIDC_STATE_SECRET"],
+        https_only=True,
+        max_age=600,
+        session_cookie="oidc_state",
+        path="/v2/auth/oidc",
+    )
+
+    def redirect(path):
+        return RedirectResponse(
+            path,
+            status_code=302,
+            headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"},
         )
 
-        @app.get("/v2/auth/oidc/start", response_model=None, status_code=302)
-        async def start(request: Request):
-            return await oidc.authorize_redirect(
-                request, os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"]
+    @app.get(
+        "/v2/auth/oidc/start", response_model=None, status_code=302, responses=responses(401, 422)
+    )
+    async def start(request: Request, next: str = "/"):
+        try:
+            if len(request.query_params.getlist("next")) > 1:
+                raise ValueError()
+            target = identity.destination(next)
+        except ValueError:
+            fail(422)
+        request.session.clear()
+        state = secrets.token_urlsafe(32)
+        try:
+            if enterprise:
+                identity.validate(await oidc.load_server_metadata())
+            result = await oidc.authorize_redirect(
+                request, os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"], state=state
             )
+        except Exception:
+            request.session.clear()
+            return redirect("/?oidc_error=OIDC_CALLBACK_FAILED")
+        request.session["return"] = [digest(state), target]
+        return result
 
-        @app.get("/v2/auth/oidc/callback", responses=responses(401))
-        async def callback(request: Request, response: Response, db=Depends(get_db)) -> Login:
-            try:
-                token = await oidc.authorize_access_token(request)
-            except (OAuthError, JoseError):
-                fail(401)
-            claims = token.get("userinfo") or {}
-            if (
-                not token.get("id_token")
-                or not claims.get("sub")
-                or claims.get("iss") != os.environ["ORCHESTRAIL_OIDC_ISSUER"]
+    @app.get(
+        "/v2/auth/oidc/callback",
+        response_model=Login,
+        responses={
+            **responses(401),
+            302: {"description": "同源 SPA 回跳，失败时只带固定 oidc_error"},
+        },
+    )
+    async def callback(request: Request, response: Response, db=Depends(get_db)):
+        binding = request.session.pop("return", None)
+        if not binding and (enterprise or request.query_params):
+            fail(401)
+        if binding:
+            states = request.query_params.getlist("state")
+            if len(states) != 1 or not secrets.compare_digest(binding[0], digest(states[0])):
+                request.session.clear()
+                return redirect("/?oidc_error=OIDC_STATE_MISMATCH")
+            target = identity.destination(binding[1])
+
+        def denied():
+            request.session.clear()
+            if binding:
+                return redirect("/?oidc_error=OIDC_CALLBACK_FAILED")
+            fail(401)
+
+        try:
+            if binding and (
+                "error" in request.query_params or len(request.query_params.getlist("code")) != 1
             ):
-                fail(401)
-            uid = db.scalar(
-                select(UserRow.id).where(
-                    UserRow.oidc_issuer == claims["iss"], UserRow.oidc_subject == claims["sub"]
-                )
+                return denied()
+            if enterprise:
+                identity.validate(await oidc.load_server_metadata())
+            token = await oidc.authorize_access_token(request)
+        except Exception:
+            return denied()
+        request.session.clear()
+        claims = token.get("userinfo") or {}
+        if (
+            not token.get("id_token")
+            or not claims.get("sub")
+            or claims.get("iss") != os.environ["ORCHESTRAIL_OIDC_ISSUER"]
+        ):
+            return denied()
+        user = db.scalar(
+            select(UserRow).where(
+                UserRow.oidc_issuer == claims["iss"], UserRow.oidc_subject == claims["sub"]
             )
-            if not uid:
-                fail(401)
-            issue(db, uid, response, True, request.cookies.get(COOKIE))
-            db.commit()
-            return Login(user_id=uid)
+        )
+        if not user:
+            return denied()
+        if enterprise and not identity.permits(
+            claims, user.org_id, roles(db, dict(id=user.id, org_id=user.org_id))
+        ):
+            return denied()
+        if binding:
+            response = redirect(target)
+        issue(db, user.id, response, True, request.cookies.get(COOKIE))
+        db.commit()
+        return response if binding else Login(user_id=user.id)

@@ -3,6 +3,8 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import httpx
+import os
+from ..infra.runtime import SERVER, DockerRuntimeAdapter
 from sqlalchemy import select, update
 from orchestrail_v2.persistence import models as m
 from . import engine as e, lab
@@ -35,13 +37,29 @@ def signal(db, t, lease):
     )
 
 
-def manifest(run, commits):
+def snapshot_image(db, lease):
+    return (
+        db.get(m.PilotRecord, lease.snapshot_manifest_ref.removeprefix("snap://"))
+        .data["manifest"]
+        .get("runtime")
+    )
+
+
+def stop(db, lease):
+    if lease.snapshot_manifest_ref.startswith("snap://") and os.getenv("ORCHESTRAIL_DOCKER_IMAGE"):
+        DockerRuntimeAdapter(lease.run_id, lease.id, os.environ["ORCHESTRAIL_DOCKER_IMAGE"]).stop()
+
+
+def manifest(run, commits, image=None):
     files = e.files(run, commits)
     return dict(
         commits=commits,
         image=lab.digest(files["/"]),
-        config=fingerprint(["loopback", e.NODE, lab.FILES]),
-        test_data=fingerprint({k: lab.digest(v) for k, v in files.items() if k.startswith("/api/")}),
+        runtime=image,
+        config=fingerprint([image or "loopback", SERVER if image else "", e.NODE, lab.FILES]),
+        test_data=fingerprint(
+            {k: lab.digest(v) for k, v in files.items() if k.startswith("/api/")}
+        ),
     )
 
 
@@ -52,6 +70,8 @@ def restore(db, lease, *, restart=True):
     try:
         if (
             not item
+            or lease.endpoint_token_hash
+            != fingerprint([lease.id, lease.snapshot_manifest_ref, item.data])
             or item.kind != "SNAPSHOT"
             or item.task_id != lease.task_id
             or item.data["run"] != r.id
@@ -61,7 +81,12 @@ def restore(db, lease, *, restart=True):
             raise ValueError()
         snap = item.data["manifest"]
         commits = snap["commits"]
-        if fingerprint(commits) != lease.tested_commits_hash or manifest(r.id, commits) != snap:
+        if (
+            not lease.snapshot_manifest_ref.startswith("snap://")
+            or bool(snap["runtime"]) != bool(os.getenv("ORCHESTRAIL_DOCKER_IMAGE"))
+            or fingerprint(commits) != lease.tested_commits_hash
+            or manifest(r.id, commits, snap["runtime"]) != snap
+        ):
             raise ValueError()
         if restart and (item.data["shared"] or (p.admission or {}).get("shared_external_db")):
             raise ValueError()
@@ -80,8 +105,11 @@ def provision(db, t, d, old=None):
     x = db.get(m.Execution, d.run_id)
     commits = x.data["commits"]
     key = uid()
+    image = os.getenv("ORCHESTRAIL_DOCKER_IMAGE")
     if old:
         files = restore(db, old)
+        image = snapshot_image(db, old)
+        stop(db, old)
         ref = old.snapshot_manifest_ref
         if fingerprint(commits) != old.tested_commits_hash:
             fail(
@@ -97,11 +125,15 @@ def provision(db, t, d, old=None):
             t,
             "SNAPSHOT",
             run=d.run_id,
-            manifest=manifest(d.run_id, commits),
-            shared=bool((db.get(m.ProjectRow, t.project_id).admission or {}).get("shared_external_db")),
+            manifest=manifest(d.run_id, commits, image),
+            shared=bool(
+                (db.get(m.ProjectRow, t.project_id).admission or {}).get("shared_external_db")
+            ),
         )
+    db.flush()
+    snapshot = db.get(m.PilotRecord, ref.removeprefix("snap://"))
     try:
-        with lab.serve(key, files) as url:
+        with lab.serve(key, files, run=d.run_id, keep=True, image=image) as url:
             for path, data in files.items():
                 if httpx.get(url + path, trust_env=False).raise_for_status().content != data:
                     raise ValueError()
@@ -113,6 +145,11 @@ def provision(db, t, d, old=None):
             snapshot_manifest_ref=ref,
             missing_items=["health_check"],
         )
+    if image:
+        from sqlalchemy import event as sql_event
+
+        adapter = DockerRuntimeAdapter(d.run_id, key, image)
+        sql_event.listen(db, "after_rollback", lambda session: adapter.stop(), once=True)
     now = m.utcnow()
     lease = m.TestServiceLeaseRow(
         id=key,
@@ -122,7 +159,7 @@ def provision(db, t, d, old=None):
         node_id=e.NODE,
         tested_commits_hash=fingerprint(commits),
         snapshot_manifest_ref=ref,
-        endpoint_token_hash=fingerprint(key),
+        endpoint_token_hash=fingerprint([key, ref, snapshot.data]),
         status="READY",
         ready_at=now,
         expires_at=now + timedelta(days=1),
@@ -143,9 +180,7 @@ def preview(lease):
         snapshot_manifest_ref=lease.snapshot_manifest_ref,
         ready_at=iso(lease.ready_at),
         expires_at=iso(lease.expires_at),
-        remaining_seconds=max(
-            0, int((as_utc(lease.expires_at) - m.utcnow()).total_seconds())
-        ),
+        remaining_seconds=max(0, int((as_utc(lease.expires_at) - m.utcnow()).total_seconds())),
         can_restart=stopped,
         restore_unavailable_reason=None,
     )
@@ -154,7 +189,9 @@ def preview(lease):
 def overdue(d):
     since = d.context["waiting_since"]
     tz = ZoneInfo("Asia/Shanghai")
-    days = (m.utcnow().astimezone(tz).date() - datetime.fromisoformat(since).astimezone(tz).date()).days
+    days = (
+        m.utcnow().astimezone(tz).date() - datetime.fromisoformat(since).astimezone(tz).date()
+    ).days
     return dict(
         waiting_since=since,
         days_elapsed=days,
@@ -170,14 +207,18 @@ def retention(db, t):
         .order_by(m.PilotRecord.created.desc())
     )
     data = (
-        dict(row.data) if row else dict(closed_at=None, user_access_until=None, audit_retain_until=None)
+        dict(row.data)
+        if row
+        else dict(closed_at=None, user_access_until=None, audit_retain_until=None)
     )
     policy = data.pop("policy_source", "DEFAULT_90D_365D")
     return dict(
         task_id=t.id,
         closure_state=t.closure_state,
         **data,
-        user_access_expired=bool(row and expired(datetime.fromisoformat(data["user_access_until"]))),
+        user_access_expired=bool(
+            row and expired(datetime.fromisoformat(data["user_access_until"]))
+        ),
         audit_hold=bool((db.get(m.ProjectRow, t.project_id).admission or {}).get("audit_hold")),
         policy_source=policy,
     )
@@ -217,7 +258,9 @@ def close(db, t, d, status):
 
 def maintenance(db):
     for t in db.scalars(
-        select(m.TaskRow).filter_by(stage_label="WAITING_ACCEPTANCE").with_for_update(skip_locked=True)
+        select(m.TaskRow)
+        .filter_by(stage_label="WAITING_ACCEPTANCE")
+        .with_for_update(skip_locked=True)
     ):
         x = db.get(m.Execution, t.active_run_id)
         if not x or not x.data.get("delivery"):
@@ -225,6 +268,7 @@ def maintenance(db):
         d = db.get(m.DeliveryRow, x.data["delivery"])
         lease = db.get(m.TestServiceLeaseRow, d.context["lease"])
         if lease.status == "READY" and expired(lease.expires_at):
+            stop(db, lease)
             lease.status = "STOPPED_EXPIRED"
             signal(db, t, lease)
         days = overdue(d)["days_elapsed"]

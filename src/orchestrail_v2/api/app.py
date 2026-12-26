@@ -144,12 +144,13 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     app.state.sandbox = sandbox
     from .local_gitlab import LocalGitLab
 
+    from ..infra.gitlab import configured
     app.state.pilot = (
         LocalGitLab()
         if sandbox
         and os.getenv("ORCHESTRAIL_EXECUTION") == "true"
         and os.getenv("ORCHESTRAIL_LOCAL_PILOT") == "true"
-        else None
+        else configured(sandbox)
     )
     factory.configure(info={"pilot": app.state.pilot})
     app.state.execution = os.getenv("ORCHESTRAIL_EXECUTION") == "true"
@@ -168,6 +169,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     def health() -> s.Health:
         return dict(
             status="ok",
+            **app.state.auth_policy,
             milestone="V2-3",
             mode="CONTROL_PLANE",
             real_delivery_enabled=bool(app.state.pilot),

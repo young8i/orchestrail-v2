@@ -55,6 +55,10 @@ CODES = {
 
 
 class Details(BaseModel):
+    allow_sandbox_auth: bool | None = None
+    auth_mode: str | None = None
+    oidc_login_url: str | None = None
+    login_url: str | None = None
     revision_id: str | None = None
     estimated_cost: str | None = None
     soft_limit: str | None = None
@@ -135,6 +139,9 @@ def install_errors(app):
         if not isinstance(detail, dict):
             detail = {}
         code = detail.get("code", CODES.get(status, ["REQUEST_ERROR"])[0])
+        if status == 401 and request.url.path == "/v2/me":
+            policy = request.app.state.auth_policy
+            detail = {"details": dict(policy, login_url=policy["oidc_login_url"])}
         key = request.headers.get("Idempotency-Key", "")
         return JSONResponse(
             {

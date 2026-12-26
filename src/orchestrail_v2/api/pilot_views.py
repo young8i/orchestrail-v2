@@ -54,7 +54,7 @@ def ledger_rows(db, actor, git, rows):
         plan = d.context["plan"][a.repo_key]
         yield dict(
             vars(a),
-            mr_url=url(d, a) if allowed else None,
+            mr_url=url(d, a, git) if allowed else None,
             owner_can_access_mr=allowed,
             observed_at=observed(db, a),
             last_verified_at=observed(db, a, True),
@@ -81,7 +81,9 @@ def local_mr(delivery_id: i.Id, repo_key: i.Id, request: Request, actor: Actor) 
         fail(404)
     with request.app.state.session_factory() as db:
         a = db.scalar(
-            select(m.DeliveryRepoRow).filter_by(delivery_id=delivery_id, repo_key=repo_key, mode="REAL")
+            select(m.DeliveryRepoRow).filter_by(
+                delivery_id=delivery_id, repo_key=repo_key, mode="REAL"
+            )
         )
         if not a or not a.mr_ref:
             fail(404)
