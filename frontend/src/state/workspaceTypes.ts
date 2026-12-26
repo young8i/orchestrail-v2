@@ -19,6 +19,29 @@ import type {
   TaskSubTab,
   TimelineEvent,
 } from '../api/types';
+import type {
+  CreateImpactRequest,
+  DeliveryPreflightResponse,
+  ExecutionView,
+  HandoverRequestBody,
+  HandoverRequestResponse,
+  HandoverReturnBody,
+  HandoverReturnResponse,
+  RepoWriteGrantsRequest,
+  ReviewRecord,
+  SafeStopVerifyRequest,
+  SafeStopVerifyResponse,
+  SimulateDeliveryRequest,
+  SimulateDeliveryResponse,
+  StepResult,
+  SubmitReviewObjectionsRequest,
+  SubmitReviewObjectionsResponse,
+  TaskOperationRequest,
+  TaskOperationResponse,
+  TaskTestReportsResponse,
+  VerifyQuarantineCopyRequest,
+  VerifyQuarantineCopyResponse,
+} from '../api/wave2Types';
 import type { ControlledWriteClient } from '../api/writeClient';
 import type {
   AdmissionResumeResponse,
@@ -155,6 +178,48 @@ export interface WorkspaceWriteActions {
   ) => Promise<GovernedResponse>;
   submitEmergencyHalt: (body: EmergencyHaltRequest) => Promise<GovernedResponse>;
   submitBudgetOverride: (body: BudgetOverrideRequest) => Promise<GovernedResponse>;
+  requestHandover: (
+    taskId: string,
+    body: HandoverRequestBody,
+  ) => Promise<HandoverRequestResponse>;
+  returnHandover: (
+    taskId: string,
+    body: HandoverReturnBody,
+  ) => Promise<HandoverReturnResponse>;
+  submitTaskOperation: (
+    taskId: string,
+    body: TaskOperationRequest,
+  ) => Promise<TaskOperationResponse>;
+  verifyOpsSafeStop: (
+    taskId: string,
+    runId: string,
+    body: SafeStopVerifyRequest,
+  ) => Promise<SafeStopVerifyResponse>;
+  submitReviewObjections: (
+    taskId: string,
+    reviewId: string,
+    body: SubmitReviewObjectionsRequest,
+  ) => Promise<SubmitReviewObjectionsResponse>;
+  grantRepoWriteAccess: (
+    taskId: string,
+    body: RepoWriteGrantsRequest,
+  ) => Promise<StepResult>;
+  submitTaskImpact: (
+    taskId: string,
+    body: CreateImpactRequest,
+  ) => Promise<StepResult>;
+  runDeliveryPreflight: (
+    taskId: string,
+    expectedStateVersion?: number,
+  ) => Promise<DeliveryPreflightResponse>;
+  executeSimulatedDelivery: (
+    taskId: string,
+    body: SimulateDeliveryRequest,
+  ) => Promise<SimulateDeliveryResponse>;
+  verifyQuarantineCopy: (
+    artifactId: string,
+    body: VerifyQuarantineCopyRequest,
+  ) => Promise<VerifyQuarantineCopyResponse>;
 }
 
 export interface WorkspaceContextValue {
@@ -175,6 +240,9 @@ export interface WorkspaceContextValue {
   taskQuery: TaskQueryParams;
   taskPagination: Pagination;
   taskDetail: TaskDetailResponse | null;
+  execution: ExecutionView | null;
+  testReports: TaskTestReportsResponse | null;
+  reviews: ReviewRecord[];
   timeline: TimelineEvent[];
   deliveries: DeliveriesResponse['repositories'];
   deliveriesSummary: DeliveriesSummary | null;

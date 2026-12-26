@@ -11,6 +11,16 @@ export default defineConfig(({ mode }) => {
     process.env.API_PROXY_TARGET ||
     'http://127.0.0.1:8000';
 
+  const previewProxy = {
+    target: apiTarget,
+    changeOrigin: true,
+    secure: false,
+    ws: false,
+    headers: {
+      'Accept-Encoding': 'identity',
+    },
+  };
+
   return {
     plugins: [react()],
     server: {
@@ -18,6 +28,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: false,
       proxy: {
+        '/preview': previewProxy,
         '/v2': {
           target: apiTarget,
           changeOrigin: true,
@@ -54,6 +65,14 @@ export default defineConfig(({ mode }) => {
             });
           },
         },
+      },
+    },
+    preview: {
+      host: '127.0.0.1',
+      port: 4173,
+      proxy: {
+        '/preview': previewProxy,
+        '/v2': previewProxy,
       },
     },
     test: {

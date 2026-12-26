@@ -9,6 +9,17 @@ import type {
   TaskListResponse,
   TimelineResponse,
 } from './types';
+import type {
+  AuditLogPagedResponse,
+  AuditLogQueryParams,
+  ExecutionView,
+  QuarantineArtifactDetail,
+  QuarantineCopyPreview,
+  RestrictedArtifactItem,
+  ReviewRecord,
+  TaskOperationResponse,
+  TaskTestReportsResponse,
+} from './wave2Types';
 import type { AdminAuditLogRecord, AdminNodeRecord, TaskQueryParams } from './writeTypes';
 
 export interface ApiClientHooks {
@@ -192,19 +203,131 @@ export class ReadOnlyApiClient {
   }
 
   async getAdminAuditLogs(
-    params?: { task_id?: string; repo_key?: string; operation_id?: string; actor_id?: string },
+    params?: AuditLogQueryParams,
     signal?: AbortSignal,
   ): Promise<AdminAuditLogRecord[]> {
+    const paged = await this.getAdminAuditLogsPaged(params, signal);
+    return paged.items;
+  }
+
+  async getAdminAuditLogsPaged(
+    params?: AuditLogQueryParams,
+    signal?: AbortSignal,
+  ): Promise<AuditLogPagedResponse> {
     const search = new URLSearchParams();
     if (params?.task_id) search.set('task_id', params.task_id);
     if (params?.repo_key) search.set('repo_key', params.repo_key);
     if (params?.operation_id) search.set('operation_id', params.operation_id);
     if (params?.actor_id) search.set('actor_id', params.actor_id);
+    if (params?.action) search.set('action', params.action);
+    if (params?.from_time) search.set('from_time', params.from_time);
+    if (params?.to_time) search.set('to_time', params.to_time);
+    if (params?.page && params.page > 1) search.set('page', String(params.page));
+    if (params?.page_size && params.page_size !== 20) {
+      search.set('page_size', String(params.page_size));
+    }
     const qs = search.toString();
-    const raw = await this.requestReadOnly<AdminAuditLogRecord[] | { items?: AdminAuditLogRecord[] }>(
-      `/v2/admin/audit-logs${qs ? `?${qs}` : ''}`,
+    const raw = await this.requestReadOnly<
+      AdminAuditLogRecord[] | { items?: AdminAuditLogRecord[]; pagination?: AuditLogPagedResponse['pagination'] }
+    >(`/v2/admin/audit-logs${qs ? `?${qs}` : ''}`, { signal, silent: true });
+    if (Array.isArray(raw)) {
+      return {
+        items: raw,
+        pagination: { page: params?.page ?? 1, page_size: params?.page_size ?? 20, total: raw.length },
+      };
+    }
+    const items = raw.items ?? [];
+    return {
+      items,
+      pagination: raw.pagination ?? {
+        page: params?.page ?? 1,
+        page_size: params?.page_size ?? 20,
+        total: items.length,
+      },
+    };
+  }
+
+  getTaskExecution(taskId: string, signal?: AbortSignal): Promise<ExecutionView> {
+    return this.requestReadOnly<ExecutionView>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/execution`,
+      { signal, taskId, silent: true },
+    );
+  }
+
+  getTaskTestReports(taskId: string, signal?: AbortSignal): Promise<TaskTestReportsResponse> {
+    return this.requestReadOnly<TaskTestReportsResponse>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/test-reports`,
+      { signal, taskId, silent: true },
+    );
+  }
+
+  async getTaskReviews(taskId: string, signal?: AbortSignal): Promise<ReviewRecord[]> {
+    const raw = await this.requestReadOnly<ReviewRecord[] | { reviews?: ReviewRecord[] }>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/reviews`,
+      { signal, taskId, silent: true },
+    );
+    return Array.isArray(raw) ? raw : raw.reviews ?? [];
+  }
+
+  getOperationStatus(operationId: string, signal?: AbortSignal): Promise<TaskOperationResponse> {
+    return this.requestReadOnly<TaskOperationResponse>(
+      `/v2/operations/${encodeURIComponent(operationId)}`,
       { signal, silent: true },
     );
+  }
+
+  async getQuarantineQueue(signal?: AbortSignal): Promise<RestrictedArtifactItem[]> {
+    const raw = await this.requestReadOnly<
+      RestrictedArtifactItem[] | { items?: RestrictedArtifactItem[] }
+    >('/v2/quarantine', { signal, silent: true });
     return Array.isArray(raw) ? raw : raw.items ?? [];
+  }
+
+  /**
+   * 仅限另行授权的独立安全人员访问，强制 cache: 'no-store' 且调用方卸载时立即清空内存。
+   */
+  getQuarantineArtifact(
+    artifactId: string,
+    signal?: AbortSignal,
+  ): Promise<QuarantineArtifactDetail> {
+    return this.requestReadOnly<QuarantineArtifactDetail>(
+      `/v2/quarantine/${encodeURIComponent(artifactId)}`,
+      { signal, silent: true },
+    );
+  }
+
+  /**
+   * 独立安全人员读取脱敏替代副本 PNG（?copy=true），校验 no-store 与 CSP，调用方须在切走/卸载时 revokeObjectURL。
+   */
+  async getQuarantineCopyBlob(
+    artifactId: string,
+    signal?: AbortSignal,
+  ): Promise<QuarantineCopyPreview | null> {
+    const url = `${this.baseUrl}/v2/quarantine/${encodeURIComponent(artifactId)}?copy=true`;
+    const response = await this.fetchImpl(url, {
+      method: 'GET',
+      credentials: this.authClient.getCredentials(),
+      cache: 'no-store',
+      headers: this.authClient.getRequestHeaders(),
+      signal,
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      let body: unknown = undefined;
+      try {
+        body = await response.json();
+      } catch {
+        body = undefined;
+      }
+      throw normalizeApiError(response.status, body);
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    return {
+      blobUrl,
+      cacheControl: response.headers.get('cache-control'),
+      csp: response.headers.get('content-security-policy'),
+      contentType: response.headers.get('content-type'),
+    };
   }
 }

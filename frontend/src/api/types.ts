@@ -1,4 +1,9 @@
 import type {
+  ExecutionControlState,
+  HandoverState,
+  Wave2DecisionContext,
+} from './wave2Types';
+import type {
   EmergencyHaltStop,
   ExternalSourceInput,
   NextRevisionDraftData,
@@ -178,6 +183,7 @@ export interface OpenDecision {
   run_id?: string;
   revision_id?: string;
   expires_at?: string | null;
+  context?: Wave2DecisionContext | null;
 }
 
 export interface ArtifactItem {
@@ -226,6 +232,8 @@ export interface TaskDetailResponse {
   missing_admission_items?: string[];
   emergency_halts?: EmergencyHaltStop[];
   next_revision_draft?: NextRevisionDraftData | null;
+  handover?: HandoverState | null;
+  execution_control?: ExecutionControlState | null;
 }
 
 export interface TimelineEvent {

@@ -14,6 +14,7 @@ import type {
   UpdatePolicyPackRequest,
   UpdateTaskDraftRequest,
 } from '../api/writeTypes';
+import { useWave2WriteActions } from './useWave2WriteActions';
 import type { WorkspaceWriteActions, WriteFeedbackNotice } from './workspaceTypes';
 
 export interface UseWorkspaceWriteActionsParams {
@@ -290,6 +291,14 @@ export function useWorkspaceWriteActions({
     [epochRef, loadWorkspaceLists, runWrite, writeClient],
   );
 
+  const wave2 = useWave2WriteActions({
+    writeClient,
+    epochRef,
+    runWrite,
+    loadWorkspaceLists,
+    loadTaskAuthoritativeState,
+  });
+
   return {
     writeBusy,
     writeError,
@@ -307,5 +316,6 @@ export function useWorkspaceWriteActions({
     updateProjectPolicyPack,
     submitEmergencyHalt,
     submitBudgetOverride,
+    ...wave2,
   };
 }

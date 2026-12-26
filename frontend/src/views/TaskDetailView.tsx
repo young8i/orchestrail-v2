@@ -1,15 +1,15 @@
-import { ACMatrix } from '../components/ACMatrix';
 import { AdmissionBlockedPanel } from '../components/AdmissionBlockedPanel';
+import {
+  BlockedDecisionPanel,
+  isBlockedDecisionType,
+} from '../components/BlockedDecisionPanel';
 import { DecisionCard } from '../components/DecisionCard';
-import { DeliveryLedger } from '../components/DeliveryLedger';
 import { GateStepper } from '../components/GateStepper';
 import { GuardBanner } from '../components/GuardBanner';
-import { PlanAndTestcaseEditor } from '../components/PlanAndTestcaseEditor';
 import { RevokedPlaceholderView } from '../components/RevokedPlaceholderView';
 import { TaskRevisionBar } from '../components/TaskRevisionBar';
-import { TaskTimelinePanel } from '../components/TaskTimelinePanel';
 import { useWorkspace } from '../state/workspaceStore';
-import type { TaskSubTab } from '../api/types';
+import { TaskDetailTabs } from './TaskDetailTabs';
 
 function sseBadge(sseState: string, needsSync: boolean): { text: string; className: string } {
   if (sseState === 'revoked') return { text: '权限已撤销 · 已断开', className: 'badge-danger' };
@@ -30,6 +30,9 @@ export function TaskDetailView() {
     setActiveView,
     openTaskComposer,
     taskDetail,
+    execution,
+    testReports,
+    reviews,
     timeline,
     loading,
     sseState,
@@ -60,7 +63,11 @@ export function TaskDetailView() {
       <div className="stack-16" data-testid="view-task-empty">
         <div className="page-head" style={{ marginBottom: 0 }}>
           <h1 className="page-title">研发任务</h1>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveView('workbench')}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setActiveView('workbench')}
+          >
             返回工作台
           </button>
         </div>
@@ -82,7 +89,11 @@ export function TaskDetailView() {
       <div className="stack-16" data-testid="view-task-unavailable">
         <div className="page-head" style={{ marginBottom: 0 }}>
           <h1 className="page-title">任务暂不可读取（{activeTaskId}）</h1>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refreshAll()}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void refreshAll()}
+          >
             重新加载
           </button>
         </div>
@@ -107,23 +118,19 @@ export function TaskDetailView() {
     missing_admission_items = [],
     emergency_halts = [],
     next_revision_draft = null,
+    handover = null,
+    execution_control = null,
   } = taskDetail;
 
   const activeRevision = viewing_revision ?? revision ?? current_revision ?? null;
   const currentRevision = current_revision ?? revision ?? null;
   const primaryDecision = open_decisions[0] ?? null;
+  const blockedDecision =
+    open_decisions.find((d) => isBlockedDecisionType(d.decision_type)) ?? null;
   const hasSimulation = delivery_repositories.some((r) => r.mode === 'SIMULATION');
   const hasUnknownRepo = delivery_repositories.some((r) => r.repo_status === 'UNKNOWN');
   const hasFailedRun = runs.some((r) => r.status === 'FAILED');
   const streamIndicator = sseBadge(sseState, needsAuthoritativeSync);
-
-  const tabs: Array<{ key: TaskSubTab; label: string }> = [
-    { key: 'overview', label: '概览' },
-    { key: 'plan', label: `方案与用例${plan_versions.length > 0 ? `（${plan_versions.length} 版）` : ''}` },
-    { key: 'verify', label: `变更与验证（${runs.length} 轮）` },
-    { key: 'delivery', label: `交付记录（${delivery_repositories.length} 仓）` },
-    { key: 'timeline', label: `执行时间线（${timeline.length}）` },
-  ];
 
   const scrollToDecision = () => {
     document.getElementById('decisionPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -215,8 +222,8 @@ export function TaskDetailView() {
       {hasSimulation ? (
         <GuardBanner
           variant="simulation"
-          title="受控模拟交付模式（零远端写入）"
-          description="本任务存在模拟交付记录：真实代码仓库写入为 0，不会生成真实 MR，不可进入正式验收。"
+          title="模拟交付 · 物理零远端写入 · 不产生真实 MR · 不进入正式验收"
+          description="本任务运行于模拟交付隔离态：真实代码仓库写入为 0，不会生成真实 MR，不可进入正式验收。"
         />
       ) : null}
 
@@ -225,6 +232,32 @@ export function TaskDetailView() {
           variant="partial"
           title="部分仓库交付结果未知 · 已暂停后续写入"
           description="存在远端状态未知的仓库，严禁盲目重复推送或提前验收，须先对账远端结果。"
+        />
+      ) : null}
+
+      {blockedDecision ? (
+        <BlockedDecisionPanel
+          task={task}
+          decision={blockedDecision}
+          connectionLocked={isConnectionLocked}
+          isViewingHistory={is_viewing_history}
+          readOnly={task.readonly_workspace_only}
+          writeBusy={writeActions.writeBusy}
+          writeError={writeActions.writeError}
+          onRefreshState={refreshActiveTask}
+          onResolve={async (decisionId, action, reason, payload) => {
+            await writeActions.resolveDecision(
+              decisionId,
+              {
+                expected_state_version: task.state_version,
+                expected_todo_version: blockedDecision.todo_version,
+                action,
+                ...(reason ? { reason } : {}),
+                ...(payload ? { payload } : {}),
+              },
+              task.id,
+            );
+          }}
         />
       ) : null}
 
@@ -241,101 +274,29 @@ export function TaskDetailView() {
 
       <div className="task-grid">
         <div className="stack-24" style={{ minWidth: 0 }}>
-          <div>
-            <div className="sub-tabs" role="tablist" aria-label="任务详情视图切换">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={taskSubTab === tab.key}
-                  className={`sub-tab ${taskSubTab === tab.key ? 'active' : ''}`}
-                  data-task-tab={tab.key}
-                  onClick={() => setTaskSubTab(tab.key)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {taskSubTab === 'overview' ? (
-              <div className="stack-24">
-                {activeRevision ? (
-                  <ACMatrix
-                    revisionNo={activeRevision.revision_no}
-                    criteria={activeRevision.acceptance_criteria}
-                    fixRoundsUsed={activeRevision.fix_rounds_used}
-                    fixRoundsLimit={activeRevision.fix_rounds_limit}
-                    runs={runs}
-                    artifacts={artifacts}
-                    showEvidenceCards
-                  />
-                ) : null}
-                <DeliveryLedger repositories={delivery_repositories} title="涉及仓库与当前交付核对" />
-              </div>
-            ) : null}
-
-            {taskSubTab === 'plan' ? (
-              <div className="stack-24">
-                <PlanAndTestcaseEditor
-                  task={task}
-                  revision={activeRevision}
-                  runs={runs}
-                  decision={primaryDecision}
-                  plans={plan_versions}
-                  availableActions={available_actions}
-                  connectionLocked={isConnectionLocked}
-                  isViewingHistory={is_viewing_history}
-                  writeBusy={writeActions.writeBusy}
-                  onSaveTestcases={async (planId, body) => {
-                    await writeActions.updatePlanTestcases(task.id, planId, body);
-                  }}
-                  onSubmitStepsSupplement={async (planId, body) => {
-                    await writeActions.submitStepsSupplement(task.id, planId, body);
-                  }}
-                />
-                {activeRevision ? (
-                  <ACMatrix
-                    revisionNo={activeRevision.revision_no}
-                    criteria={activeRevision.acceptance_criteria}
-                    fixRoundsUsed={activeRevision.fix_rounds_used}
-                    fixRoundsLimit={activeRevision.fix_rounds_limit}
-                    showEvidenceCards={false}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-
-            {taskSubTab === 'verify' ? (
-              <div className="stack-24">
-                {hasFailedRun ? (
-                  <div className="callout-strip">
-                    历史执行记录如实保留：包含失败重做轮次与首败复测记录，不掩盖历史失败，且隔离原件仅以合规占位展示。
-                  </div>
-                ) : null}
-                {activeRevision ? (
-                  <ACMatrix
-                    revisionNo={activeRevision.revision_no}
-                    criteria={activeRevision.acceptance_criteria}
-                    fixRoundsUsed={activeRevision.fix_rounds_used}
-                    fixRoundsLimit={activeRevision.fix_rounds_limit}
-                    runs={runs}
-                    artifacts={artifacts}
-                    showEvidenceCards
-                  />
-                ) : null}
-              </div>
-            ) : null}
-
-            {taskSubTab === 'delivery' ? (
-              <DeliveryLedger
-                repositories={delivery_repositories}
-                title="逐仓 MR 交付台账与只读合并进度"
-              />
-            ) : null}
-
-            {taskSubTab === 'timeline' ? <TaskTimelinePanel timeline={timeline} /> : null}
-          </div>
+          <TaskDetailTabs
+            task={task}
+            activeRevision={activeRevision}
+            runs={runs}
+            primaryDecision={primaryDecision}
+            artifacts={artifacts}
+            deliveryRepositories={delivery_repositories}
+            availableActions={available_actions}
+            planVersions={plan_versions}
+            handover={handover}
+            executionControl={execution_control}
+            execution={execution}
+            testReports={testReports}
+            reviews={reviews}
+            timeline={timeline}
+            taskSubTab={taskSubTab}
+            hasFailedRun={hasFailedRun}
+            isConnectionLocked={isConnectionLocked}
+            isViewingHistory={is_viewing_history}
+            writeActions={writeActions}
+            onSelectTab={setTaskSubTab}
+            onRefreshActiveTask={refreshActiveTask}
+          />
         </div>
 
         <aside className="decision-col" aria-label="当前决定与边界信息">

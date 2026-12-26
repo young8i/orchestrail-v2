@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ReadOnlyApiClient } from '../api/client';
 import type { ApiError } from '../api/errors';
+import type { SafeStopVerifyRequest } from '../api/wave2Types';
 import type { AdminNodeRecord, BudgetOverrideRequest } from '../api/writeTypes';
+import { AdminSafeStopPanel } from './AdminSafeStopPanel';
 import { GuardBanner } from './GuardBanner';
 
 export interface AdminBudgetOpsTabProps {
@@ -12,6 +14,11 @@ export interface AdminBudgetOpsTabProps {
   writeError: ApiError | null;
   apiClient: ReadOnlyApiClient;
   onSubmitBudgetOverride: (body: BudgetOverrideRequest) => Promise<void>;
+  onVerifySafeStop: (
+    taskId: string,
+    runId: string,
+    body: SafeStopVerifyRequest,
+  ) => Promise<void>;
 }
 
 export function AdminBudgetOpsTab({
@@ -22,6 +29,7 @@ export function AdminBudgetOpsTab({
   writeError,
   apiClient,
   onSubmitBudgetOverride,
+  onVerifySafeStop,
 }: AdminBudgetOpsTabProps) {
   const [taskId, setTaskId] = useState('TASK-1024');
   const [revisionId, setRevisionId] = useState('REV-1024-1');
@@ -188,7 +196,14 @@ export function AdminBudgetOpsTab({
       ) : null}
 
       {canViewOps ? (
-        <section className="flat-section stack-12">
+        <>
+          <AdminSafeStopPanel
+            nodes={nodes}
+            connectionLocked={connectionLocked}
+            writeBusy={writeBusy}
+            onVerifySafeStop={onVerifySafeStop}
+          />
+          <section className="flat-section stack-12">
           <div className="section-bar" style={{ marginBottom: 0 }}>
             <h2 className="section-title">受控执行节点运行态（只读）</h2>
             <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -240,7 +255,8 @@ export function AdminBudgetOpsTab({
               </table>
             </div>
           )}
-        </section>
+          </section>
+        </>
       ) : null}
     </div>
   );
