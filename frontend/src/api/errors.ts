@@ -91,7 +91,13 @@ export class ApiError extends Error {
   }
 
   get isUnauthorized(): boolean {
-    return this.status === 401 || this.code === 'UNAUTHENTICATED';
+    return (
+      this.status === 401 ||
+      this.code === 'UNAUTHENTICATED' ||
+      this.code === 'SESSION_EXPIRED' ||
+      this.code === 'OIDC_CALLBACK_FAILED' ||
+      this.code === 'OIDC_STATE_MISMATCH'
+    );
   }
 
   get isForbidden(): boolean {

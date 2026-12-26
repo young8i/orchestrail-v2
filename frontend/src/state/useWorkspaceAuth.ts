@@ -5,6 +5,12 @@ import {
   type AuthClient,
 } from '../api/authClient';
 import { ApiError } from '../api/errors';
+import {
+  cleanOidcCallbackUrlParams,
+  clearPostLoginReturnPath,
+  parseOidcCallbackErrorFromSearch,
+  type OidcCallbackError,
+} from '../api/oidcAuth';
 import type { AuthSession } from '../api/types';
 
 export interface UseWorkspaceAuthParams {
@@ -22,6 +28,14 @@ export function useWorkspaceAuth({
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<ApiError | null>(null);
+  const [explicitLogout, setExplicitLogout] = useState(false);
+  const [oidcCallbackError, setOidcCallbackError] = useState<OidcCallbackError | null>(() =>
+    typeof window !== 'undefined' ? parseOidcCallbackErrorFromSearch(window.location.search) : null,
+  );
+
+  useEffect(() => {
+    cleanOidcCallbackUrlParams();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +43,10 @@ export function useWorkspaceAuth({
       const session = await authClient.resolveSession();
       if (cancelled) return;
       setAuthSession(session);
+      if (session.authenticated) {
+        setExplicitLogout(false);
+        setOidcCallbackError(null);
+      }
       setAuthReady(true);
     })();
     return () => {
@@ -47,7 +65,12 @@ export function useWorkspaceAuth({
         roles: [],
         capabilities: { ...EMPTY_CAPABILITIES },
         authenticated: false,
-        loginUrl: prev.loginUrl || OIDC_START_URL,
+        loginUrl:
+          prev.authProviderMode === 'oidc_only' && prev.oidcConfigured === false
+            ? null
+            : prev.loginUrl ?? OIDC_START_URL,
+        unauthenticatedCode: err.code || 'SESSION_EXPIRED',
+        unauthenticatedMessage: err.userMessage,
       }));
       setAuthError(err);
     },
@@ -59,6 +82,7 @@ export function useWorkspaceAuth({
       epochRef.current += 1;
       wipeAllWorkspaceMemory();
       setAuthError(null);
+      setOidcCallbackError(null);
       setAuthSession({ ...authClient.switchSandboxActor(actorId) });
     },
     [authClient, epochRef, wipeAllWorkspaceMemory],
@@ -69,7 +93,9 @@ export function useWorkspaceAuth({
       epochRef.current += 1;
       wipeAllWorkspaceMemory();
       setAuthBusy(true);
+      setExplicitLogout(false);
       setAuthError(null);
+      setOidcCallbackError(null);
       try {
         setAuthSession({ ...(await authClient.loginWithCookie(userId)) });
       } catch (err) {
@@ -81,7 +107,7 @@ export function useWorkspaceAuth({
                 code: 'NETWORK_ERROR',
                 serverMessage: err instanceof Error ? err.message : '登录请求失败',
                 userMessage: '登录请求未能连接到控制面服务。',
-                guidance: '请检查本地后端服务是否已启动，或改用 OIDC 登录入口。',
+                guidance: '请检查本地后端服务是否已启动，或改用企业 OIDC 登录入口。',
                 retryable: true,
                 operationId: null,
               }),
@@ -95,30 +121,46 @@ export function useWorkspaceAuth({
 
   const logout = useCallback(async () => {
     epochRef.current += 1;
+    clearPostLoginReturnPath();
+    setExplicitLogout(true);
     wipeAllWorkspaceMemory();
     setAuthBusy(true);
     setAuthError(null);
+    setOidcCallbackError(null);
     try {
       setAuthSession({ ...(await authClient.logout()) });
     } catch (err) {
-      setAuthSession({
+      setAuthSession((prev) => ({
         mode: 'cookie_session',
         actor: null,
         roles: [],
         capabilities: { ...EMPTY_CAPABILITIES },
-        milestone: authSession.milestone || 'V2-1',
+        milestone: prev.milestone || 'V2-1',
         serverTime: null,
         authenticated: false,
-        loginUrl: OIDC_START_URL,
-      });
+        loginUrl:
+          prev.authProviderMode === 'oidc_only' && prev.oidcConfigured === false
+            ? null
+            : prev.loginUrl ?? OIDC_START_URL,
+        sandboxAuthAllowed: prev.sandboxAuthAllowed,
+        authProviderMode: prev.authProviderMode,
+        oidcConfigured: prev.oidcConfigured,
+        unauthenticatedCode: 'UNAUTHENTICATED',
+        unauthenticatedMessage: null,
+      }));
       if (err instanceof ApiError) setAuthError(err);
     } finally {
       setAuthBusy(false);
     }
-  }, [authClient, authSession.milestone, epochRef, wipeAllWorkspaceMemory]);
+  }, [authClient, epochRef, wipeAllWorkspaceMemory]);
 
   const revalidateSession = useCallback(async () => {
-    setAuthSession(await authClient.resolveSession());
+    const next = await authClient.resolveSession();
+    setAuthSession(next);
+    if (next.authenticated) {
+      setAuthError(null);
+      setOidcCallbackError(null);
+    }
   }, [authClient]);
 
   return {
@@ -126,6 +168,8 @@ export function useWorkspaceAuth({
     authReady,
     authBusy,
     authError,
+    explicitLogout,
+    oidcCallbackError,
     markUnauthenticated,
     switchSandboxActor,
     loginWithCookie,

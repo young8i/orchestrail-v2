@@ -1593,6 +1593,88 @@ tbody tr.clickable:hover {
   }
 }
 
+/* Route & panel Suspense skeleton (aligned with DESIGN.md v0.1 tokens) */
+.view-skeleton {
+  width: 100%;
+}
+
+.view-skeleton-page {
+  min-height: 280px;
+}
+
+.view-skeleton-panel {
+  min-height: 140px;
+  padding: var(--space-4);
+  background: var(--bg-focus);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.view-skeleton-modal {
+  padding: var(--space-4);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.skeleton-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.skeleton-card {
+  padding: var(--space-4);
+  background: var(--bg-focus);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.skeleton-bar {
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  animation: skeleton-pulse 1.4s var(--ease) infinite;
+}
+
+.skeleton-title {
+  width: 240px;
+  max-width: 60%;
+  height: 20px;
+}
+
+.skeleton-subtitle {
+  width: 180px;
+  max-width: 50%;
+  height: 16px;
+}
+
+.skeleton-chip {
+  width: 96px;
+  height: 24px;
+}
+
+.skeleton-line {
+  width: 100%;
+}
+
+.skeleton-line.short {
+  width: 64%;
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

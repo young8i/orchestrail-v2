@@ -2,6 +2,132 @@ import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
+function resolveManualChunk(id: string): string | undefined {
+  const normalized = id.replace(/\\/g, '/');
+
+  if (
+    normalized.includes('/node_modules/react/') ||
+    normalized.includes('/node_modules/react-dom/') ||
+    normalized.includes('/node_modules/scheduler/')
+  ) {
+    return 'react-vendor';
+  }
+
+  if (
+    normalized.includes('/src/api/') ||
+    normalized.includes('/src/sse/') ||
+    normalized.includes('/src/state/')
+  ) {
+    return 'app-core';
+  }
+
+  if (
+    normalized.includes('/src/components/DeliveryLedger.') ||
+    normalized.includes('/src/components/CountdownClock.')
+  ) {
+    return 'shared-widgets';
+  }
+
+  if (normalized.includes('/src/views/WorkbenchView.')) {
+    return 'view-workbench';
+  }
+
+  if (
+    normalized.includes('/src/views/TaskComposerView.') ||
+    normalized.includes('/src/views/useTaskComposerForm.') ||
+    normalized.includes('/src/components/TaskBasicFieldsSection.') ||
+    normalized.includes('/src/components/AcceptanceCriteriaDraftEditor.') ||
+    normalized.includes('/src/components/ExternalSourceSection.') ||
+    normalized.includes('/src/components/AdmissionPreviewCard.')
+  ) {
+    return 'view-composer';
+  }
+
+  if (
+    normalized.includes('/src/components/AcceptanceWorkspacePanel.') ||
+    normalized.includes('/src/components/AcceptanceLeaseCard.') ||
+    normalized.includes('/src/components/AcceptanceDecisionPanel.') ||
+    normalized.includes('/src/components/AcceptanceDecisionForms.') ||
+    normalized.includes('/src/components/ReopenTaskModal.')
+  ) {
+    return 'chunk-task-acceptance';
+  }
+
+  if (
+    normalized.includes('/src/components/DeliveryPreflightPanel.') ||
+    normalized.includes('/src/components/DeliveryPreflightDetails.') ||
+    normalized.includes('/src/components/RealDeliveryConfirmPanel.') ||
+    normalized.includes('/src/components/PartialDeliveryRecoveryCard.') ||
+    normalized.includes('/src/components/PreviousMrBranchCards.')
+  ) {
+    return 'chunk-task-delivery';
+  }
+
+  if (
+    normalized.includes('/src/components/PlanAndTestcaseEditor.') ||
+    normalized.includes('/src/components/PlanDiffPanel.') ||
+    normalized.includes('/src/components/PlanRepoBaselineTable.') ||
+    normalized.includes('/src/components/TestcaseCardItem.') ||
+    normalized.includes('/src/components/ExecutionControlPanel.') ||
+    normalized.includes('/src/components/HandoverControlPanel.') ||
+    normalized.includes('/src/components/HandoverActivePanels.') ||
+    normalized.includes('/src/components/IndependentReviewPanel.') ||
+    normalized.includes('/src/components/RepoWriteGrantsPanel.') ||
+    normalized.includes('/src/components/TaskImpactTriggerPanel.')
+  ) {
+    return 'chunk-task-verify';
+  }
+
+  if (
+    normalized.includes('/src/views/TaskDetailView.') ||
+    normalized.includes('/src/views/TaskDetailTabs.') ||
+    normalized.includes('/src/views/TaskDetailLazyPanels.') ||
+    normalized.includes('/src/components/DecisionCard.') ||
+    normalized.includes('/src/components/decisionCardMeta.') ||
+    normalized.includes('/src/components/GateStepper.') ||
+    normalized.includes('/src/components/TaskRevisionBar.') ||
+    normalized.includes('/src/components/AdmissionBlockedPanel.') ||
+    normalized.includes('/src/components/BlockedDecisionPanel.') ||
+    normalized.includes('/src/components/BlockedBaselineBizPanels.') ||
+    normalized.includes('/src/components/ACMatrix.') ||
+    normalized.includes('/src/components/TestRoundsSection.') ||
+    normalized.includes('/src/components/TaskTimelinePanel.') ||
+    normalized.includes('/src/components/RetentionNoticeCard.') ||
+    normalized.includes('/src/components/RevokedPlaceholderView.')
+  ) {
+    return 'view-task-detail';
+  }
+
+  if (normalized.includes('/src/views/DeliveryCenterView.')) {
+    return 'view-delivery-center';
+  }
+
+  if (
+    normalized.includes('/src/views/ProjectSpaceView.') ||
+    normalized.includes('/src/components/ProjectPolicyEditor.')
+  ) {
+    return 'view-project-space';
+  }
+
+  if (
+    normalized.includes('/src/components/AdminEmergencyTab.') ||
+    normalized.includes('/src/components/AdminBudgetOpsTab.') ||
+    normalized.includes('/src/components/AdminSafeStopPanel.') ||
+    normalized.includes('/src/components/AdminQuarantineReviewPanel.') ||
+    normalized.includes('/src/components/AdminQuarantineQueueTable.') ||
+    normalized.includes('/src/components/AdminAuditLogsPanel.') ||
+    normalized.includes('/src/components/AdminInfraReadinessPanel.')
+  ) {
+    return 'chunk-admin-governance';
+  }
+
+  if (normalized.includes('/src/views/AdminCenterView.')) {
+    return 'view-admin-center';
+  }
+
+  return undefined;
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiTarget =
@@ -23,6 +149,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: resolveManualChunk,
+        },
+      },
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,

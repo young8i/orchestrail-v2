@@ -1,21 +1,35 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { NavView } from './api/types';
 import { AppSidebar } from './components/AppSidebar';
 import { AppTopbar } from './components/AppTopbar';
 import { GuardBanner } from './components/GuardBanner';
 import { UnauthenticatedView } from './components/UnauthenticatedView';
 import { UnsavedLeaveDialog } from './components/UnsavedLeaveDialog';
+import { ViewSkeleton } from './components/ViewSkeleton';
 import {
   useWorkspace,
   WorkspaceProvider,
   type WorkspaceProviderProps,
 } from './state/workspaceStore';
-import { AdminCenterView } from './views/AdminCenterView';
-import { DeliveryCenterView } from './views/DeliveryCenterView';
-import { ProjectSpaceView } from './views/ProjectSpaceView';
-import { TaskComposerView } from './views/TaskComposerView';
-import { TaskDetailView } from './views/TaskDetailView';
-import { WorkbenchView } from './views/WorkbenchView';
+
+const WorkbenchView = lazy(() =>
+  import('./views/WorkbenchView').then((m) => ({ default: m.WorkbenchView })),
+);
+const TaskComposerView = lazy(() =>
+  import('./views/TaskComposerView').then((m) => ({ default: m.TaskComposerView })),
+);
+const TaskDetailView = lazy(() =>
+  import('./views/TaskDetailView').then((m) => ({ default: m.TaskDetailView })),
+);
+const DeliveryCenterView = lazy(() =>
+  import('./views/DeliveryCenterView').then((m) => ({ default: m.DeliveryCenterView })),
+);
+const ProjectSpaceView = lazy(() =>
+  import('./views/ProjectSpaceView').then((m) => ({ default: m.ProjectSpaceView })),
+);
+const AdminCenterView = lazy(() =>
+  import('./views/AdminCenterView').then((m) => ({ default: m.AdminCenterView })),
+);
 
 function WorkspaceShell() {
   const {
@@ -23,6 +37,8 @@ function WorkspaceShell() {
     authReady,
     authBusy,
     authError,
+    oidcCallbackError,
+    health,
     knownSandboxActors,
     activeView,
     activeTaskId,
@@ -67,23 +83,7 @@ function WorkspaceShell() {
 
   const actor = authSession.actor;
 
-  const renderView = () => {
-    if (!authReady) {
-      return <div className="empty-state">正在校验登录会话与权限状态...</div>;
-    }
-
-    if (!authSession.authenticated || !actor) {
-      return (
-        <UnauthenticatedView
-          authSession={authSession}
-          authBusy={authBusy}
-          authError={authError}
-          onLoginWithCookie={loginWithCookie}
-          onRefresh={refreshAll}
-        />
-      );
-    }
-
+  const renderActiveRoute = () => {
     switch (activeView) {
       case 'workbench':
         return <WorkbenchView />;
@@ -98,6 +98,32 @@ function WorkspaceShell() {
       case 'admin':
         return <AdminCenterView />;
     }
+  };
+
+  const renderView = () => {
+    if (!authReady) {
+      return <div className="empty-state">正在校验登录会话与权限状态...</div>;
+    }
+
+    if (!authSession.authenticated || !actor) {
+      return (
+        <UnauthenticatedView
+          authSession={authSession}
+          health={health}
+          authBusy={authBusy}
+          authError={authError}
+          oidcCallbackError={oidcCallbackError}
+          onLoginWithCookie={loginWithCookie}
+          onRefresh={refreshAll}
+        />
+      );
+    }
+
+    return (
+      <Suspense fallback={<ViewSkeleton variant="page" label="正在加载当前工作区视图..." />}>
+        {renderActiveRoute()}
+      </Suspense>
+    );
   };
 
   return (

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { AuthClient } from '../api/authClient';
 import type { ReadOnlyApiClient } from '../api/client';
 import type { ApiError } from '../api/errors';
+import type { OidcCallbackError } from '../api/oidcAuth';
 import type {
   ArtifactItem,
   AuthSession,
@@ -275,6 +276,7 @@ export interface WorkspaceContextValue {
   authReady: boolean;
   authBusy: boolean;
   authError: ApiError | null;
+  oidcCallbackError: OidcCallbackError | null;
   knownSandboxActors: ReturnType<AuthClient['getKnownSandboxActors']>;
   activeView: NavView;
   activeTaskId: string | null;

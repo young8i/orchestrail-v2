@@ -1,5 +1,9 @@
 import type { AuthClient } from './authClient';
 import { ApiError, normalizeApiError } from './errors';
+import {
+  sanitizeInfraReadinessPayload,
+  type AdminInfraReadinessResult,
+} from './infraReadiness';
 import type {
   DeliveriesResponse,
   HealthResponse,
@@ -201,6 +205,26 @@ export class ReadOnlyApiClient {
       { signal, silent: true },
     );
     return Array.isArray(raw) ? raw : raw.nodes ?? [];
+  }
+
+  /**
+   * Wave 3B: 试点基础设施就绪度只读探针（gitlab/docker/minio/temporal/oidc）。
+   * 若旧后端返回 404/501 则静默降级为 NOT_ENABLED，绝不触发全局红错横幅；
+   * 仅通过白名单提取脱敏字段，严禁透出凭据/Token/Secret/DSN。
+   */
+  async getAdminInfraReadiness(signal?: AbortSignal): Promise<AdminInfraReadinessResult> {
+    try {
+      const raw = await this.requestReadOnly<unknown>('/v2/admin/infra-readiness', {
+        signal,
+        silent: true,
+      });
+      return { available: true, data: sanitizeInfraReadinessPayload(raw) };
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+        return { available: false, reason: 'NOT_ENABLED' };
+      }
+      throw err;
+    }
   }
 
   async getAdminAuditLogs(

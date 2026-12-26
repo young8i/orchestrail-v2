@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type {
   ArtifactItem,
   DeliveryRepoItem,
@@ -18,18 +19,21 @@ import type {
 import type { AcceptanceWorkspaceResponse, TaskRetentionResponse } from '../api/wave3Types';
 import type { PlanVersionDetail } from '../api/writeTypes';
 import { ACMatrix } from '../components/ACMatrix';
-import { AcceptanceWorkspacePanel } from '../components/AcceptanceWorkspacePanel';
 import { DeliveryLedger } from '../components/DeliveryLedger';
-import { DeliveryPreflightPanel } from '../components/DeliveryPreflightPanel';
-import { ExecutionControlPanel } from '../components/ExecutionControlPanel';
-import { HandoverControlPanel } from '../components/HandoverControlPanel';
-import { IndependentReviewPanel } from '../components/IndependentReviewPanel';
-import { PlanAndTestcaseEditor } from '../components/PlanAndTestcaseEditor';
-import { RepoWriteGrantsPanel } from '../components/RepoWriteGrantsPanel';
 import { RetentionNoticeCard } from '../components/RetentionNoticeCard';
-import { TaskImpactTriggerPanel } from '../components/TaskImpactTriggerPanel';
 import { TaskTimelinePanel } from '../components/TaskTimelinePanel';
+import { ViewSkeleton } from '../components/ViewSkeleton';
 import type { WorkspaceWriteActions } from '../state/workspaceTypes';
+import {
+  LazyAcceptanceWorkspacePanel,
+  LazyDeliveryPreflightPanel,
+  LazyExecutionControlPanel,
+  LazyHandoverControlPanel,
+  LazyIndependentReviewPanel,
+  LazyPlanAndTestcaseEditor,
+  LazyRepoWriteGrantsPanel,
+  LazyTaskImpactTriggerPanel,
+} from './TaskDetailLazyPanels';
 
 export interface TaskDetailTabsProps {
   task: TaskDetailCore;
@@ -92,7 +96,7 @@ export function TaskDetailTabs({
 
   const renderExecutionControl = () =>
     executionControl ? (
-      <ExecutionControlPanel
+      <LazyExecutionControlPanel
         task={task}
         control={executionControl}
         executionStage={execution?.stage}
@@ -103,15 +107,13 @@ export function TaskDetailTabs({
         isViewingHistory={isViewingHistory}
         readOnly={task.readonly_workspace_only}
         writeBusy={writeActions.writeBusy}
-        onSubmitOperation={async (body) => {
-          await writeActions.submitTaskOperation(task.id, body);
-        }}
+        onSubmitOperation={async (body) => { await writeActions.submitTaskOperation(task.id, body); }}
         onRefreshState={onRefreshActiveTask}
       />
     ) : null;
 
   const renderRepoGrantsPanel = () => (
-    <RepoWriteGrantsPanel
+    <LazyRepoWriteGrantsPanel
       task={task}
       execution={execution}
       handover={handover}
@@ -122,12 +124,8 @@ export function TaskDetailTabs({
       readOnly={task.readonly_workspace_only}
       writeBusy={writeActions.writeBusy}
       writeError={writeActions.writeError}
-      onGrantWriteAccess={async (body) => {
-        await writeActions.grantRepoWriteAccess(task.id, body);
-      }}
-      onRetryOperation={async (body) => {
-        await writeActions.submitTaskOperation(task.id, body);
-      }}
+      onGrantWriteAccess={async (body) => { await writeActions.grantRepoWriteAccess(task.id, body); }}
+      onRetryOperation={async (body) => { await writeActions.submitTaskOperation(task.id, body); }}
     />
   );
 
@@ -155,9 +153,11 @@ export function TaskDetailTabs({
           {execution &&
           (execution.confirmed_repos ?? []).some(
             (r) => !(execution.writable_repos ?? []).includes(r),
-          )
-            ? renderRepoGrantsPanel()
-            : null}
+          ) ? (
+            <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载仓库写权限面板..." />}>
+              {renderRepoGrantsPanel()}
+            </Suspense>
+          ) : null}
           {taskRetention?.user_access_expired ? null : activeRevision ? (
             <ACMatrix
               revisionNo={activeRevision.revision_no}
@@ -182,23 +182,25 @@ export function TaskDetailTabs({
 
       {taskSubTab === 'plan' ? (
         <div className="stack-24">
-          <PlanAndTestcaseEditor
-            task={task}
-            revision={activeRevision}
-            runs={runs}
-            decision={primaryDecision}
-            plans={planVersions}
-            availableActions={availableActions}
-            connectionLocked={isConnectionLocked}
-            isViewingHistory={isViewingHistory}
-            writeBusy={writeActions.writeBusy}
-            onSaveTestcases={async (planId, body) => {
-              await writeActions.updatePlanTestcases(task.id, planId, body);
-            }}
-            onSubmitStepsSupplement={async (planId, body) => {
-              await writeActions.submitStepsSupplement(task.id, planId, body);
-            }}
-          />
+          <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载方案与用例编辑器..." />}>
+            <LazyPlanAndTestcaseEditor
+              task={task}
+              revision={activeRevision}
+              runs={runs}
+              decision={primaryDecision}
+              plans={planVersions}
+              availableActions={availableActions}
+              connectionLocked={isConnectionLocked}
+              isViewingHistory={isViewingHistory}
+              writeBusy={writeActions.writeBusy}
+              onSaveTestcases={async (planId, body) => {
+                await writeActions.updatePlanTestcases(task.id, planId, body);
+              }}
+              onSubmitStepsSupplement={async (planId, body) => {
+                await writeActions.submitStepsSupplement(task.id, planId, body);
+              }}
+            />
+          </Suspense>
           {activeRevision ? (
             <ACMatrix
               revisionNo={activeRevision.revision_no}
@@ -212,121 +214,125 @@ export function TaskDetailTabs({
       ) : null}
 
       {taskSubTab === 'verify' ? (
-        <div className="stack-24">
-          {renderExecutionControl()}
-          {execution || handover ? renderRepoGrantsPanel() : null}
-          {execution || executionControl ? (
-            <TaskImpactTriggerPanel
+        <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载开发验证与审查面板..." />}>
+          <div className="stack-24">
+            {renderExecutionControl()}
+            {execution || handover ? renderRepoGrantsPanel() : null}
+            {execution || executionControl ? (
+              <LazyTaskImpactTriggerPanel
+                task={task}
+                stateVersion={execution?.state_version ?? task.state_version}
+                isTerminal={isTerminal}
+                connectionLocked={isConnectionLocked}
+                isViewingHistory={isViewingHistory}
+                readOnly={task.readonly_workspace_only}
+                writeBusy={writeActions.writeBusy}
+                onSubmitImpact={async (body) => {
+                  await writeActions.submitTaskImpact(task.id, body);
+                }}
+              />
+            ) : null}
+            {handover ? (
+              <LazyHandoverControlPanel
+                task={task}
+                handover={handover}
+                executionPhase={execution?.phase}
+                fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0}
+                fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}
+                connectionLocked={isConnectionLocked}
+                isViewingHistory={isViewingHistory}
+                readOnly={task.readonly_workspace_only}
+                writeBusy={writeActions.writeBusy}
+                writeError={writeActions.writeError}
+                onRequestHandover={async (body) => {
+                  await writeActions.requestHandover(task.id, body);
+                }}
+                onReturnHandover={async (body) => {
+                  await writeActions.returnHandover(task.id, body);
+                }}
+                onRefreshState={onRefreshActiveTask}
+              />
+            ) : null}
+            {hasFailedRun ? (
+              <div className="callout-strip">
+                历史执行记录如实保留：包含失败重做轮次与首败复测记录，不掩盖历史失败，且隔离原件仅以合规占位展示。
+              </div>
+            ) : null}
+            {taskRetention?.user_access_expired ? (
+              <RetentionNoticeCard retention={taskRetention} />
+            ) : activeRevision ? (
+              <ACMatrix
+                revisionNo={activeRevision.revision_no}
+                criteria={activeRevision.acceptance_criteria}
+                fixRoundsUsed={activeRevision.fix_rounds_used}
+                fixRoundsLimit={activeRevision.fix_rounds_limit}
+                runs={runs}
+                artifacts={artifacts}
+                testReports={testReports}
+                showEvidenceCards
+              />
+            ) : null}
+            <LazyIndependentReviewPanel
               task={task}
-              stateVersion={execution?.state_version ?? task.state_version}
-              isTerminal={isTerminal}
-              connectionLocked={isConnectionLocked}
-              isViewingHistory={isViewingHistory}
-              readOnly={task.readonly_workspace_only}
-              writeBusy={writeActions.writeBusy}
-              onSubmitImpact={async (body) => {
-                await writeActions.submitTaskImpact(task.id, body);
-              }}
-            />
-          ) : null}
-          {handover ? (
-            <HandoverControlPanel
-              task={task}
-              handover={handover}
-              executionPhase={execution?.phase}
-              fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0}
-              fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}
+              reviews={reviews}
               connectionLocked={isConnectionLocked}
               isViewingHistory={isViewingHistory}
               readOnly={task.readonly_workspace_only}
               writeBusy={writeActions.writeBusy}
               writeError={writeActions.writeError}
-              onRequestHandover={async (body) => {
-                await writeActions.requestHandover(task.id, body);
-              }}
-              onReturnHandover={async (body) => {
-                await writeActions.returnHandover(task.id, body);
+              onSubmitObjections={async (reviewId, body) => {
+                await writeActions.submitReviewObjections(task.id, reviewId, body);
               }}
               onRefreshState={onRefreshActiveTask}
             />
-          ) : null}
-          {hasFailedRun ? (
-            <div className="callout-strip">
-              历史执行记录如实保留：包含失败重做轮次与首败复测记录，不掩盖历史失败，且隔离原件仅以合规占位展示。
-            </div>
-          ) : null}
-          {taskRetention?.user_access_expired ? (
-            <RetentionNoticeCard retention={taskRetention} />
-          ) : activeRevision ? (
-            <ACMatrix
-              revisionNo={activeRevision.revision_no}
-              criteria={activeRevision.acceptance_criteria}
-              fixRoundsUsed={activeRevision.fix_rounds_used}
-              fixRoundsLimit={activeRevision.fix_rounds_limit}
-              runs={runs}
-              artifacts={artifacts}
-              testReports={testReports}
-              showEvidenceCards
-            />
-          ) : null}
-          <IndependentReviewPanel
-            task={task}
-            reviews={reviews}
-            connectionLocked={isConnectionLocked}
-            isViewingHistory={isViewingHistory}
-            readOnly={task.readonly_workspace_only}
-            writeBusy={writeActions.writeBusy}
-            writeError={writeActions.writeError}
-            onSubmitObjections={async (reviewId, body) => {
-              await writeActions.submitReviewObjections(task.id, reviewId, body);
-            }}
-            onRefreshState={onRefreshActiveTask}
-          />
-        </div>
+          </div>
+        </Suspense>
       ) : null}
 
       {taskSubTab === 'delivery' ? (
         <div className="stack-24">
-          <DeliveryPreflightPanel
-            task={task}
-            revision={activeRevision}
-            decision={primaryDecision}
-            repositories={deliveryRepositories}
-            executionControl={executionControl}
-            connectionLocked={isConnectionLocked}
-            isViewingHistory={isViewingHistory}
-            readOnly={task.readonly_workspace_only}
-            writeBusy={writeActions.writeBusy}
-            writeError={writeActions.writeError}
-            onRunPreflight={(ver) => writeActions.runDeliveryPreflight(task.id, ver)}
-            onExecuteSimulation={(body) => writeActions.executeSimulatedDelivery(task.id, body)}
-            onConfirmRealDecision={
-              primaryDecision?.decision_type === 'DELIVERY_CONFIRM_REAL'
-                ? async (payload) =>
-                    writeActions.resolveDecision(primaryDecision.id, {
-                      expected_state_version: task.state_version,
-                      expected_todo_version: primaryDecision.todo_version,
-                      action: 'CONFIRM_REAL_DELIVERY',
-                      payload,
-                    }, task.id)
-                : undefined
-            }
-            onExecuteRealDelivery={(body) => writeActions.executeRealDelivery(task.id, body)}
-            onStopDelivery={(deliveryId, body) => writeActions.stopDeliveryBeforeWrite(task.id, deliveryId, body)}
-            onTerminatePartial={async (deliveryId, body) => { await writeActions.terminatePartialDelivery(task.id, deliveryId, body); }}
-            onRefreshState={onRefreshActiveTask}
-            onConfirmNoopClose={
-              primaryDecision?.decision_type === 'NOOP_CLOSE_CONFIRM'
-                ? async () => {
-                    await writeActions.resolveDecision(primaryDecision.id, {
-                      expected_state_version: task.state_version,
-                      expected_todo_version: primaryDecision.todo_version,
-                      action: 'CONFIRM_NOOP_CLOSE',
-                    }, task.id);
-                  }
-                : undefined
-            }
-          />
+          <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载受控交付预检面板..." />}>
+            <LazyDeliveryPreflightPanel
+              task={task}
+              revision={activeRevision}
+              decision={primaryDecision}
+              repositories={deliveryRepositories}
+              executionControl={executionControl}
+              connectionLocked={isConnectionLocked}
+              isViewingHistory={isViewingHistory}
+              readOnly={task.readonly_workspace_only}
+              writeBusy={writeActions.writeBusy}
+              writeError={writeActions.writeError}
+              onRunPreflight={(ver) => writeActions.runDeliveryPreflight(task.id, ver)}
+              onExecuteSimulation={(body) => writeActions.executeSimulatedDelivery(task.id, body)}
+              onConfirmRealDecision={
+                primaryDecision?.decision_type === 'DELIVERY_CONFIRM_REAL'
+                  ? async (payload) =>
+                      writeActions.resolveDecision(primaryDecision.id, {
+                        expected_state_version: task.state_version,
+                        expected_todo_version: primaryDecision.todo_version,
+                        action: 'CONFIRM_REAL_DELIVERY',
+                        payload,
+                      }, task.id)
+                  : undefined
+              }
+              onExecuteRealDelivery={(body) => writeActions.executeRealDelivery(task.id, body)}
+              onStopDelivery={(deliveryId, body) => writeActions.stopDeliveryBeforeWrite(task.id, deliveryId, body)}
+              onTerminatePartial={async (deliveryId, body) => { await writeActions.terminatePartialDelivery(task.id, deliveryId, body); }}
+              onRefreshState={onRefreshActiveTask}
+              onConfirmNoopClose={
+                primaryDecision?.decision_type === 'NOOP_CLOSE_CONFIRM'
+                  ? async () => {
+                      await writeActions.resolveDecision(primaryDecision.id, {
+                        expected_state_version: task.state_version,
+                        expected_todo_version: primaryDecision.todo_version,
+                        action: 'CONFIRM_NOOP_CLOSE',
+                      }, task.id);
+                    }
+                  : undefined
+              }
+            />
+          </Suspense>
           <DeliveryLedger
             repositories={deliveryRepositories}
             title="逐仓 MR 交付台账与只读合并进度"
@@ -338,52 +344,45 @@ export function TaskDetailTabs({
       ) : null}
 
       {taskSubTab === 'acceptance' ? (
-        <AcceptanceWorkspacePanel
-          task={task}
-          revision={activeRevision}
-          runs={runs}
-          artifacts={artifacts}
-          testReports={testReports}
-          workspace={acceptanceWorkspace}
-          retention={taskRetention}
-          connectionLocked={isConnectionLocked}
-          isViewingHistory={isViewingHistory}
-          readOnly={task.readonly_workspace_only}
-          writeBusy={writeActions.writeBusy}
-          writeError={writeActions.writeError}
-          onRefreshMergeStatus={async (deliveryId, repoKeys) => {
-            await writeActions.refreshMergeStatus(
-              task.id,
-              deliveryId,
-              repoKeys && repoKeys.length > 0 ? { repo_keys: repoKeys } : {},
-            );
-          }}
-          onRestartService={async (leaseId) => {
-            await writeActions.restartAcceptanceService(task.id, {
-              expected_state_version: task.state_version,
-              previous_lease_id: leaseId,
-            });
-          }}
-          onResolveAcceptance={async (decisionId, todoVersion, action, reason, payload) => {
-            await writeActions.resolveDecision(
-              decisionId,
-              {
+        <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载三合一验收工作区..." />}>
+          <LazyAcceptanceWorkspacePanel
+            task={task}
+            revision={activeRevision}
+            runs={runs}
+            artifacts={artifacts}
+            testReports={testReports}
+            workspace={acceptanceWorkspace}
+            retention={taskRetention}
+            connectionLocked={isConnectionLocked}
+            isViewingHistory={isViewingHistory}
+            readOnly={task.readonly_workspace_only}
+            writeBusy={writeActions.writeBusy}
+            writeError={writeActions.writeError}
+            onRefreshMergeStatus={async (deliveryId, repoKeys) => {
+              await writeActions.refreshMergeStatus(task.id, deliveryId, repoKeys && repoKeys.length > 0 ? { repo_keys: repoKeys } : {});
+            }}
+            onRestartService={async (leaseId) => {
+              await writeActions.restartAcceptanceService(task.id, { expected_state_version: task.state_version, previous_lease_id: leaseId });
+            }}
+            onResolveAcceptance={async (decisionId, todoVersion, action, reason, payload) => {
+              await writeActions.resolveDecision(decisionId, {
                 expected_state_version: task.state_version,
                 expected_todo_version: todoVersion,
                 action,
                 ...(reason ? { reason } : {}),
                 ...(payload ? { payload } : {}),
-              },
-              task.id,
-            );
-          }}
-          onRecheckAccess={onRefreshActiveTask}
-        />
+              }, task.id);
+            }}
+            onRecheckAccess={onRefreshActiveTask}
+          />
+        </Suspense>
       ) : null}
 
       {taskSubTab === 'timeline' ? (
         <div className="stack-24">
-          {renderExecutionControl()}
+          <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载执行控制栏..." />}>
+            {renderExecutionControl()}
+          </Suspense>
           <TaskTimelinePanel timeline={timeline} />
         </div>
       ) : null}

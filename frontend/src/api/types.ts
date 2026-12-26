@@ -23,6 +23,7 @@ export interface UserCapabilities {
   can_create_task: boolean;
   can_manage_project_policy: boolean;
   can_trigger_emergency_halt: boolean;
+  can_manage_emergency_halt?: boolean;
   can_verify_ops_safe_stop: boolean;
   can_review_quarantine: boolean;
   can_view_audit_logs: boolean;
@@ -39,7 +40,12 @@ export interface AuthSession {
   milestone: string;
   serverTime?: string | null;
   authenticated: boolean;
-  loginUrl: string;
+  loginUrl: string | null;
+  sandboxAuthAllowed?: boolean;
+  authProviderMode?: 'oidc' | 'oidc_only' | 'sandbox' | string;
+  oidcConfigured?: boolean;
+  unauthenticatedCode?: string | null;
+  unauthenticatedMessage?: string | null;
 }
 
 export interface CookieLoginRequest {
@@ -61,6 +67,12 @@ export interface HealthResponse {
   git_delivery_integration: string;
   external_mcp_required: boolean;
   real_delivery_enabled?: boolean;
+  allow_sandbox_auth?: boolean;
+  sandbox_auth_enabled?: boolean;
+  auth_mode?: 'oidc' | 'sandbox' | 'oidc_only' | string;
+  oidc_configured?: boolean;
+  oidc_login_url?: string | null;
+  infra_readiness_enabled?: boolean;
 }
 
 export interface InboxItem {
