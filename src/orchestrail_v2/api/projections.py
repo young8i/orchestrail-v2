@@ -1,10 +1,10 @@
 """Task detail projections for the Wave 2 client. Do not expose diff bodies."""
 
-from datetime import UTC
 from sqlalchemy import select
 from orchestrail_v2.persistence import models as m
 from . import engine as e, lab
 from .tasks import repos
+from .control import as_utc
 
 KINDS = {
     "ADD_REPO": "ADD_REPO_CONFIRM",
@@ -121,7 +121,15 @@ def detail(db, t, selected, editable, decisions):
         return {}
     if not t.active_run_id:
         kind = t.stage_label
-        if kind not in ("SIMULATED", "PLANNED_NOOP", "CANCELLED", "FAILED") or not db.scalar(
+        if kind not in (
+            "SIMULATED",
+            "PLANNED_NOOP",
+            "CANCELLED",
+            "FAILED",
+            "COMPLETED",
+            "ACCEPTANCE_ABANDONED",
+            "PARTIAL_TERMINATED",
+        ) or not db.scalar(
             select(m.Execution.run_id)
             .join(m.TaskRunRow)
             .where(m.TaskRunRow.revision_id == selected)
@@ -135,13 +143,16 @@ def detail(db, t, selected, editable, decisions):
             control["terminal_closure"] = dict(
                 kind=kind,
                 reason={
+                    "COMPLETED": "用户验收通过",
+                    "ACCEPTANCE_ABANDONED": "放弃验收",
+                    "PARTIAL_TERMINATED": "部分交付终止",
                     "SIMULATED": "模拟完成，零远端写入",
                     "PLANNED_NOOP": "全仓无需改动",
                     "FAILED": "执行失败结案",
                     "CANCELLED": "取消结案",
                 }[kind],
-                closed_at=t.updated_at.replace(tzinfo=UTC),
-                counts_as_success=False,
+                closed_at=as_utc(t.updated_at),
+                counts_as_success=kind == "COMPLETED",
             )
         return dict(execution_control=control)
     r = db.get(m.TaskRunRow, t.active_run_id)
@@ -164,7 +175,7 @@ def detail(db, t, selected, editable, decisions):
         control["node_lost_info"] = dict(
             node_id=r.node_id,
             run_id=r.id,
-            last_heartbeat=(node.heartbeat if node else r.created_at).replace(tzinfo=UTC),
+            last_heartbeat=as_utc(node.heartbeat if node else r.created_at),
             reason="节点失联，原执行仍占用名额",
         )
     if r.status in ("STOP_UNKNOWN", "CANCELLING"):

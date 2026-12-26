@@ -13,6 +13,7 @@ from . import lab
 from .control import check_halt, halts, event, expired, fingerprint, gate, owner_access, uid
 from .errors import fail
 from .tasks import repos
+from .test_activity import test_step
 
 NODE = os.getenv("ORCHESTRAIL_NODE", "runner-sh-02")
 CAPS = set(lab.FILES) | {"browser", "snapshot"}
@@ -66,7 +67,9 @@ def bind(db, t, r, c, p):
 
 
 def actions(x):
-    if x.phase in ("CANCELLING", "STOP_UNKNOWN", "CANCELLED", "SIMULATED"):
+    if x.phase == "WAITING_ACCEPTANCE":
+        return ["NEXT_REVISION_DRAFT", "ACCEPT_PASS", "REJECT_RETURN", "ABANDON_ACCEPTANCE"]
+    if x.phase in ("DELIVERING", "CANCELLING", "STOP_UNKNOWN", "CANCELLED", "SIMULATED"):
         return []
     if x.phase in ("OWNER_HANDOVER", "HANDOVER_CONFLICT"):
         return ["HANDOVER_RETURN"]
@@ -186,6 +189,11 @@ def implement(db, t, p, r, x, v, token):
     for key in d["keys"]:
         guard(db, t, p, r, x, token, key)
         path = lab.prepare(r.id, key, key in (p.admission or {}).get("already_paid", []))
+        if fixing and d.get("repair_heads"):
+            head = d["repair_heads"][key]
+            if head != heads[key]:
+                lab.git(path, "update-ref", "refs/heads/main", head, heads[key])
+                heads[key] = head
         heads.setdefault(key, lab.git(path, "rev-parse", "main"))
         file = path / lab.FILES[key]
         if x.phase != "RETURNING" and (fixing or key not in commits):
@@ -201,6 +209,15 @@ def implement(db, t, p, r, x, v, token):
                     )
                 else:
                     data = re.sub(rb'("status"\s*:\s*)"[^"]*"', rb'\1"paid"', current, count=1)
+            if fixing and d.get("repair_heads") and data == file.read_bytes():
+                # Local acceptance fixture: expose the missing page while keeping page one intact.
+                page = d["generation"]
+                if key == "order-api":
+                    order = json.loads(data)
+                    order[f"page_{page}"] = {"status": "paid"}
+                    data = (json.dumps(order) + "\n").encode()
+                else:
+                    data += f'<section data-page="{page}">paid</section>'.encode()
             if file.read_bytes() != data:
                 guard(db, t, p, r, x, token, key)
                 if fixing and not ledger:
@@ -226,13 +243,22 @@ def implement(db, t, p, r, x, v, token):
     if fixing and not ledger:
         return transition(db, t, x, "UNRESOLVED_FAILURE")
     transition(
-        db, t, x, "TEST", commits=commits, heads=heads, charged=bool(ledger), retry=0, recap=0
+        db,
+        t,
+        x,
+        "TEST",
+        commits=commits,
+        heads=heads,
+        repair_heads=None,
+        charged=bool(ledger),
+        retry=0,
+        recap=0,
     )
 
 
 def files(run, commits):
     # A single-repo task gets an immutable integration fixture, never a sibling checkout.
-    return {
+    content = {
         "/api/order" if k == "order-api" else "/": lab.git(
             lab.tree(run, k), "show", commits[k] + ":" + name
         ).encode()
@@ -240,128 +266,13 @@ def files(run, commits):
         else (lab.TEMPLATE / k / name).read_bytes().strip().replace(b"pending", b"paid")
         for k, name in lab.FILES.items()
     }
-
-
-def artifact(db, t, r, d, ac, n, raw, quarantine):
-    key = uid()
-    bucket = "evidence-quarantine" if quarantine else "evidence-clean"
-    lab.blob(bucket, key, raw)
-    db.add(
-        m.ArtifactRow(
-            id=key,
-            org_id=t.org_id,
-            task_id=t.id,
-            revision_id=r.revision_id,
-            run_id=r.id,
-            kind="TRACE" if quarantine else "SCREENSHOT",
-            title="测试材料",
-            summary="隔离" if quarantine else "脱敏结果",
-            round_no=n,
-            ac_id=ac,
-            step_id=ac + ":" + str(n),
-            storage_bucket=bucket,
-            object_key=key,
-            sha256=lab.digest(raw),
-            tested_commits_hash=fingerprint(d["commits"]),
-            sanitization_status="QUARANTINED" if quarantine else "CLEAN",
-            user_access_until=m.utcnow() + timedelta(days=90),
-            audit_retain_until=m.utcnow() + timedelta(days=365),
-        )
-    )
-    return key
-
-
-def test_step(db, t, r, x, v):
-    d = x.data
-    r.testing_started_at = r.testing_started_at or m.utcnow()
-    lease = uid()
-    content = files(r.id, d["commits"])
-    outcome = "ENV_INTERRUPTED"
-    raw = shot = None
-    try:
-        with lab.serve(lease, content) as url:
-            ok, raw, shot = lab.probe(url)
-        outcome = ("PASS" if ok else "FUNCTIONAL_FAILURE") if shot else "EVIDENCE_INCOMPLETE"
-    except Exception:
-        # Never propagate browser logs or page bodies to timeline, audits or workflow history.
-        outcome = "ENV_INTERRUPTED"
-    now = m.utcnow()
-    digest = fingerprint(d["commits"])
-    db.add(
-        m.TestServiceLeaseRow(
-            id=lease,
-            task_id=t.id,
-            revision_id=v.id,
-            run_id=r.id,
-            node_id=r.node_id,
-            tested_commits_hash=digest,
-            snapshot_manifest_ref="git:" + digest,
-            endpoint_token_hash=fingerprint(lease),
-            status="READY" if raw else "INTERRUPTED",
-            ready_at=now if raw else None,
-            expires_at=now + timedelta(hours=24) if raw else None,
-        )
-    )
-    n = len(d["reports"]) + 1
-    results = []
-    plan = db.get(m.PlanVersionRow, r.approved_plan_id)
-    for a in plan.snapshot["testcases"]:
-        ac = a["ac_id"]
-        ids = [artifact(db, t, r, d, ac, n, shot, False)] if shot else []
-        suspect = bool(raw and lab.SENSITIVE.search(raw.decode()))
-        if suspect and db.scalar(
-            select(m.ArtifactRow.id).filter_by(
-                run_id=r.id,
-                ac_id=ac,
-                tested_commits_hash=digest,
-                sha256=lab.digest(raw),
-                sanitization_status="REPLACED",
-            )
-        ):
-            suspect = False
-        if suspect:
-            artifact(db, t, r, d, ac, n, raw, True)
-            outcome = "EVIDENCE_INCOMPLETE"
-        results.append(
-            dict(
-                ac_id=ac,
-                status=outcome,
-                expected="paid",
-                failure_reason=None if outcome == "PASS" else outcome,
-                actual="paid" if outcome == "PASS" else "未通过",
-                sanitized_screenshots=ids,
-                quarantined_count=int(suspect),
-            )
-        )
-    report = dict(
-        manual_code_edit=bool(d["manual"]),
-        testcase_digest=plan.testcase_artifact_ref,
-        round_no=n,
-        run_id=r.id,
-        tested_commits_map=d["commits"],
-        tested_commits_hash=digest,
-        lease_id=lease,
-        outcome_category=outcome,
-        env_retry_count=d["retry"],
-        counts_against_fix_limit=d["charged"],
-        ac_results=results,
-    )
-    phase = {
-        "PASS": "REVIEW",
-        "FUNCTIONAL_FAILURE": "FIX" if v.fix_rounds_used < 3 else "FIX_ROUNDS_EXHAUSTED",
-        "ENV_INTERRUPTED": "TEST" if not d["retry"] else outcome,
-        "EVIDENCE_INCOMPLETE": "TEST" if not d["recap"] else outcome,
-    }[outcome]
-    transition(
-        db,
-        t,
-        x,
-        phase,
-        reports=[*d["reports"], report],
-        retry=min(1, d["retry"] + int(outcome == "ENV_INTERRUPTED")),
-        recap=min(1, d["recap"] + int(outcome == "EVIDENCE_INCOMPLETE")),
-        charged=False,
-    )
+    if b'"page_' in content["/api/order"]:
+        order = json.loads(content["/api/order"])
+        for n in range(2, 5):
+            if f"page_{n}" in order:
+                content[f"/api/order/{n}"] = json.dumps(order.pop(f"page_{n}")).encode()
+        content["/api/order"] = json.dumps(order).encode()
+    return content
 
 
 def optional_checks(pack, content):
@@ -413,9 +324,7 @@ def release_run(db, t, r, x, proof):
     r.status = "CANCELLED"
     r.safe_stop_evidence_ref = proof
     t.active_run_id = None
-    db.execute(
-        update(m.DecisionRow).filter_by(run_id=r.id, status="OPEN").values(status="SUPERSEDED")
-    )
+    db.execute(update(m.DecisionRow).filter_by(run_id=r.id, status="OPEN").values(status="SUPERSEDED"))
     db.execute(update(m.TestServiceLeaseRow).filter_by(run_id=r.id).values(status="STOPPED"))
     transition(db, t, x, "CANCELLED")
 
@@ -425,9 +334,7 @@ def step(factory, run_id, expected=None):
         if db.bind.dialect.name == "sqlite":
             db.execute(text("BEGIN IMMEDIATE"))
         row = db.execute(
-            select(m.TaskRow.org_id, m.TaskRow.project_id, m.TaskRow.id).filter_by(
-                active_run_id=run_id
-            )
+            select(m.TaskRow.org_id, m.TaskRow.project_id, m.TaskRow.id).filter_by(active_run_id=run_id)
         ).first()
         if not row:
             return
@@ -475,10 +382,7 @@ def step(factory, run_id, expected=None):
             return
         check_halt(db, p)
         owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
-        if (
-            p.readiness_status != "READY"
-            or (p.admission or {}).get("read_allowed", True) is not True
-        ):
+        if p.readiness_status != "READY" or (p.admission or {}).get("read_allowed", True) is not True:
             return
         if not writable(db, t, p, x, d["keys"]):
             return transition(db, t, x, "WRITE_GRANT_MISSING", resume=x.phase)
@@ -525,6 +429,9 @@ def pending(factory):
     with factory.begin() as db:
         from .evidence import purge_replaced
 
+        from .lifecycle import maintenance
+
+        maintenance(db)
         purge_replaced(db)
         lease = m.TestServiceLeaseRow
         db.execute(

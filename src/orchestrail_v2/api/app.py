@@ -1,4 +1,4 @@
-"""V2-2 control plane."""
+"""V2-3 control plane."""
 
 import json
 import os
@@ -7,7 +7,6 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
 from sqlalchemy import case, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -24,7 +23,6 @@ from orchestrail_v2.persistence.models import (
     TaskRunRow,
     TaskTimelineEventRow,
     UserAccessRow,
-    UserRow,
     utcnow,
 )
 from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
@@ -34,29 +32,15 @@ from . import schemas as s
 from . import tasks as task_routes
 from .auth import (
     COOKIE,
-    Key,
     assert_task_read_access,
     get_current_actor,
     install_auth,
-    once,
     roles,
 )
 from .contract import configure_schema
 from .control import halts
 from .errors import fail, install_errors, responses
 from .events import InvalidationBroker
-
-
-class AccessToggleRequest(BaseModel):
-    user_id: str
-    task_id: str
-    can_read_material: bool
-    revoked: bool
-    revoke_reason: str | None = Field(None, max_length=256)
-
-
-class AccessResult(BaseModel):
-    updated: bool
 
 
 def visible_tasks(actor):
@@ -109,6 +93,27 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         options["connect_args"] = {"check_same_thread": False}
         if url in ("sqlite://", "sqlite:///:memory:"):
             options["poolclass"] = StaticPool
+    if sandbox and os.getenv("ORCHESTRAIL_LOCAL_PILOT") == "true":
+        from sqlalchemy.engine import make_url
+        from pathlib import Path
+        import tempfile
+
+        parsed = make_url(url)
+        path = (
+            parsed.query.get("host", "")
+            if parsed.get_backend_name() == "postgresql"
+            else parsed.database
+        )
+        if (
+            parsed.host
+            or not path
+            or parsed.get_backend_name() not in ("sqlite", "postgresql")
+            or not any(
+                p.resolve() in Path(path).resolve().parents
+                for p in (Path("/tmp"), Path(tempfile.gettempdir()))
+            )
+        ):
+            raise ValueError("pilot requires a temporary local database or socket")
     engine = create_engine(url, pool_pre_ping=True, **options)
     factory = sessionmaker(engine, expire_on_commit=False)
     if engine.dialect.name == "sqlite":
@@ -124,8 +129,8 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
 
     broker = InvalidationBroker(engine)
     app = FastAPI(
-        title="Orchestrail V2-2",
-        version="2.2",
+        title="Orchestrail V2-3",
+        version="2.3",
         lifespan=broker.lifespan,
         description="生产使用 OIDC + HttpOnly Secure SameSite=Lax Cookie。仅 dev/test 且 ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true 可使用本地登录、X-Actor-Id 与沙箱撤权。写请求使用 Idempotency-Key。遇 409 请重读，428 需软预算审批。",
         docs_url=None,
@@ -137,6 +142,16 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     app.state.session_factory = factory
     app.state.broker = broker
     app.state.sandbox = sandbox
+    from .local_gitlab import LocalGitLab
+
+    app.state.pilot = (
+        LocalGitLab()
+        if sandbox
+        and os.getenv("ORCHESTRAIL_EXECUTION") == "true"
+        and os.getenv("ORCHESTRAIL_LOCAL_PILOT") == "true"
+        else None
+    )
+    factory.configure(info={"pilot": app.state.pilot})
     app.state.execution = os.getenv("ORCHESTRAIL_EXECUTION") == "true"
     install_errors(app)
 
@@ -153,9 +168,10 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     def health() -> s.Health:
         return dict(
             status="ok",
-            milestone="V2-2",
+            milestone="V2-3",
             mode="CONTROL_PLANE",
-            git_delivery_integration="BUILTIN_CONTROLLED_GIT_AND_GITLAB_API",
+            real_delivery_enabled=bool(app.state.pilot),
+            git_delivery_integration="builtin-git-cli+internal-gitlab-rest",
             external_mcp_required=False,
         )
 
@@ -173,9 +189,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 DecisionRow.owner_user_id == actor["id"],
                 TaskRevisionRow.task_id == TaskRow.id,
                 TaskRow.project_id.in_(
-                    select(ProjectRoleRow.project_id).filter_by(
-                        user_id=actor["id"], role="DEVELOPER"
-                    )
+                    select(ProjectRoleRow.project_id).filter_by(user_id=actor["id"], role="DEVELOPER")
                 ),
                 DecisionRow.revision_id == TaskRow.current_revision_id,
                 DecisionRow.run_id == TaskRow.active_run_id,
@@ -233,8 +247,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         if q:
             stmt = stmt.where(
                 allowed,
-                TaskRow.title.icontains(q, autoescape=True)
-                | TaskRow.id.icontains(q, autoescape=True),
+                TaskRow.title.icontains(q, autoescape=True) | TaskRow.id.icontains(q, autoescape=True),
             )
         total = db.scalar(select(func.count()).select_from(stmt.subquery()))
         result = []
@@ -329,17 +342,17 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             .order_by(ArtifactRow.id)
         )
         artifacts = [
-            {k: v for k, v in row.items() if v is not None}
-            for row in db.execute(evidence).mappings()
+            {k: v for k, v in row.items() if v is not None} for row in db.execute(evidence).mappings()
         ]
         projection = {}
         if app.state.execution:
             from .projections import detail as execution_detail
 
             projection = execution_detail(db, task, selected, editable, decisions)
+        extra = pilot_views.task_fields(db, task, selected, editable) if app.state.pilot else {}
         return dict(
             **projection,
-            task=dict(**vars(task), can_decide=editable, readonly_workspace_only=not editable),
+            task=dict(**vars(task), **extra, can_decide=editable, readonly_workspace_only=not editable),
             revision=versions[selected],
             current_revision=versions[task.current_revision_id],
             viewing_revision=versions[selected],
@@ -348,9 +361,14 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             runs=db.scalars(scoped(TaskRunRow).order_by(TaskRunRow.run_no.desc())).all(),
             open_decisions=decisions,
             artifacts=artifacts,
-            delivery_repositories=db.scalars(
-                scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)
-            ).all(),
+            delivery_repositories=list(
+                pilot_views.ledger_rows(
+                    db,
+                    actor,
+                    app.state.pilot,
+                    db.scalars(scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)),
+                )
+            ),
             **views.detail_fields(db, task, actor, selected, editable, decisions),
         )
 
@@ -427,12 +445,14 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         counts = Counter(r.repo_status for r in rows if r.mode == "REAL")
         return dict(
             actor=actor,
-            repositories=rows,
+            repositories=list(pilot_views.ledger_rows(db, actor, app.state.pilot, rows)),
             summary=dict(
                 pending_confirm=counts["PENDING"] + counts["PENDING_CONFIRM"],
-                unknown_reconcile=counts["UNKNOWN_RECONCILE"],
-                partial=counts["PARTIAL"],
-                verified_mr=counts["MR_VERIFIED"],
+                unknown_reconcile=counts["UNKNOWN_RECONCILE"]
+                + counts["WRITE_UNKNOWN"]
+                + counts["IN_FLIGHT"],
+                partial=counts["PARTIAL"] + counts["PUSHED"],
+                verified_mr=counts["MR_VERIFIED"] + counts["REUSED_MR"],
                 simulated=sum(r.mode == "SIMULATION" for r in rows),
             ),
         )
@@ -453,52 +473,24 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             emergency_halts=halts(db, p),
         )
 
-    from . import evidence, execution, simulation
+    from . import evidence, execution, simulation, pilot_views
 
     modules = [task_routes, plans, governance]
     if os.getenv("ORCHESTRAIL_EXECUTION") == "true":
-        modules.extend([execution, evidence, simulation])
+        from . import delivery_real, acceptance, execution_reads, impacts
+
+        modules.extend(
+            [execution, execution_reads, impacts, evidence, simulation, delivery_real, acceptance]
+        )
+    if sandbox and app.state.execution:
+        modules.append(pilot_views)
     for module in modules:
         app.include_router(module.router)
 
     if sandbox:
+        from .sandbox_access import install_access
 
-        @app.post("/v2/_sandbox/access", responses=responses(401, 403, 404, 409, 422))
-        def toggle(body: AccessToggleRequest, key: Key, actor: Actor, db: DB) -> AccessResult:
-            """仅沙箱：项目 OPS 可模拟授权与撤权。"""
-            task = db.get(TaskRow, body.task_id)
-            user = db.get(UserRow, body.user_id)
-            if (
-                not task
-                or not user
-                or task.org_id != actor["org_id"]
-                or user.org_id != actor["org_id"]
-            ):
-                fail(404)
-            if "OPS" not in roles(db, actor, task.project_id):
-                fail(403, "ROLE_FORBIDDEN")
-
-            changed = False
-
-            def change():
-                nonlocal changed
-                changed = True
-                db.merge(UserAccessRow(**body.model_dump()))
-
-            result = once(
-                db,
-                db.get(UserRow, actor["id"]),
-                key,
-                "access",
-                task.id,
-                body.model_dump_json(),
-                {"updated": True},
-                change,
-            )
-            if changed and not broker.pg:
-                broker.publish(task.id, user.id, revoke=body.revoked or not body.can_read_material)
-            return result
-
+        install_access(app, broker, Actor, DB)
     configure_schema(app, sandbox)
     return app
 

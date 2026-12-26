@@ -91,9 +91,7 @@ class Round(BaseModel):
     tested_commits_map: dict[str, str]
     tested_commits_hash: str
     lease_id: str
-    outcome_category: Literal[
-        "PASS", "ENV_INTERRUPTED", "FUNCTIONAL_FAILURE", "EVIDENCE_INCOMPLETE"
-    ]
+    outcome_category: Literal["PASS", "ENV_INTERRUPTED", "FUNCTIONAL_FAILURE", "EVIDENCE_INCOMPLETE"]
     env_retry_limit: Literal[1] = 1
     manual_code_edit: bool = False
     env_retry_count: int
@@ -144,7 +142,29 @@ class Review(BaseModel):
 
 class Repository(BaseModel):
     repo_key: str
-    action_kind: Literal["CREATE_MR", "PLANNED_NOOP"]
+    action_kind: Literal["CREATE_MR", "UPDATE_MR", "PLANNED_NOOP"]
+    source_branch: str | None = None
+    re_delivery_branch: (
+        Literal[
+            "INITIAL_CREATE",
+            "UPDATE_OPEN_MR",
+            "CREATE_AFTER_MERGED",
+            "CREATE_AFTER_CLOSED",
+            "BLOCKED_EXTERNAL_COMMITS",
+            "BLOCKED_UNKNOWN_OR_CONFLICT",
+            "REUSE_UNCHANGED_MR",
+        ]
+        | None
+    ) = None
+    previous_mr_url: str | None = None
+    external_commit_count: int | None = None
+    previous_mr_ref: str | None = None
+    previous_mr_state: str | None = None
+    expected_source_head_sha: str | None = None
+    remote_source_head_sha: str | None = None
+    current_target_head: str | None = None
+    has_acceptance_access: bool | None = None
+    blocking_code: str | None = None
     tested_commit: str
     target_branch: str
     frozen_target_head: str
@@ -159,6 +179,10 @@ class SimulatedRepo(Repository):
 
 
 class Preflight(BaseModel):
+    approval_ttl_seconds: int | None = None
+    no_auto_merge_notice: str | None = None
+    reused_checks_from_stop_or_expiry: bool = False
+    previous_delivery_context: dict[str, str] | None = None
     task_id: str
     revision_id: str
     run_id: str
@@ -286,10 +310,18 @@ class LostNode(BaseModel):
 
 
 class Closure(BaseModel):
-    kind: Literal["PLANNED_NOOP", "CANCELLED", "FAILED", "SIMULATED"]
+    kind: Literal[
+        "PLANNED_NOOP",
+        "CANCELLED",
+        "FAILED",
+        "SIMULATED",
+        "COMPLETED",
+        "ACCEPTANCE_ABANDONED",
+        "PARTIAL_TERMINATED",
+    ]
     reason: str
     closed_at: datetime
-    counts_as_success: Literal[False]
+    counts_as_success: bool
 
 
 class ExecutionControl(BaseModel):

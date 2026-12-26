@@ -195,7 +195,8 @@ def serve(lease, files):
                 return self.send_error(404)
             self.send_response(200)
             self.send_header(
-                "Content-Type", "application/json" if self.path == "/api/order" else "text/html"
+                "Content-Type",
+                "application/json" if self.path.startswith("/api/order") else "text/html",
             )
             self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
             self.end_headers()
@@ -235,10 +236,7 @@ def probe(url):
         clean.set_content("<h1>Order</h1><output>" + ("paid" if ok else "mismatch") + "</output>")
         try:
             trusted = (
-                (TEMPLATE / "shop-web" / "index.html")
-                .read_text()
-                .strip()
-                .replace("pending", "paid")
+                (TEMPLATE / "shop-web" / "index.html").read_text().strip().replace("pending", "paid")
             )
             shot = (
                 page.screenshot()

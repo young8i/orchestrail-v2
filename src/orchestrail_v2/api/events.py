@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from orchestrail_v2.persistence.models import DecisionRow, TaskTimelineEventRow, utcnow
 
-from .auth import assert_task_read_access, authenticate
+from .auth import assert_task_read_access, authenticate, roles
 from .schemas import SSE_DATA
 
 
@@ -78,6 +78,8 @@ class InvalidationBroker:
             with factory() as db:
                 actor = authenticate(db, token, dev_user, sandbox=sandbox)
                 task, owner = assert_task_read_access(db, actor, task_id)
+                if owner and "DEVELOPER" not in roles(db, actor, task.project_id):
+                    raise HTTPException(403)
                 rows = db.scalars(
                     select(TaskTimelineEventRow)
                     .where(
@@ -124,6 +126,22 @@ class InvalidationBroker:
                         yield invalidation(task_id)
                         return
                     cursor = row.task_sequence
+                    if (
+                        row.notice
+                        and row.notice["event"] in ("delivery_repo_updated", "acceptance_lease_updated")
+                        and todos
+                    ):
+                        prefix = "del" if row.notice["event"] == "delivery_repo_updated" else "lease"
+                        yield frame(
+                            f"{prefix}-{row.id}",
+                            row.notice["event"],
+                            task_id=task_id,
+                            **row.notice["data"],
+                        )
+                        # Advance the numeric cursor only after delivery of the notification.
+                        if sub.revoked:
+                            yield invalidation(task_id)
+                            return
                     # Never copy arbitrary event titles or tags into the stream.
                     tag = row.tag if row.tag in {"失败", "复测", "审查", "已交付"} else "更新"
                     yield frame(

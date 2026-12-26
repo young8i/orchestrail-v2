@@ -48,12 +48,18 @@ class BuiltinGitLabDeliveryService:
     def _verify_exact_local_head(self, worktree_path: str, expected_sha: str) -> str:
         proc = subprocess.run(
             ["git", "-C", worktree_path, "rev-parse", "HEAD"],
+            env={
+                "PATH": os.environ["PATH"],
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_ALLOW_PROTOCOL": "",
+            },
             capture_output=True,
             text=True,
             check=False,
         )
         if proc.returncode != 0:
-            raise DeliverySafetyError(f"无法读取工作区 HEAD: {proc.stderr.strip()}")
+            raise DeliverySafetyError("无法读取工作区 HEAD")
         actual_sha = proc.stdout.strip()
         if actual_sha != expected_sha:
             raise DeliverySafetyError(
@@ -73,6 +79,12 @@ class BuiltinGitLabDeliveryService:
         if source_branch.startswith("+") or ":" in source_branch:
             raise DeliverySafetyError("非法分支名：禁止强制 refspec 覆盖")
 
+        if (
+            not Path(remote_url).is_absolute()
+            or Path(remote_url).resolve() != Path(remote_url)
+            or not (Path(remote_url) / "HEAD").is_file()
+        ):
+            raise DeliverySafetyError("仅允许本地裸仓")
         username, token = self._credential_provider(repo_key)
         askpass_fd, askpass_path = tempfile.mkstemp(prefix="orchestrail-askpass-", suffix=".sh")
         try:
@@ -86,7 +98,9 @@ class BuiltinGitLabDeliveryService:
 
             env = {
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                "HOME": os.environ.get("HOME", ""),
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_ALLOW_PROTOCOL": "file",
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_ASKPASS": askpass_path,
                 "ORCHESTRAIL_GIT_USER": username,
@@ -95,15 +109,29 @@ class BuiltinGitLabDeliveryService:
             # 显式使用精确 SHA:refs/heads/<branch> 非强推，避免依赖本地分支名漂移或隐式配置
             refspec = f"{commit_sha}:refs/heads/{source_branch}"
             proc = subprocess.run(
-                ["git", "-C", worktree_path, "push", "--porcelain", remote_url, refspec],
+                [
+                    "git",
+                    "-C",
+                    worktree_path,
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "push.followTags=false",
+                    "-c",
+                    "push.recurseSubmodules=no",
+                    "push",
+                    "--porcelain",
+                    remote_url,
+                    refspec,
+                ],
                 env=env,
+                timeout=30,
                 capture_output=True,
                 text=True,
                 check=False,
             )
             if proc.returncode != 0:
-                safe_err = proc.stderr.replace(token, "***") if token else proc.stderr
-                raise DeliverySafetyError(f"受控 Git 推送失败: {safe_err.strip()}")
+                raise DeliverySafetyError("受控 Git 推送失败")
         finally:
             Path(askpass_path).unlink(missing_ok=True)
 
@@ -148,10 +176,57 @@ class BuiltinGitLabDeliveryService:
         resp.raise_for_status()
         return list(resp.json())
 
-    def upsert_mr(self, req: RepoDeliveryRequest) -> RepoDeliveryResult:
+    def member_can_push(self, project, user, *, repo_key):
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/members/all/{quote(user, safe='')}"
+        resp = self._http.get(url, headers=self._gitlab_headers(repo_key))
+        resp.raise_for_status()
+        return resp.json().get("can_push") is True
+
+    def commit_history(self, project, start, end, *, repo_key):
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/repository/compare"
+        resp = self._http.get(
+            url, headers=self._gitlab_headers(repo_key), params={"from": start, "to": end}
+        )
+        resp.raise_for_status()
+        return resp.json()["commits"]
+
+    def fetch_branch_head(self, project, branch, *, repo_key):
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/repository/branches/{quote(branch, safe='')}"
+        response = self._http.get(url, headers=self._gitlab_headers(repo_key))
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()["commit"]["id"]
+
+    def inspect_previous_mr(self, project, branch, *, repo_key):
+        url = f"{self._gitlab_base_url}/api/v4/projects/{quote(project, safe='')}/merge_requests"
+        response = self._http.get(
+            url, headers=self._gitlab_headers(repo_key), params={"source_branch": branch}
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def upsert_mr(self, req: RepoDeliveryRequest, *, previous=None) -> RepoDeliveryResult:
         if req.mode != DeliveryMode.REAL:
             raise DeliverySafetyError("BuiltinGitLabDeliveryService 仅接受 REAL 模式请求")
         existing = self._list_open_mrs(req)
+        if previous:
+            if (
+                len(existing) != 1
+                or f"!{existing[0]['iid']}" != previous
+                or existing[0]["sha"] != req.tested_commit_sha
+            ):
+                raise DeliverySafetyError("原 MR 已变化")
+            url = f"{self._gitlab_base_url}/api/v4/projects/{quote(req.gitlab_project_path, safe='')}/merge_requests/{existing[0]['iid']}"
+            response = self._http.put(
+                url,
+                headers=self._gitlab_headers(req.repo_key),
+                json=dict(title=req.mr_title, description=req.mr_description),
+            )
+            response.raise_for_status()
+            from dataclasses import replace
+
+            return replace(self.reconcile_repo(req), real_remote_writes=1)
         if len(existing) == 1:
             mr = existing[0]
             if mr.get("sha") == req.tested_commit_sha:
@@ -222,7 +297,7 @@ class BuiltinGitLabDeliveryService:
         """写入超时或响应丢失时执行只读远端对账，绝不主动重推或新建 MR。"""
         existing = self._list_open_mrs(req)
         matched = [m for m in existing if m.get("sha") == req.tested_commit_sha]
-        if len(matched) == 1:
+        if len(existing) == len(matched) == 1:
             mr = matched[0]
             return RepoDeliveryResult(
                 repo_key=req.repo_key,
@@ -247,7 +322,9 @@ class BuiltinGitLabDeliveryService:
             real_remote_writes=0,
         )
 
-    def fetch_mr_observation(self, gitlab_project_path: str, mr_iid: int, *, repo_key: str = "default") -> dict[str, str]:
+    def fetch_mr_observation(
+        self, gitlab_project_path: str, mr_iid: int, *, repo_key: str = "default"
+    ) -> dict[str, str]:
         encoded_proj = quote(gitlab_project_path, safe="")
         url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests/{mr_iid}"
         resp = self._http.get(url, headers=self._gitlab_headers(repo_key))

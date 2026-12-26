@@ -1,3 +1,125 @@
+# V2-3 Wave 3A 后端联调与本地验收
+
+以 [OpenAPI 2.3](openapi.json) 的 `x-wave3a`、`x-error-codes`、事件接口的 `x-sse-events` 和[试点契约](../docs/architecture/api-contract-v2-3-pilot.md)为准。下方 Wave 2 及更早章节只说明旧模式。
+
+## 隔离演练
+
+在后端根目录使用 Python 3.12、uv、Git、本机 Chrome。两条批处理各自创建全新临时目录、SQLite、模板仓、裸仓和证据，结束自动清理。常驻模式绑定回环地址，自动推进 Worker，Ctrl+C 清理，再运行即重置。
+
+```sh
+uv sync --locked
+uv run python -m sandbox_demo --pilot
+uv run python -m sandbox_demo --pilot --single
+uv run python -m sandbox_demo --pilot --serve --port 8012
+```
+
+常驻模式连续两次健康检查 200，退出后临时目录已清理。双仓实测 COMPLETED，2 次本地 push 和 2 次 Fake MR 写入。单仓 COMPLETED，各 1 次。去掉 `--pilot` 可跑原 SIMULATION，远端写入为零，不进入验收，不计成功。任务提交时明确选定 delivery_mode，未启用试点的 REAL 请求阻断，不能自动换模式。
+
+启动器设置 `ORCHESTRAIL_ENV=dev`、`ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true`、`ORCHESTRAIL_EXECUTION=true`、`ORCHESTRAIL_LOCAL_PILOT=true`、临时 `ORCHESTRAIL_LAB` 和 `ORCHESTRAIL_DATABASE_URL`，移除 Docker 镜像及 MinIO 开关。只支持隔离 dev/test，数据库限临时 SQLite 或本地 Unix socket PG。检查 GET /v2/health 的 real_delivery_enabled 及 GET /v2/me 的 capabilities.real_delivery_pilot_projects，示例项目 mall-core。POST /v2/auth/login 传 `{"user_id":"wang"}` 和 Idempotency-Key，预览和同源 GET /v2/_sandbox/mrs/{delivery_id}/{repo_key} 需携带本人会话，后者展示只读 JSON。X-Actor-Id 仅用于沙箱测试。
+
+D1、D2 在进程内用 MockTransport 处理 GitLab REST，磁盘保留模拟 MR 状态供重启对账。Git 仅允许 file 协议及隔离裸仓，GIT_ASKPASS 在进程环境取得合成值，项目专用范围仅 write_repository 和 api，仍逐次核实本人、仓权限、策略与目标 Head。文件传输不会触发真实 HTTPS 询密。D3 后续依次验证内网 GitLab、Docker、MinIO、Temporal 与 OIDC，本期均未联通。演练用确定性订单样例、独立规则审查与回环预览，未跑生产数据库、多实例部署、前端浏览器联调或真实项目观察期。
+
+## 联调顺序及版本
+
+下表 T 表示 `/v2/tasks/{task_id}`，D 表示 `T/deliveries/{delivery_id}`，V 代表请求字段 `expected_state_version`。所有 POST 都带 Idempotency-Key，同一请求重放沿用原键，改变内容或版本另起键。resolve 统一 POST `/v2/decisions/{decision_id}/resolve`，带 V、expected_todo_version、action，按动作补顶层 reason 和 payload。用本人当前任务、当前交付和所属仓的服务端 ID。
+
+| 请求或待办 | 输入与处理 |
+|---|---|
+| POST T/delivery-preflight | {} 回读，带 V 可重新预检。核对 ready、blocking_items、repositories、decision_id、preflight_id、binding_hash。全仓无需改动走 NOOP_CLOSE_CONFIRM 的 CONFIRM_NOOP_CLOSE。 |
+| DELIVERY_CONFIRM_REAL | CONFIRM_REAL_DELIVERY 带 payload={preflight_id,binding_hash}。返回 202，记录 delivery_id、state_version、approved_at、expires_at。RETURN_TO_FIX 或 CANCEL_DELIVERY 要填 reason。 |
+| POST T/deliveries/execute | V 用确认回执的 state_version，另传 decision_id、preflight_id、binding_hash。批准至多 24h，每次写前复核。200 全部核实进入 WAITING_ACCEPTANCE，202 部分结果按仓处理。补缺仅显式 resume_missing_only=true，可给 repo_keys。 |
+| POST D/stop | V、reason。仅首写前可 STOPPED_BEFORE_WRITE，重新预检后重新批准。 |
+| POST D/repos/{repo_key}/reconcile | V。只读核实，MR_VERIFIED 已成功，UNKNOWN_BLOCKED 继续锁定，CONFIRMED_NOT_APPLIED 允许本人确认补缺。PUSHED 只补 MR。 |
+| POST D/terminate-partial | V、reason、acknowledged_legacy_mrs 数组（每项 repo_key、mr_ref）、followup_plan。保留分支和 MR，不计成功。 |
+| POST D/refresh-merge-status | {} 或 repo_keys。只读返回 {delivery_id,repositories,operation_id}，失败展示 UNKNOWN 和 last_verified_at。 |
+| GET T/acceptance-workspace | 用 acceptance_decision_id、acceptance_todo_version、state_version，核对 can_submit_acceptance、access_checks、preview_service、test_report_summary、review_summary、repositories、overdue_status。 |
+| POST T/acceptance-service/restart | V、previous_lease_id。D4 用原 snapshot_manifest_ref 校验受测提交、配置和数据，健康检查通过后重新计 24h。waiting_since 按上海自然日第 2、5、10 日提醒，第 10 日逾期，重启不重置。 |
+| ACCEPTANCE_DECIDE | ACCEPT_PASS 可带 payload.acceptance_note。REJECT_RETURN 的 payload 必填 failed_ac_ids、repro_steps、expected_behavior、actual_behavior、updated_testcases（每项 id、ac_id、title、steps 数组、expected_result），原版全量复测、独立重审再确认。ABANDON_ACCEPTANCE 填 reason，payload 带 acknowledged_legacy_mrs、followup_plan。 |
+| POST T/reopen | V、reason、reopen_mode。FIX_ORIGINAL_REVISION 修复原版，NEW_REVISION 还需 new_revision_goal、new_acceptance_criteria（每项 id、title、expected）。有未合并依赖须传 unmerged_mr_dependency_ack={acknowledged:true,strategy,note}。 |
+| GET T/retention | D5 默认结案后本人可读 90 天，审计保留 365 天。读取 user_access_until、audit_retain_until、audit_hold 和 policy_source，Worker 在审计期限结束且无保全时清理到期脱敏对象。 |
+
+## 增量通知与错误恢复
+
+GET T/events 仅用数字 timeline_event 的 id 更新 Last-Event-ID。两类无正文通知示例如下，id 后缀为时间线记录 ID。
+
+```text
+id: del-a173
+event: delivery_repo_updated
+data: {"task_id":"t1","delivery_id":"d1","repo_key":"shop-web","repo_status":"MR_VERIFIED","delivery_status":"IN_PROGRESS","state_version":13}
+
+id: lease-b126
+event: acceptance_lease_updated
+data: {"task_id":"t1","lease_id":"l1","status":"STOPPED_EXPIRED","ready_at":"2026-12-25T02:00:00+00:00","expires_at":"2026-12-26T02:00:00+00:00"}
+
+```
+
+每帧后面才发对应数字时间线帧。中途断线可重放通知，按 ID 去重并重取任务详情、验收区，禁止借刷新自动写入。permission_invalidated 或权限错误立即遮蔽，断线禁提交，恢复后重新鉴权、读取版本。两类帧不带证据、地址、原因或凭据。
+
+解析 error.code、message、operation_id、details、retryable。以下错误不应自动重放写请求。
+
+| HTTP | error.code | 前端操作 |
+|---|---|---|
+|403|ACCEPTANCE_ACCESS_MISSING|隐藏受限链接并禁用验收，权限恢复后重查|
+|403|REOPEN_PERMISSION_DENIED|禁用重开|
+|403|EVIDENCE_RETENTION_EXPIRED|移除缓存的证据及入口|
+|409|APPROVAL_EXPIRED_24H|先核实已写部分，重新预检、确认|
+|409|TARGET_BRANCH_ADVANCED|展示基线变化，重新验证|
+|409|STOP_REQUIRES_RECONCILIATION|禁止宣称未写，进入对账|
+|409|PARTIAL_DELIVERY_UNRECONCILED|未知仓逐一核对后再补缺或终止|
+|409|PREVIOUS_MR_EXTERNAL_COMMITS|保留他人提交，暂停交付|
+|409|PREVIOUS_MR_STATE_UNKNOWN|只读复核原 MR|
+|422|REAL_DELIVERY_NOT_ENABLED|检查项目能力，保持原模式|
+|422|DELIVERY_RESULT_UNKNOWN|锁住后续写，展示 WRITE_UNKNOWN 和对账入口|
+|422|ACCEPTANCE_MR_NOT_VERIFIED|阻断验收，核实全部必要 MR|
+|422|SNAPSHOT_RESTORE_UNAVAILABLE|展示缺失项，禁止换版本或换用共享库|
+|422|UNMERGED_MR_DEPENDENCY_REQUIRED|提示本人明确依赖策略及说明|
+
+## 812d4f8 对照
+
+只读核对前端 812d4f8de5f675c0d14444058651efed629696b8 的请求封装、类型、组件、事件流与 live 脚本。路径一致，四个 D 操作都要 delivery_id。仍需前端处理以下差异。
+
+- RealDeliveryConfirmPanel.tsx 在 resolve 后仍传预检版本，可能触发版本冲突。应使用确认响应版本，缺少待办时先刷新，禁止跳过确认直接 execute。
+- DeliveryPreflightPanel.tsx 的 PRE-ACTIVE 占位值无效。刷新后从 task.active_delivery_id、delivery_decision_id、delivery_preflight_id、delivery_binding_hash、approval_expires_at 恢复，按当前交付过滤 delivery_repositories。
+- PartialDeliveryRecoveryCard.tsx 需将 IN_FLIGHT 当作待核对，PUSHED 作为只缺 MR 处理。刷新合并状态读取对象中的 repositories。沙箱链接需要同源会话。
+
+在后端根目录执行 `export LIVE_BACKEND_DIR="$PWD"`，同一 shell 转到已有 812d4f8 前端的 frontend 目录，依赖齐备后运行下列命令。此处仅核对脚本，未运行前端。
+
+```sh
+env -u ORCHESTRAIL_DOCKER_IMAGE -u ORCHESTRAIL_MINIO ORCHESTRAIL_LOCAL_PILOT=true npm run test:e2e:live
+```
+
+脚本自行设置 dev、沙箱认证、执行面、临时库和 LAB，启动回环 API 18123、Vite 14174（VITE_API_TARGET 指向 API）并按需运行 Worker，无需并行启动 8012。现有四条 live 场景含模拟交付、隔离和失效，不能代替 REAL 完整联调。
+
+## G3A 复验索引
+
+[场景原文](../docs/product/review-scenarios.md) 对应 [交付集成](../tests/test_wave3_delivery.py)、[验收集成](../tests/test_wave3_acceptance.py)、[契约与边界](../tests/test_wave3_contract.py)。集成使用 SQLite 和非 root 的临时 PostgreSQL 16.16，旧记录升级、降至 0003、再升 0004 及模型比对见 [PG 夹具](../tests/conftest.py)。降级验证限兼容旧数据，已有真实写入的记录无法满足旧零写入约束。
+
+| 场景 | 测试函数与可观察结果 |
+|---|---|
+| S25、S54–57 | test_exact_approval_boundary、test_stop_expiry_drift、test_stop_race、test_push_timeout_and_expired_partial，24h 前 1 微秒与到点、停止与首写竞争、复用检查、保护策略和目标漂移 |
+| S26–27、S58–59 | test_lost_receipt_and_recovery、test_absent_and_partial、test_process_crash_after_mr、test_concurrent，查裸仓 ref、MR 文件与 REST 次数，独立子进程在 MR 落盘后退出，对账无写入 |
+| S28、S32、S52–53 | test_noop_abandon_and_new_revision、test_cancel_and_noop、test_stop_expiry_drift，单仓变更、无改动、旧待办失效与先确认后取消 |
+| S29–30、S61 | test_roundtrip、test_access_clock_evidence、test_cross_task_and_halt，逐仓 SHA、本人权限、混合 SSE 续传、停服后同提交同订单数据、共享库及损坏清单阻断、提醒、90/365 天期限和保全清理 |
+| S31、S60 | test_redelivery，第二页订单、全量复测及独立重审，开放 MR 用 PUT，已合并或已关闭新建，外部提交阻断并核对引用未变 |
+| S62–63 | test_late_service_ready 模拟健康检查晚 1h，就绪后 24h 到期。test_roundtrip 验收后原版重开并核对未合并依赖 |
+| 契约与模式 | test_pilot_contract 校验 11 条路径、14 个错误码分组和写入键。原 [Wave 2 测试](../tests/test_wave2.py) 继续验证 SIMULATION |
+
+本地样本中 V2-038 四项触发均为 0。越权写入 0，非本人、撤权、过宽范围、紧急停用时 push 与 Fake 写请求均为空且 ref 不变。重复写入 0，并发双请求仅两次不同 push、每仓一个 MR，丢回执与进程退出后对账写入 0。过期批准生效 0，到点拒绝且无新增引用。关键证据泄露 0，检查合成凭据在响应、SSE、日志、审计和磁盘中的出现次数，核对无权地址遮蔽与证据到期清理。此结论限本地故障注入和样本，未覆盖真实网络、生产凭据或 V2-038 试点观察期。
+
+```sh
+uv sync --locked
+uv lock --check
+uv run ruff check src tests
+uv run pytest -qs
+for i in 1 2; do
+  uv run python -m orchestrail_v2.api.export
+  shasum -a 256 contracts/openapi.json
+done
+git show HEAD:contracts/openapi.json | shasum -a 256
+```
+
+本地门禁通过，uv 同步和锁检查、Ruff 均成功，pytest 112 通过（原 76 项与新增 36 项）、零跳过，耗时 455.33 秒，Starlette 和 Authlib 各有一条弃用警告。完整测试收集后追加的损坏快照及留存期断言已单独在 SQLite、PG16 复跑，2 项通过。OpenAPI 两次导出 SHA-256 均为 `28e41d0224f6d7e9672eda29b75d8c970d3c7fbeec4859c9ac0e9bd955802212`。
+
 # V2-2 Wave 2 后端联调
 
 [OpenAPI 契约](openapi.json) 随导出显式启用 Wave 2。默认进程保留 Wave 1 路由集。执行面需要 `ORCHESTRAIL_EXECUTION=true`，建议先用以下临时沙箱。所有联调只使用本机临时库和无 remote 的模板仓。不要配置业务 Git 凭据或共享服务。
@@ -18,7 +140,7 @@ uv run python -m sandbox_demo --serve --port 8012
 
 ### 分进程和依赖选项
 
-API 和 Worker 共用下方临时 PG16 的变量以及同一个新建的 `ORCHESTRAIL_LAB` 目录。PG16 已有 0002 的隔离副本运行 `uv run alembic upgrade head` 升至 0003。SQLite 请创建新库。不要并行运行两种执行器。
+API 和 Worker 共用下方临时 PG16 的变量以及同一个新建的 `ORCHESTRAIL_LAB` 目录。PG16 已有 0002 的隔离副本运行 `uv run alembic upgrade head` 升至 0004。SQLite 请创建新库。不要并行运行两种执行器。
 
 ```sh
 export ORCHESTRAIL_ENV=dev ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true ORCHESTRAIL_EXECUTION=true
@@ -48,7 +170,7 @@ uv run uvicorn orchestrail_v2.api.app:app --host 127.0.0.1 --port 8012
 | POST /runs/{run_id}/safe-stop-verify | 仅 can_verify_ops_safe_stop 的独立 OPS 提交 no_external_write_verified=true、termination_evidence_ref、verification_note，缺证据 422 SAFE_STOP_EVIDENCE_REQUIRED。不会自动重做。 |
 | GET /test-reports 和 /reviews | 按 Run 展开 rounds，含 tested_commits_map、lease_id、ac_results、env_retry_count、counts_against_fix_limit 和 outcome_category。环境最多自动重试一次，补证不扣次，FIX_ROUNDS_EXHAUSTED 后禁止自动改码。GET /preview/{lease_id}/ 或 /api/order 仅本人可访问原版本。 |
 | POST /reviews/{review_id}/objections | items 每项提交 issue_id、facts、testcase_ref、rationale。只接受当前阻断项。独立复审未通过时 422 INDEPENDENT_REVIEW_INCOMPLETE。 |
-| POST /delivery-preflight | 整单检查通过后出现 DELIVERY_CONFIRM_SIMULATION，回读 decision_id、preflight_id、binding_hash、state_version、expires_at 和 repositories。绑定版本、冻结策略、逐仓 SHA 与目标 Head、检查、报告、独立审查和栅栏。REAL 返回 ready=false。 |
+| POST /delivery-preflight | 整单检查通过后出现 DELIVERY_CONFIRM_SIMULATION，回读 decision_id、preflight_id、binding_hash、state_version、expires_at 和 repositories。绑定版本、冻结策略、逐仓 SHA 与目标 Head、检查、报告、独立审查和栅栏。REAL 见上方试点门禁。 |
 | POST /deliveries/simulate | 传 expected_state_version、decision_id、preflight_id、binding_hash。漂移 409 APPROVAL_BINDING_INVALIDATED。成功仅指模拟完成，固定 mode=SIMULATION、real_remote_writes=0、can_enter_acceptance=false、counts_as_success=false，MR 字段为空。 |
 
 普通截图通过 GET `/v2/evidence/{artifact_id}` 获取。独立安全员通过 GET `/v2/quarantine` 查项目内待复查材料，通过 GET `/v2/quarantine/{artifact_id}?copy=true` 核对副本。GET `/v2/quarantine/{artifact_id}` 只允许独立安全员，返回 JSON、no-store、CSP sandbox、X-Download-Options 和 X-Step-Id（URL 编码）、X-Tested-Commits-Hash、X-Replacement-Artifact-Id。禁止渲染为 HTML 或提供下载操作。POST 同路径追加 `/verify-copy`，传 replacement_artifact_id、step_id、tested_commits_hash、passed、review_note。本人或开发者收到 403 QUARANTINE_OWNER_FORBIDDEN。缺证据阻塞 422 QUARANTINE_EVIDENCE_BLOCKED。治理审计接口仅返回元数据。
@@ -112,7 +234,7 @@ PG16 测试要求非 root 且 initdb、pg_ctl 在 PATH。测试只使用自建�
 
 [openapi.json](openapi.json) 包含通用接口、沙箱专用接口及配置 OIDC 后的登录入口。用 `uv sync --locked` 安装，再从仓库根目录运行 `uv run python -m orchestrail_v2.api.export`。导出使用内存 SQLite，不连接部署数据库。读接口使用 Cookie，前端通过同源代理访问 `/v2`，关闭 SSE 代理缓冲。
 
-生产由反代或静态服务器托管 `frontend/dist`，客户端路由回退到该目录的 index.html。FastAPI 不再提供演示页，所有 `/v2/` 请求均转发到 API，不对 API 做页面回退。导出两次后可用 `shasum -a 256 contracts/openapi.json` 比较。前端从此文件重新生成 TS 类型，按 `GET /v2/me` 的 `milestone=V2-2`、能力、任务详情的动作和待办类型共同判断按钮。
+生产由反代或静态服务器托管 `frontend/dist`，客户端路由回退到该目录的 index.html。FastAPI 不再提供演示页，所有 `/v2/` 请求均转发到 API，不对 API 做页面回退。导出两次后可用 `shasum -a 256 contracts/openapi.json` 比较。前端从此文件重新生成 TS 类型，按 `GET /v2/me` 的 `milestone=V2-3`、能力、任务详情的动作和待办类型共同判断按钮。
 
 ## 从零启动
 
@@ -136,7 +258,7 @@ pg_ctl -D "$root/data" -m fast -w stop
 unset ORCHESTRAIL_DATABASE_URL
 ```
 
-Wave 0 的 PG16 库从 0001 执行 `uv run alembic upgrade head` 到 0003。旧样例库无核定基线时会报 project_environment，请在全新临时集群联调。生产使用 PG16 库，设置 `ORCHESTRAIL_ENV=production` 和 `ORCHESTRAIL_DATABASE_URL=postgresql+psycopg://…`，先执行相同的迁移命令，再启动应用。直接连接 PG 或使用会话池以支持 LISTEN。迁移 0001 从空库建表，不自动接管旧 SQLite 样例库。生产不会写入样例。未配置登录时仅健康检查公开。
+Wave 0 的 PG16 库从 0001 执行 `uv run alembic upgrade head` 到 0004。旧样例库无核定基线时会报 project_environment，请在全新临时集群联调。生产使用 PG16 库，设置 `ORCHESTRAIL_ENV=production` 和 `ORCHESTRAIL_DATABASE_URL=postgresql+psycopg://…`，先执行相同的迁移命令，再启动应用。直接连接 PG 或使用会话池以支持 LISTEN。迁移 0001 从空库建表，不自动接管旧 SQLite 样例库。生产不会写入样例。未配置登录时仅健康检查公开。
 
 OIDC 需提供同前缀 `ORCHESTRAIL_OIDC_` 下的 `ISSUER`、`CLIENT_ID`、`CLIENT_SECRET`、`STATE_SECRET`（各进程共享的至少 32 字符随机密钥）和 `CALLBACK_URL`（HTTPS，路径 `/v2/auth/oidc/callback`）。预先在 users 绑定 oidc_issuer 与 oidc_subject，在 project_roles 配置项目成员角色，在 user_access 单独配置材料读权。浏览器导航到 `GET /v2/auth/oidc/start`，回调成功签发 8 小时 HttpOnly、SameSite=Lax、Secure Cookie `orchestrail_session`，路径为 `/v2`。服务端检查过期和撤销。生产及预发忽略 X-Actor-Id，沙箱登录、授权路由不注册。
 
@@ -206,7 +328,7 @@ PY
 
 - 创建返回 201 和稳定 task_id、revision_id、state_version=1。PATCH 同一任务传 expected_state_version 和变更字段。手工来源按 system、space、kind、external_id 四项精确匹配，POST `/v2/tasks/{id}/sources/check-duplicates` 返回有权查看的其他任务数组。存在同源时用 split_from_task_id 和 split_reason 显式拆单，可在 PATCH 补齐。无外部查询。
 - 提交返回 202 和 run_id、state_version、pinned_policy_release_id、workflow_release_id、operation_id。首次规划前固定策略 ID 为空字符串。项目 repos_json 中每个 READY 仓需配置已核定 baseline，仅联调仓不进入确认范围。沙箱基线是示例标识。未进入规划的草稿按项目 readiness 查看最新检查项。
-- 本地沙箱在提交、重拟和切版后运行一次 `ORCHESTRAIL_ENV=dev ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true uv run python -m orchestrail_v2.api.outbox` 即可处理待投递的 PLAN。它用目标、退回意见和验收条件生成确定性方案与用例，真实规划器未接入。重新 GET 详情获取最新版本和待办，不能直接使用提交回执中的旧版本。POST resolve 返回 202、resolution_id 和 ACCEPTED，仅表示控制面接受。DEVELOP 留在 Outbox，本地 dispatch 只能生成零写入回执。Wave 2 接入 Receiver.accept 时必须按 command_key 持久去重并返回 command_key 与 workflow_exec_id，写仓仍需单独核验授权。REAL 只记录意向，未开放真实交付。
+- 本地沙箱在提交、重拟和切版后运行一次 `ORCHESTRAIL_ENV=dev ORCHESTRAIL_ALLOW_SANDBOX_AUTH=true uv run python -m orchestrail_v2.api.outbox` 即可处理待投递的 PLAN。它用目标、退回意见和验收条件生成确定性方案与用例，真实规划器未接入。重新 GET 详情获取最新版本和待办，不能直接使用提交回执中的旧版本。POST resolve 返回 202、resolution_id 和 ACCEPTED，仅表示控制面接受。DEVELOP 留在 Outbox，本地 dispatch 只能生成零写入回执。Wave 2 接入 Receiver.accept 时必须按 command_key 持久去重并返回 command_key 与 workflow_exec_id，写仓仍需单独核验授权。仅 Wave 1 模式下 REAL 只记录意向。
 - PUT `/v2/tasks/{id}/plans/{plan_id}/testcases` 传两个 expected 版本与完整 testcases，可选 plan 文本用于一并编辑方案。返回新 plan_version_id、testcase_digest 和两个新版本。REJECT_REPLAN 传 reason、省略 payload。按 plan_versions 的 run_id 和 plan_no 比对历史。首确后用 runs 中 approved_plan_id 调用 POST 同前缀的 steps-supplement，传 expected_state_version、reason 和 changed_testcases 数组（仅 id、steps），按 changed_ids 展示变化用例，新的局部待办仅传两个版本和 CONFIRM 或 CANCEL。
 - PUT `/v2/tasks/{id}/next-revision-draft` 传 goal、acceptance_criteria、可选 change_reason，建议带 expected_state_version。保存不改任务版本，不撤待办，详情 next_revision_draft 回显。正式切版按提交格式传 SWITCH_NEW_REVISION。新需求从核定基线重新规划，GET 详情加 revision_id 查看历史。仅控制面未绑定执行器的活动 Run 可以当场安全结束，其他活动执行返回 ACTIVE_RUN_CONFLICT。
 

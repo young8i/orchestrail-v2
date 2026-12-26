@@ -21,6 +21,7 @@ class User(BaseModel):
 
 
 class Capabilities(BaseModel):
+    real_delivery_pilot_projects: list[str] = []
     can_create_task: bool
     can_manage_project_policy: bool
     can_trigger_emergency_halt: bool
@@ -33,13 +34,14 @@ class Me(BaseModel):
     user: User
     roles: list[str]
     capabilities: Capabilities
-    milestone: Literal["V2-2"]
+    milestone: Literal["V2-3"]
     server_time: Timestamp
 
 
 class Health(BaseModel):
+    real_delivery_enabled: bool
     status: str
-    milestone: Literal["V2-2"]
+    milestone: Literal["V2-3"]
     mode: Literal["CONTROL_PLANE"]
     git_delivery_integration: str
     external_mcp_required: Literal[False]
@@ -104,6 +106,15 @@ class Tasks(BaseModel):
 
 
 class ViewedTask(Task):
+    closure_state: str | None = None
+    active_delivery_id: str | None = None
+    delivery_status: str | None = None
+    approval_expires_at: str | None = None
+    delivery_decision_id: str | None = None
+    delivery_preflight_id: str | None = None
+    delivery_binding_hash: str | None = None
+    is_overdue: bool | None = None
+    overdue_days: int | None = None
     can_decide: bool
     readonly_workspace_only: bool
     active_run_id: str | None
@@ -163,6 +174,17 @@ class Artifact(BaseModel):
 
 
 class Repository(BaseModel):
+    source_branch: str | None = None
+    frozen_target_head: str | None = None
+    previous_mr_ref: str | None = None
+    previous_mr_state: str | None = None
+    expected_source_head_sha: str | None = None
+    remote_source_head_sha: str | None = None
+    owner_can_access_mr: bool | None = None
+    observed_at: str | None = None
+    last_verified_at: str | None = None
+    re_delivery_branch: str | None = None
+    delivery_status: str | None = None
     task_id: str
     delivery_id: str
     mode: Literal["SIMULATION", "REAL"]
@@ -287,7 +309,26 @@ class PermissionInvalidatedData(BaseModel):
     occurred_at: Timestamp
 
 
+class RepoNotification(BaseModel):
+    task_id: str
+    delivery_id: str
+    repo_key: str
+    repo_status: str
+    delivery_status: str
+    state_version: int
+
+
+class LeaseNotification(BaseModel):
+    task_id: str
+    lease_id: str
+    status: str
+    ready_at: str
+    expires_at: str
+
+
 SSE_DATA = {
+    "delivery_repo_updated": RepoNotification,
+    "acceptance_lease_updated": LeaseNotification,
     "timeline_event": TimelineEventData,
     "todo_updated": TodoUpdatedData,
     "permission_invalidated": PermissionInvalidatedData,

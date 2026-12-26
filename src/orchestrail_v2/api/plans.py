@@ -235,6 +235,12 @@ def supplement(task_id: i.Id, plan_id: i.Id, body: i.Supplement, w: Tx) -> i.Edi
 def resolve(decision_id: i.Id, body: i.Resolve, w: Tx) -> i.Resolved:
     def apply():
         d, t = w.decision, w.task
+        if d.decision_type in ("DELIVERY_CONFIRM_REAL", "ACCEPTANCE_DECIDE"):
+            from .pilot import resolve_pilot
+
+            return resolve_pilot(w, active(w), d, body)
+        if isinstance(body.payload, (i.Rejection, i.AcceptanceNote, i.LegacyPlan)):
+            invalid()
         todo(d, body)
         state(t, body.expected_state_version)
         run = active(w)
@@ -243,7 +249,7 @@ def resolve(decision_id: i.Id, body: i.Resolve, w: Tx) -> i.Resolved:
             "BASELINE_IMPACT_CONFIRM",
             "BIZ_IMPACT_CONFIRM",
         ):
-            from .execution import resolve_blocked
+            from .impacts import resolve_blocked
 
             return resolve_blocked(w, run, d, body)
         if w.request.app.state.execution and d.decision_type in (

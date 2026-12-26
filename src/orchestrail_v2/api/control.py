@@ -33,10 +33,13 @@ def fingerprint(data):
     return digest(json.dumps(data, sort_keys=True, separators=(",", ":")))
 
 
+def as_utc(stamp):
+    # SQLite drops timezone information. PostgreSQL uses the session timezone.
+    return stamp.astimezone(UTC) if stamp.tzinfo else stamp.replace(tzinfo=UTC)
+
+
 def expired(stamp):
-    return (
-        stamp is not None and (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)) <= m.utcnow()
-    )
+    return stamp is not None and as_utc(stamp) <= m.utcnow()
 
 
 def gate(db, org, exclusive=False):
@@ -73,7 +76,7 @@ def check_halt(db, p):
         )
 
 
-def event(db, t, title, bump=True):
+def event(db, t, title, bump=True, notice=None):
     if bump:
         t.state_version += 1
     t.updated_at = m.utcnow()
@@ -87,6 +90,7 @@ def event(db, t, title, bump=True):
             task_sequence=seq,
             tag="更新",
             title=title,
+            notice=notice,
             detail="",
             occurred_at=t.updated_at.isoformat(),
         )
@@ -193,7 +197,9 @@ class Write:
                 fail(404)
         if task_id:
             self.task = db.get(m.TaskRow, task_id, with_for_update=True)
-        if action in ("safe-stop", "verify-copy"):
+        if action == "refresh" and self.task.owner_user_id != self.actor["id"]:
+            assert_task_read_access(db, self.actor, task_id)
+        elif action in ("safe-stop", "verify-copy"):
             assigned = locked_roles(db, self.actor, project_id)
             if self.task.owner_user_id == self.actor["id"] or "DEVELOPER" in assigned:
                 fail(
@@ -212,12 +218,23 @@ class Write:
             if required not in locked_roles(db, self.actor, project_id):
                 fail(403, "ROLE_FORBIDDEN")
         else:
+            if action == "reopen" and (
+                (self.project.admission or {}).get("read_allowed", True) is not True
+                or self.task.owner_user_id != self.actor["id"]
+                or "DEVELOPER" not in locked_roles(db, self.actor, project_id)
+            ):
+                fail(
+                    403,
+                    "REOPEN_PERMISSION_DENIED",
+                    project_id=project_id,
+                    reason="owner_or_project_role",
+                )
             owner_access(db, self.actor, self.task)
         if decision_id:
             d = self.decision = db.get(m.DecisionRow, decision_id, with_for_update=True)
             if not d or d.task_id != task_id or d.owner_user_id != self.actor["id"]:
                 fail(403)
-            if expired(d.expires_at):
+            if expired(d.expires_at) and d.decision_type != "DELIVERY_CONFIRM_REAL":
                 fail(409, "APPROVAL_BINDING_INVALIDATED")
         # Revalidate after waiting for locks (including replay).
         req = self.request
@@ -272,9 +289,25 @@ class Write:
             if action == "duplicates" and op.http_status == 200:
                 for item in op.response_json:
                     assert_task_read_access(db, self.actor, item["task_id"])
+            if (
+                action == "preflight"
+                and op.http_status < 300
+                and op.response_json.get("delivery_mode") == "REAL"
+            ):
+                from .pilot import require_access
+
+                require_access(self, [row["repo_key"] for row in op.response_json["repositories"]])
+            if action in ("execute", "reconcile") and op.http_status < 300:
+                from .pilot import require_access
+
+                require_access(
+                    self, db.get(m.DeliveryRow, op.response_json["delivery_id"]).context["plan"]
+                )
             return JSONResponse(op.response_json, op.http_status)
         try:
-            with db.begin_nested():
+            from contextlib import nullcontext
+
+            with nullcontext() if action == "execute" else db.begin_nested():
                 result = effect()
         except HTTPException as exc:
             if exc.status_code not in (409, 422, 428):
@@ -310,7 +343,7 @@ class Write:
                 record=dict(
                     http_status=status,
                     payload_hash=payload,
-                    real_remote_writes=0,
+                    real_remote_writes=getattr(self, "writes", 0),
                     business_code_writes=0,
                     repos=getattr(body, "repo_keys", None)
                     or getattr(getattr(body, "payload", None), "confirmed_repos", []),
