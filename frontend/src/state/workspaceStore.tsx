@@ -93,7 +93,7 @@ export function WorkspaceProvider({
   });
   const {
     wipeData, maskRevokedTaskData, loadWorkspaceLists, loadTaskAuthoritativeState,
-    setLoading, setGlobalError, setTaskDetail, setTimeline,
+    setLoading, setGlobalError, setTaskDetail, setTestReports, setReviews, setTimeline,
     setRevocationNotice, setTaskQueryState, taskQueryRef,
   } = data;
 
@@ -213,7 +213,7 @@ export function WorkspaceProvider({
     void (async () => {
       const { firstTaskId } = await loadWorkspaceLists(epoch);
       if (epochRef.current !== epoch) return;
-      const targetTaskId = activeTaskIdRef.current ?? firstTaskId;
+      const targetTaskId = activeTaskIdRef.current ?? readInitialRoute().taskId ?? firstTaskId;
       if (targetTaskId && !activeTaskIdRef.current) setActiveTaskId(targetTaskId);
       if (targetTaskId) await loadTaskAuthoritativeState(targetTaskId, epoch);
       if (epochRef.current === epoch) setLoading(false);
@@ -229,6 +229,8 @@ export function WorkspaceProvider({
       setTaskSubTab(tab);
       setActiveViewState('task');
       setTaskDetail(null);
+      setTestReports(null);
+      setReviews([]);
       setTimeline([]);
       setRevocationNotice(null);
       setGlobalError(null);
@@ -240,7 +242,7 @@ export function WorkspaceProvider({
         if (epochRef.current === epoch) setLoading(false);
       })();
     },
-    [clearWriteFeedback, closeActiveStream, loadTaskAuthoritativeState, setGlobalError, setLoading, setNeedsAuthoritativeSync, setRevocationNotice, setTaskDetail, setTimeline],
+    [clearWriteFeedback, closeActiveStream, loadTaskAuthoritativeState, setGlobalError, setLoading, setNeedsAuthoritativeSync, setReviews, setRevocationNotice, setTaskDetail, setTestReports, setTimeline],
   );
 
   const openTask = useCallback(
@@ -349,6 +351,8 @@ export function WorkspaceProvider({
     taskQuery: data.taskQuery,
     taskPagination: data.taskPagination,
     taskDetail: data.taskDetail,
+    testReports: data.testReports,
+    reviews: data.reviews,
     timeline: data.timeline,
     deliveries: data.deliveries,
     deliveriesSummary: data.deliveriesSummary,

@@ -1210,6 +1210,101 @@ tbody tr.clickable:hover {
   opacity: 0.85;
 }
 
+/* Wave 2: Option cards, compact test metrics strip, fix pills & restricted quarantine viewer */
+.option-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+
+.option-card.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px 16px;
+  padding: 12px 14px;
+  background: var(--bg-focus);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.metrics-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.metrics-label {
+  font-size: var(--text-badge);
+  color: var(--text-muted);
+}
+
+.metrics-value {
+  font-size: var(--text-table);
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.fix-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fix-pill {
+  width: 18px;
+  height: 7px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+}
+
+.fix-pill.used {
+  background: var(--warn);
+  border-color: var(--warn);
+}
+
+.fix-pill.exhausted {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.quarantine-restricted-box {
+  position: relative;
+  overflow: hidden;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--danger);
+  background: var(--danger-soft);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.quarantine-watermark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(185, 28, 28, 0.14);
+  transform: rotate(-8deg);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 /* Accessible Modal Dialog */
 .modal-backdrop {
   position: fixed;

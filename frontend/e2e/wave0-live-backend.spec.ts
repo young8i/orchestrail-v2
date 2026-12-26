@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +7,20 @@ import { expect, test } from '@playwright/test';
 const BACKEND_PORT = 18123;
 const FRONTEND_PORT = 14174;
 const REPO_ROOT = path.resolve(process.cwd(), '..');
-const TMP_DB = path.join(os.tmpdir(), `orchestrail-wave1-live-${process.pid}.db`);
+const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), `orchestrail-live-${process.pid}-`));
+const TMP_DB = path.join(TMP_DIR, 'live-e2e.db');
 
 let backendProc: ChildProcess | null = null;
 let viteProc: ChildProcess | null = null;
+
+function backendEnv(): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    ORCHESTRAIL_ENV: 'dev',
+    ORCHESTRAIL_ALLOW_SANDBOX_AUTH: 'true',
+    ORCHESTRAIL_DATABASE_URL: `sqlite:///${TMP_DB}`,
+  };
+}
 
 async function waitForHttp(url: string, timeoutMs = 20_000) {
   const start = Date.now();
@@ -27,7 +37,7 @@ async function waitForHttp(url: string, timeoutMs = 20_000) {
 }
 
 function startBackend(): ChildProcess {
-  const proc = spawn(
+  return spawn(
     'uv',
     [
       'run',
@@ -41,21 +51,23 @@ function startBackend(): ChildProcess {
     ],
     {
       cwd: REPO_ROOT,
-      env: {
-        ...process.env,
-        ORCHESTRAIL_ENV: 'dev',
-        ORCHESTRAIL_ALLOW_SANDBOX_AUTH: 'true',
-        ORCHESTRAIL_DATABASE_URL: `sqlite:///${TMP_DB}`,
-      },
+      env: backendEnv(),
       stdio: 'ignore',
       detached: true,
     },
   );
-  return proc;
+}
+
+function runOutboxPlanner(): void {
+  execFileSync('uv', ['run', 'python', '-m', 'orchestrail_v2.api.outbox'], {
+    cwd: REPO_ROOT,
+    env: backendEnv(),
+    stdio: 'pipe',
+  });
 }
 
 function startVite(): ChildProcess {
-  const proc = spawn(
+  return spawn(
     'npx',
     ['vite', '--host', '127.0.0.1', '--port', String(FRONTEND_PORT), '--strictPort'],
     {
@@ -68,7 +80,6 @@ function startVite(): ChildProcess {
       detached: true,
     },
   );
-  return proc;
 }
 
 async function stopProcess(proc: ChildProcess | null): Promise<void> {
@@ -99,9 +110,8 @@ async function stopProcess(proc: ChildProcess | null): Promise<void> {
   });
 }
 
-test.describe('真实本地 Wave 0 后端集成 E2E（双会话撤权 + 断连/重连恢复）', () => {
+test.describe('真实本地后端集成 E2E（Wave 1 完整写流/Outbox 规划/强绑定确认 + 双会话撤权 + 断连重连恢复）', () => {
   test.beforeAll(async () => {
-    if (fs.existsSync(TMP_DB)) fs.rmSync(TMP_DB, { force: true });
     backendProc = startBackend();
     await waitForHttp(`http://127.0.0.1:${BACKEND_PORT}/v2/health`);
     viteProc = startVite();
@@ -113,7 +123,64 @@ test.describe('真实本地 Wave 0 后端集成 E2E（双会话撤权 + 断连/�
     await stopProcess(backendProc);
     viteProc = null;
     backendProc = null;
-    if (fs.existsSync(TMP_DB)) fs.rmSync(TMP_DB, { force: true });
+    if (fs.existsSync(TMP_DIR)) {
+      fs.rmSync(TMP_DIR, { recursive: true, force: true });
+    }
+  });
+
+  test('完整 Wave 1 真实写流：Cookie 登录 wang → 创建草稿提单 → 提交准入 → outbox 生成方案 → 强绑定 PLAN_CONFIRM 确认', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+
+    try {
+      // 1. Cookie 登录 wang
+      await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/`);
+      await expect(page.getByTestId('unauthenticated-view')).toBeVisible();
+      await page.locator('[data-cookie-login="wang"]').click();
+      await expect(page.getByTestId('view-workbench')).toBeVisible();
+
+      // 2. 创建草稿提单
+      await page.getByTestId('new-task-btn').click();
+      await expect(page.getByTestId('view-task-composer')).toBeVisible();
+      await page.getByTestId('composer-title-input').fill('Wave2 Live 联调精确查询订单');
+      await page
+        .getByTestId('composer-goal-input')
+        .fill('在 mall-core 中支持完整订单号精确过滤并保留清空重置分页行为');
+      await page.getByTestId('ac-title-0').fill('完整订单号精确命中');
+      await page.getByTestId('ac-expected-0').fill('输入完整订单号后列表仅展示唯一匹配订单');
+      await page.getByTestId('save-draft-btn').click();
+      await expect(page.getByTestId('draft-saved-banner')).toContainText('草稿已保存（');
+
+      const receiptText = await page.getByTestId('draft-saved-banner').innerText();
+      const taskIdMatch = receiptText.match(/草稿已保存（([A-Za-z0-9_-]+)\s*·/);
+      expect(taskIdMatch, '应从保存回执中提取真实任务号').not.toBeNull();
+      const createdTaskId = taskIdMatch![1]!;
+
+      // 3. 提交准入进入只读规划
+      await page.getByTestId('submit-initial-revision-btn').click();
+      await expect(page.getByTestId('view-task-detail')).toBeVisible();
+      await expect(page.getByTestId('task-write-notice')).toContainText('已受理准入并进入只读规划');
+
+      // 4. 运行真实 python -m orchestrail_v2.api.outbox 生成方案与 PLAN_CONFIRM 待办
+      runOutboxPlanner();
+
+      // 5. 刷新详情页核对生成方案并执行强绑定 PLAN_CONFIRM 确认
+      await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=task&task=${createdTaskId}`);
+      await expect(page.getByTestId('view-task-detail')).toBeVisible();
+      await expect(page.getByTestId('sse-status-badge')).toContainText('实时事件流已同步');
+      await expect(page.getByTestId('decision-card')).toContainText('方案');
+
+      const primaryBtn = page.locator('[data-decision-action="primary"]');
+      await expect(primaryBtn).toBeEnabled();
+      await primaryBtn.click();
+
+      await expect(page.getByTestId('task-write-notice')).toContainText(/命令已受理|决定已生效/);
+      await expect(page.getByTestId('decision-card')).toContainText('当前无待提交决策');
+    } finally {
+      await ctx.close();
+    }
   });
 
   test('双会话 Cookie 登录：ops 实时撤权 -> wang 收到 SSE permission_invalidated 即刻清空正文并 403', async ({

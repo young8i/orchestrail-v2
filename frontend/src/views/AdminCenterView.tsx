@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { AdminAuditLogsPanel } from '../components/AdminAuditLogsPanel';
 import { AdminBudgetOpsTab } from '../components/AdminBudgetOpsTab';
 import { AdminEmergencyTab } from '../components/AdminEmergencyTab';
+import { AdminQuarantineReviewPanel } from '../components/AdminQuarantineReviewPanel';
 import { GuardBanner } from '../components/GuardBanner';
 import { useWorkspace } from '../state/workspaceStore';
 
@@ -259,19 +261,33 @@ export function AdminCenterView() {
           onSubmitBudgetOverride={async (body) => {
             await writeActions.submitBudgetOverride(body);
           }}
+          onVerifySafeStop={async (taskId, runId, body) => {
+            await writeActions.verifyOpsSafeStop(taskId, runId, body);
+          }}
         />
       ) : null}
 
       {tab === 'audit' ? (
         capabilities.can_view_audit_logs || capabilities.can_review_quarantine ? (
-          <div className="focus-panel stack-12" data-testid="admin-audit-panel">
-            <h2 className="section-title">脱敏审计与隔离原件复查</h2>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-              当前授权：审计检索{' '}
-              <span className="mono">{String(capabilities.can_view_audit_logs)}</span> · 隔离复查{' '}
-              <span className="mono">{String(capabilities.can_review_quarantine)}</span>。原件复查严格执行非本人且非本轮开发者隔离且强制{' '}
-              <span className="mono">no-store</span>（无导出按钮）。
-            </p>
+          <div className="stack-24" data-testid="admin-audit-panel">
+            {capabilities.can_review_quarantine ? (
+              <AdminQuarantineReviewPanel
+                actorId={authSession.actor?.id ?? 'security-reviewer'}
+                canReviewQuarantine={capabilities.can_review_quarantine}
+                connectionLocked={isConnectionLocked}
+                writeBusy={writeActions.writeBusy}
+                apiClient={apiClient}
+                onVerifyCopy={async (artifactId, body) => {
+                  await writeActions.verifyQuarantineCopy(artifactId, body);
+                }}
+              />
+            ) : null}
+            {capabilities.can_view_audit_logs ? (
+              <AdminAuditLogsPanel
+                canViewAuditLogs={capabilities.can_view_audit_logs}
+                apiClient={apiClient}
+              />
+            ) : null}
           </div>
         ) : (
           <GuardBanner

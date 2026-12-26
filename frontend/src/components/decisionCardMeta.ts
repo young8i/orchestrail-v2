@@ -61,6 +61,54 @@ export function resolveDecisionMeta(
         barClass: 'bar-accent',
         badgeClass: 'badge-accent',
       };
+    case 'ADD_REPO_CONFIRM':
+      return {
+        badgeText: '受阻确认 · 增补仓库',
+        primaryLabel: '仅确认新增仓库与补测变化',
+        primaryAction: 'CONFIRM',
+        secondaryLabel: '拒绝，原仓另提方案',
+        secondaryAction: 'REJECT',
+        cancelLabel: '暂缓处理',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-warn',
+        badgeClass: 'badge-warn',
+      };
+    case 'BASELINE_IMPACT_CONFIRM':
+      return {
+        badgeText: '受阻确认 · 目标基线前进',
+        primaryLabel: '按选定同步策略确认继续',
+        primaryAction: 'CONFIRM_ADJUSTMENT',
+        secondaryLabel: '暂停并重新规划',
+        secondaryAction: 'REPLAN',
+        cancelLabel: '暂缓处理',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-warn',
+        badgeClass: 'badge-warn',
+      };
+    case 'BIZ_IMPACT_CONFIRM':
+      return {
+        badgeText: '受阻确认 · 跨业务影响做法',
+        primaryLabel: '确认所选做法与补测范围',
+        primaryAction: 'SELECT_OPTION',
+        secondaryLabel: '暂停待我排查',
+        secondaryAction: 'PAUSE_TASK',
+        cancelLabel: '暂缓处理',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-warn',
+        badgeClass: 'badge-warn',
+      };
+    case 'NOOP_CLOSE_CONFIRM':
+      return {
+        badgeText: '无需改动结案确认',
+        primaryLabel: '确认无需改动并结案（无空 MR）',
+        primaryAction: 'CONFIRM_NOOP_CLOSE',
+        secondaryLabel: '退回澄清目标',
+        secondaryAction: 'RETURN_CLARIFY',
+        cancelLabel: '保留待复核',
+        cancelAction: 'CANCEL',
+        barClass: 'bar-ok',
+        badgeClass: 'badge-ok',
+      };
     case 'DELIVERY_CONFIRM_SIMULATION':
       return {
         badgeText: '模拟交付确认 · 零远端写入',

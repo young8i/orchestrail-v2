@@ -1,3 +1,5 @@
+import type { Wave2DecisionPayload } from './wave2Types';
+
 export interface ExternalSourceInput {
   system: string;
   space: string;
@@ -163,21 +165,26 @@ export type StepsSupplementResponse = UpdatePlanTestcasesResponse;
 
 export type DecisionActionType =
   | 'CONFIRM'
+  | 'REJECT'
   | 'REJECT_REPLAN'
   | 'CANCEL'
+  | 'CONFIRM_ADJUSTMENT'
+  | 'REPLAN'
+  | 'SELECT_OPTION'
+  | 'PAUSE_TASK'
   | 'CONFIRM_SIMULATION'
   | 'RETURN_TO_FIX'
   | 'CANCEL_DELIVERY'
   | 'CONFIRM_NOOP_CLOSE'
   | 'RETURN_CLARIFY';
 
-/** 对齐 ff1da0f OpenAPI Resolve (additionalProperties: false) */
+/** 对齐 ff1da0f OpenAPI Resolve (additionalProperties: false) 并扩展 Wave 2 决议载荷 */
 export interface ResolveDecisionRequest {
   expected_state_version: number;
   expected_todo_version: number;
   action: DecisionActionType;
   reason?: string | null;
-  payload?: DecisionBindingPayload | null;
+  payload?: DecisionBindingPayload | Wave2DecisionPayload | null;
 }
 
 /** 对齐 ff1da0f OpenAPI Resolved */
@@ -233,7 +240,7 @@ export interface BudgetOverrideRequest {
   reason: string;
 }
 
-/** 对齐 ff1da0f OpenAPI Node */
+/** 对齐 ff1da0f OpenAPI Node，并扩展失联节点运行上下文供运维核实安全停止 */
 export interface AdminNodeRecord {
   node_id: string;
   heartbeat: string;
@@ -241,15 +248,24 @@ export interface AdminNodeRecord {
   task_ids: string[];
   queued: number;
   status: 'ONLINE' | 'HEARTBEAT_TIMEOUT' | 'OFFLINE' | string;
+  lost_runs?: Array<{
+    task_id: string;
+    run_id: string;
+    reason?: string;
+    last_heartbeat?: string;
+  }>;
 }
 
-/** 对齐 ff1da0f OpenAPI Audit */
+/** 对齐 ff1da0f OpenAPI Audit，并支持详情抽屉字段 */
 export interface AdminAuditLogRecord {
   operation_id: string;
   task_id: string | null;
   project_id: string | null;
+  repo_key?: string | null;
   actor_id: string;
   action: string;
+  summary?: string | null;
+  details?: Record<string, unknown> | null;
   created_at: string;
 }
 

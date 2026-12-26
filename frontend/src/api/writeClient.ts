@@ -1,5 +1,26 @@
-import { generateIdempotencyKey, type AuthClient } from './authClient';
-import { ApiError, normalizeApiError } from './errors';
+import type { AuthClient } from './authClient';
+import type {
+  DeliveryPreflightResponse,
+  HandoverRequestBody,
+  HandoverRequestResponse,
+  HandoverReturnBody,
+  HandoverReturnResponse,
+  SafeStopVerifyRequest,
+  SafeStopVerifyResponse,
+  SimulateDeliveryRequest,
+  SimulateDeliveryResponse,
+  SubmitReviewObjectionsRequest,
+  SubmitReviewObjectionsResponse,
+  TaskOperationRequest,
+  TaskOperationResponse,
+  VerifyQuarantineCopyRequest,
+  VerifyQuarantineCopyResponse,
+} from './wave2Types';
+import {
+  executeControlledWrite,
+  type ControlledWriteHooks,
+  type WriteRequestOptions,
+} from './writeTransport';
 import type {
   AdmissionResumeRequest,
   AdmissionResumeResponse,
@@ -26,9 +47,7 @@ import type {
   WriteGuardState,
 } from './writeTypes';
 
-export interface ControlledWriteHooks {
-  onError?: (error: ApiError, context: { path: string; taskId?: string }) => void;
-}
+export type { ControlledWriteHooks };
 
 export interface ControlledWriteClientOptions {
   authClient: AuthClient;
@@ -39,13 +58,11 @@ export interface ControlledWriteClientOptions {
 }
 
 /**
- * Wave 1 受控写操作客户端（严格对齐 docs/architecture/api-contract-v2-1-to-v2-2.md §3）：
+ * Wave 1 + Wave 2 受控写操作客户端（严格对齐 docs/architecture/api-contract-v2-1-to-v2-2.md §3~§4）：
  * - 每次写请求自动生成 1–128 位无空白字符的唯一 Idempotency-Key；
  * - 统一携带同源 credentials: 'include' 与乐观锁版本字段；
  * - 双重安全拦截：SSE 断线「待同步」或撤权状态下直接阻断请求，不触发 fetch；
- * - 按 {"error": {"code", "message", "retryable", "operation_id", "details"}} 精确映射错误码。
- *
- * 严格不包含已后移至 V2-4 的写接口（V2-096 外部摘要刷新 / V2-056 取消中草稿 / V2-058 沿用旧改动）。
+ * - 严格不包含已后移至 V2-4 的写接口（V2-096 外部摘要刷新 / V2-056 取消中草稿 / V2-058 沿用旧改动）。
  */
 export class ControlledWriteClient {
   private readonly authClient: AuthClient;
@@ -71,116 +88,25 @@ export class ControlledWriteClient {
     this.hooks = hooks;
   }
 
-  private assertWriteAllowed(path: string, taskId?: string): void {
-    const guard = this.getGuardState();
-    if (guard.isConnectionLocked) {
-      const err = normalizeApiError(503, {
-        error: {
-          code: 'CLIENT_CONNECTION_LOCKED',
-          message: '连接已断开 · 待同步：已硬拦截写请求，待实时事件流重连并同步权威状态后重试。',
-          retryable: true,
-          operation_id: null,
-          details: {},
-        },
-      });
-      this.hooks.onError?.(err, { path, taskId });
-      throw err;
-    }
-    if (guard.isRevoked) {
-      const err = normalizeApiError(403, {
-        error: {
-          code: 'PERMISSION_REVOKED',
-          message: '当前任务访问权限已撤销，客户端已拦截写提交操作。',
-          retryable: false,
-          operation_id: null,
-          details: {},
-        },
-      });
-      this.hooks.onError?.(err, { path, taskId });
-      throw err;
-    }
-  }
-
-  async requestWrite<T>(
+  requestWrite<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body: unknown,
-    options: {
-      keyPrefix?: string;
-      idempotencyKey?: string;
-      taskId?: string;
-      signal?: AbortSignal;
-      bypassRevokedCheck?: boolean;
-    } = {},
+    options: WriteRequestOptions = {},
   ): Promise<T> {
-    if (options.bypassRevokedCheck) {
-      const guard = this.getGuardState();
-      if (guard.isConnectionLocked) {
-        this.assertWriteAllowed(path, options.taskId);
-      }
-    } else {
-      this.assertWriteAllowed(path, options.taskId);
-    }
-
-    const idempotencyKey = (options.idempotencyKey ?? generateIdempotencyKey(options.keyPrefix ?? 'w1'))
-      .replace(/\s+/g, '')
-      .slice(0, 128);
-
-    const url = `${this.baseUrl}${path}`;
-    let response: Response;
-    try {
-      response = await this.fetchImpl(url, {
-        method,
-        credentials: this.authClient.getCredentials(),
-        cache: 'no-store',
-        headers: this.authClient.getRequestHeaders({
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
-        }),
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: options.signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      const networkErr = normalizeApiError(0, {
-        error: {
-          code: 'NETWORK_ERROR',
-          message: err instanceof Error ? err.message : '写请求网络连接中断',
-          retryable: true,
-          operation_id: null,
-          details: {},
-        },
-      });
-      this.hooks.onError?.(networkErr, { path, taskId: options.taskId });
-      throw networkErr;
-    }
-
-    let parsedBody: unknown = undefined;
-    const contentType = response.headers.get('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      try {
-        parsedBody = await response.json();
-      } catch {
-        parsedBody = undefined;
-      }
-    } else {
-      try {
-        const text = await response.text();
-        parsedBody = text ? { message: text } : undefined;
-      } catch {
-        parsedBody = undefined;
-      }
-    }
-
-    if (!response.ok) {
-      const apiErr = normalizeApiError(response.status, parsedBody);
-      this.hooks.onError?.(apiErr, { path, taskId: options.taskId });
-      throw apiErr;
-    }
-
-    return parsedBody as T;
+    return executeControlledWrite<T>(
+      {
+        authClient: this.authClient,
+        fetchImpl: this.fetchImpl,
+        baseUrl: this.baseUrl,
+        getGuardState: this.getGuardState,
+        hooks: this.hooks,
+      },
+      method,
+      path,
+      body,
+      options,
+    );
   }
 
   createTaskDraft(body: CreateTaskDraftRequest): Promise<CreateTaskDraftResponse> {
@@ -317,6 +243,109 @@ export class ControlledWriteClient {
       '/v2/admin/budget-overrides',
       body,
       { keyPrefix: 'budget-ovr', bypassRevokedCheck: true },
+    );
+  }
+
+  /** Wave 2: 本人代码接手请求 */
+  requestHandover(
+    taskId: string,
+    body: HandoverRequestBody,
+  ): Promise<HandoverRequestResponse> {
+    return this.requestWrite<HandoverRequestResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/handover/request`,
+      body,
+      { keyPrefix: 'handover-req', taskId },
+    );
+  }
+
+  /** Wave 2: 本人停写并交还给 Agent */
+  returnHandover(
+    taskId: string,
+    body: HandoverReturnBody,
+  ): Promise<HandoverReturnResponse> {
+    return this.requestWrite<HandoverReturnResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/handover/return`,
+      body,
+      { keyPrefix: 'handover-ret', taskId },
+    );
+  }
+
+  /** Wave 2: 暂停 / 恢复 / 取消 / 重做 / 非成功结案（不含 V2-056 取消中草稿） */
+  submitTaskOperation(
+    taskId: string,
+    body: TaskOperationRequest,
+  ): Promise<TaskOperationResponse> {
+    return this.requestWrite<TaskOperationResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/operations`,
+      body,
+      { keyPrefix: `op-${body.action.toLowerCase()}`, taskId },
+    );
+  }
+
+  /** Wave 2: 运维失联节点安全停止留据 */
+  verifyOpsSafeStop(
+    taskId: string,
+    runId: string,
+    body: SafeStopVerifyRequest,
+  ): Promise<SafeStopVerifyResponse> {
+    return this.requestWrite<SafeStopVerifyResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/runs/${encodeURIComponent(runId)}/safe-stop-verify`,
+      body,
+      { keyPrefix: 'safe-stop', taskId, bypassRevokedCheck: true },
+    );
+  }
+
+  /** Wave 2: 独立审查结构化异议复审（严禁人工改判 PASS） */
+  submitReviewObjections(
+    taskId: string,
+    reviewId: string,
+    body: SubmitReviewObjectionsRequest,
+  ): Promise<SubmitReviewObjectionsResponse> {
+    return this.requestWrite<SubmitReviewObjectionsResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/reviews/${encodeURIComponent(reviewId)}/objections`,
+      body,
+      { keyPrefix: 'rev-obj', taskId },
+    );
+  }
+
+  /** Wave 2: 交付只读预检（不写入远端） */
+  runDeliveryPreflight(taskId: string): Promise<DeliveryPreflightResponse> {
+    return this.requestWrite<DeliveryPreflightResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/delivery-preflight`,
+      {},
+      { keyPrefix: 'preflight', taskId },
+    );
+  }
+
+  /** Wave 2: 模拟交付执行（DryRunDeliveryAdapter，物理零远端写入） */
+  executeSimulatedDelivery(
+    taskId: string,
+    body: SimulateDeliveryRequest,
+  ): Promise<SimulateDeliveryResponse> {
+    return this.requestWrite<SimulateDeliveryResponse>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/deliveries/simulate`,
+      body,
+      { keyPrefix: 'sim-deliver', taskId },
+    );
+  }
+
+  /** Wave 2: 独立安全人员隔离原件复查放行/维持隔离 */
+  verifyQuarantineCopy(
+    artifactId: string,
+    body: VerifyQuarantineCopyRequest,
+  ): Promise<VerifyQuarantineCopyResponse> {
+    return this.requestWrite<VerifyQuarantineCopyResponse>(
+      'POST',
+      `/v2/quarantine/${encodeURIComponent(artifactId)}/verify-copy`,
+      body,
+      { keyPrefix: 'quar-verify', bypassRevokedCheck: true },
     );
   }
 }

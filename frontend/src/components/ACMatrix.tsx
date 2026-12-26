@@ -1,4 +1,6 @@
 import type { ACStatus, AcceptanceCriterion, ArtifactItem, TaskRunDetail } from '../api/types';
+import type { TaskTestReportsResponse } from '../api/wave2Types';
+import { TestRoundsSection } from './TestRoundsSection';
 
 export interface ACMatrixProps {
   revisionNo: number;
@@ -7,6 +9,7 @@ export interface ACMatrixProps {
   fixRoundsLimit: number;
   runs?: TaskRunDetail[];
   artifacts?: ArtifactItem[];
+  testReports?: TaskTestReportsResponse | null;
   showEvidenceCards?: boolean;
 }
 
@@ -51,19 +54,24 @@ export function ACMatrix({
   fixRoundsLimit,
   runs = [],
   artifacts = [],
+  testReports = null,
   showEvidenceCards = true,
 }: ACMatrixProps) {
-  const remaining = Math.max(0, fixRoundsLimit - fixRoundsUsed);
+  const effectiveUsed = testReports ? testReports.fix_rounds_used : fixRoundsUsed;
+  const effectiveLimit = testReports ? testReports.fix_rounds_limit : fixRoundsLimit;
+  const remaining = Math.max(0, effectiveLimit - effectiveUsed);
 
   return (
     <div className="stack-24" data-testid="ac-matrix">
+      {testReports ? <TestRoundsSection testReports={testReports} /> : null}
+
       <section className="flat-section stack-12">
         <div className="section-bar" style={{ marginBottom: 0 }}>
           <h2 className="section-title">
             验收条件与复测对照（<span className="mono">v{revisionNo}</span>）
           </h2>
           <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            自动修复 {fixRoundsUsed}/{fixRoundsLimit} · 剩余 {remaining} 轮
+            自动修复 {effectiveUsed}/{effectiveLimit} · 剩余 {remaining} 轮
           </span>
         </div>
 

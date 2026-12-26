@@ -13,6 +13,7 @@ import type {
   TaskListItem,
   TimelineEvent,
 } from '../api/types';
+import type { ReviewRecord, TaskTestReportsResponse } from '../api/wave2Types';
 import type { TaskQueryParams } from '../api/writeTypes';
 import { sanitizeArtifactsForMemory } from './workspaceTypes';
 
@@ -39,6 +40,8 @@ export function useWorkspaceData({
   const [taskQuery, setTaskQueryState] = useState<TaskQueryParams>(DEFAULT_TASK_QUERY);
   const [taskPagination, setTaskPagination] = useState<Pagination>(DEFAULT_PAGINATION);
   const [taskDetail, setTaskDetail] = useState<TaskDetailResponse | null>(null);
+  const [testReports, setTestReports] = useState<TaskTestReportsResponse | null>(null);
+  const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveriesResponse['repositories']>([]);
   const [deliveriesSummary, setDeliveriesSummary] = useState<DeliveriesSummary | null>(null);
@@ -109,6 +112,29 @@ export function useWorkspaceData({
         setTimeline(timelineRes.events);
         setRevocationNotice((prev) => (prev?.taskId === taskId ? null : prev));
         setGlobalError(null);
+
+        // Wave 2 扩展只读接口：仅当任务详情携带 Wave 2 执行/接手/验证能力信号时按需拉取，
+        // 避免对接 Wave 1 后端或纯规划阶段产生冗余 404 控制台报错
+        const hasWave2Signals = Boolean(
+          detailRes.handover ||
+            detailRes.execution_control ||
+            detailRes.available_actions?.some((a) =>
+              ['TEST_REPORTS', 'REVIEWS', 'HANDOVER', 'DELIVERY_PREFLIGHT'].includes(a),
+            ),
+        );
+        if (hasWave2Signals) {
+          void Promise.allSettled([
+            apiClient.getTaskTestReports(taskId),
+            apiClient.getTaskReviews(taskId),
+          ]).then(([reportsRes, reviewsRes]) => {
+            if (epochRef.current !== epoch) return;
+            setTestReports(reportsRes.status === 'fulfilled' ? reportsRes.value : null);
+            setReviews(reviewsRes.status === 'fulfilled' ? reviewsRes.value : []);
+          });
+        } else {
+          setTestReports(null);
+          setReviews([]);
+        }
         return true;
       } catch (err) {
         if (epochRef.current !== epoch) return false;
@@ -123,6 +149,8 @@ export function useWorkspaceData({
 
   const wipeData = useCallback(() => {
     setTaskDetail(null);
+    setTestReports(null);
+    setReviews([]);
     setTimeline([]);
     setInbox([]);
     setTasks([]);
@@ -137,6 +165,8 @@ export function useWorkspaceData({
   const maskRevokedTaskData = useCallback(
     (taskId: string, code: string, message: string, source: 'sse' | 'http_403') => {
       setTaskDetail((prev) => (prev && prev.task.id === taskId ? null : prev));
+      setTestReports(null);
+      setReviews([]);
       setTimeline([]);
       setInbox((prev) => prev.filter((item) => item.task_id !== taskId));
       setDeliveries((prev) => prev.filter((repo) => repo.task_id !== taskId));
@@ -176,6 +206,10 @@ export function useWorkspaceData({
     taskPagination,
     taskDetail,
     setTaskDetail,
+    testReports,
+    setTestReports,
+    reviews,
+    setReviews,
     timeline,
     setTimeline,
     deliveries,
