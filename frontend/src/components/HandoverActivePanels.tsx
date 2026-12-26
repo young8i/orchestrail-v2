@@ -25,6 +25,11 @@ export function InHandoverStatePanel({
   const [copiedPath, setCopiedPath] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const baselines = Object.entries(handover.baseline_map ?? {});
+  const allBarriersStopped =
+    !handover.stop_barriers ||
+    handover.stop_barriers.length === 0 ||
+    handover.stop_barriers.every((b) => b.stopped);
+  const canExposeWorkspace = Boolean(allBarriersStopped && handover.workspace_path);
 
   const handleCopyPath = async () => {
     if (!handover.workspace_path) return;
@@ -82,12 +87,20 @@ export function InHandoverStatePanel({
       <div className="kv-list">
         <div className="kv-k">隔离工作区</div>
         <div className="kv-v" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span className="code-chip" data-testid="handover-workspace-path">
-            {handover.workspace_path ?? '/workspace/isolated/current'}
-          </span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopyPath()}>
-            {copiedPath ? '已复制路径' : '复制路径'}
-          </button>
+          {canExposeWorkspace ? (
+            <>
+              <span className="code-chip" data-testid="handover-workspace-path">
+                {handover.workspace_path}
+              </span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopyPath()}>
+                {copiedPath ? '已复制路径' : '复制路径'}
+              </button>
+            </>
+          ) : (
+            <span className="st-warn" data-testid="handover-workspace-hidden-notice">
+              停写栅栏回执未齐全，工作区路径已隐藏（收到全单回执前严禁修改代码）
+            </span>
+          )}
         </div>
         <div className="kv-k">分支信息</div>
         <div className="kv-v mono">{handover.branch_name ?? 'task/isolated-handover'}</div>
@@ -141,7 +154,7 @@ export function InHandoverStatePanel({
           type="button"
           className="btn btn-primary btn-sm"
           data-testid="handover-return-btn"
-          disabled={baseDisabled}
+          disabled={baseDisabled || !canExposeWorkspace}
           onClick={() => void handleReturn()}
         >
           我已停写，交还给 Agent

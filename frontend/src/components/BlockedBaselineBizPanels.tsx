@@ -368,7 +368,19 @@ export function BizImpactBlockedPanel({
           className="btn btn-secondary btn-sm"
           data-testid="biz-pause-btn"
           disabled={disabled}
-          onClick={() => void onResolve(decision.id, 'PAUSE_TASK', reason.trim() || '暂停待补充排查细节')}
+          onClick={() => {
+            const optId = selectedOptionId || biz.options[0]?.id || 'opt-compat';
+            const chosen = biz.options.find((o) => o.id === optId);
+            void onResolve(
+              decision.id,
+              'PAUSE_TASK',
+              reason.trim() || '暂停待补充排查细节',
+              {
+                selected_option_id: optId,
+                confirmed_extra_tests: chosen?.extra_tests ?? [],
+              },
+            );
+          }}
         >
           暂停待我排查细节
         </button>

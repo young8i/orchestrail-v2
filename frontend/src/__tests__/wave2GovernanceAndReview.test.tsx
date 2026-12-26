@@ -245,8 +245,26 @@ describe('管理中心 Wave 2 三大治理能力 — 运维留据、安全员无
   it('enforces zero download/export, no-copy, no-store and memory wipe on AdminQuarantineReviewPanel', async () => {
     const user = userEvent.setup();
     const secretText = 'RESTRICTED-RAW-PHONE-13900001111-ONLY-FOR-SEC';
-    const fetchMock = vi.fn().mockImplementation(async () =>
-      new Response(
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:sec-copy');
+    URL.revokeObjectURL = vi.fn();
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === '/v2/quarantine') {
+        return new Response(
+          JSON.stringify([
+            { artifact_id: 'ART-QUAR-1024', task_id: 'TASK-1024', step_id: 'step-a2', tested_commits_hash: 'sha256:tc99' },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('copy=true')) {
+        return new Response(new Blob(['png'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'cache-control': 'no-store' },
+        });
+      }
+      return new Response(
         JSON.stringify({
           artifact_id: 'ART-QUAR-1024',
           task_id: 'TASK-1024',
@@ -261,8 +279,8 @@ describe('管理中心 Wave 2 三大治理能力 — 运维留据、安全员无
           status: 'PENDING_REVIEW',
         }),
         { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } },
-      ),
-    );
+      );
+    });
     const auth = new DefaultAuthClient({ fetchImpl: fetchMock });
     const apiClient = new ReadOnlyApiClient({ authClient: auth, fetchImpl: fetchMock });
     const onVerifyCopy = vi.fn().mockResolvedValue(undefined);
@@ -278,7 +296,7 @@ describe('管理中心 Wave 2 三大治理能力 — 运维留据、安全员无
       />,
     );
 
-    await user.click(screen.getByTestId('load-quarantine-artifact-btn'));
+    await user.click(await screen.findByTestId('select-quarantine-ART-QUAR-1024'));
     expect(await screen.findByTestId('quarantine-restricted-content')).toHaveTextContent(secretText);
     expect(screen.getByTestId('quarantine-no-store-badge')).toHaveTextContent('no-store');
     expect(screen.getByTestId('quarantine-no-copy-badge')).toHaveTextContent('禁止复制');
@@ -296,7 +314,7 @@ describe('管理中心 Wave 2 三大治理能力 — 运维留据、安全员无
     expect(screen.queryByText(secretText)).toBeNull();
 
     // 重新加载并提交复查放行 -> 提交后自动清空内存
-    await user.click(screen.getByTestId('load-quarantine-artifact-btn'));
+    await user.click(screen.getByTestId('select-quarantine-ART-QUAR-1024'));
     expect(await screen.findByTestId('quarantine-restricted-content')).toHaveTextContent(secretText);
     await user.type(screen.getByTestId('quarantine-review-note-input'), '副本已核验脱敏彻底');
     await user.click(screen.getByTestId('quarantine-verify-pass-btn'));
@@ -309,6 +327,8 @@ describe('管理中心 Wave 2 三大治理能力 — 运维留据、安全员无
     });
     expect(screen.queryByText(secretText)).toBeNull();
     unmount();
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
   });
 
   it('filters, paginates and expands detail drawer in AdminAuditLogsPanel without export button', async () => {

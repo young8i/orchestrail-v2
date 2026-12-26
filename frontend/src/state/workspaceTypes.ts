@@ -20,16 +20,20 @@ import type {
   TimelineEvent,
 } from '../api/types';
 import type {
+  CreateImpactRequest,
   DeliveryPreflightResponse,
+  ExecutionView,
   HandoverRequestBody,
   HandoverRequestResponse,
   HandoverReturnBody,
   HandoverReturnResponse,
+  RepoWriteGrantsRequest,
   ReviewRecord,
   SafeStopVerifyRequest,
   SafeStopVerifyResponse,
   SimulateDeliveryRequest,
   SimulateDeliveryResponse,
+  StepResult,
   SubmitReviewObjectionsRequest,
   SubmitReviewObjectionsResponse,
   TaskOperationRequest,
@@ -196,7 +200,18 @@ export interface WorkspaceWriteActions {
     reviewId: string,
     body: SubmitReviewObjectionsRequest,
   ) => Promise<SubmitReviewObjectionsResponse>;
-  runDeliveryPreflight: (taskId: string) => Promise<DeliveryPreflightResponse>;
+  grantRepoWriteAccess: (
+    taskId: string,
+    body: RepoWriteGrantsRequest,
+  ) => Promise<StepResult>;
+  submitTaskImpact: (
+    taskId: string,
+    body: CreateImpactRequest,
+  ) => Promise<StepResult>;
+  runDeliveryPreflight: (
+    taskId: string,
+    expectedStateVersion?: number,
+  ) => Promise<DeliveryPreflightResponse>;
   executeSimulatedDelivery: (
     taskId: string,
     body: SimulateDeliveryRequest,
@@ -225,6 +240,7 @@ export interface WorkspaceContextValue {
   taskQuery: TaskQueryParams;
   taskPagination: Pagination;
   taskDetail: TaskDetailResponse | null;
+  execution: ExecutionView | null;
   testReports: TaskTestReportsResponse | null;
   reviews: ReviewRecord[];
   timeline: TimelineEvent[];

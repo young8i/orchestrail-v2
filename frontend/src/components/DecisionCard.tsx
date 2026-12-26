@@ -363,7 +363,15 @@ export function DecisionCard({
         <button
           type="button"
           className="btn btn-subtle btn-sm"
-          disabled={submitDisabled}
+          disabled={
+            submitDisabled ||
+            Boolean(
+              decision &&
+                ['ADD_REPO_CONFIRM', 'BASELINE_IMPACT_CONFIRM', 'BIZ_IMPACT_CONFIRM', 'NOOP_CLOSE_CONFIRM'].includes(
+                  decision.decision_type,
+                ),
+            )
+          }
           aria-disabled={submitDisabled}
           data-decision-action="cancel"
           onClick={

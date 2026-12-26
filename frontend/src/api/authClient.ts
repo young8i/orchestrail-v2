@@ -12,7 +12,7 @@ export const SANDBOX_ACTORS: Record<string, Actor> = {
  * Wave 0 沙箱同源 Cookie 登录快捷账号清单（对齐 0ff4173 POST /v2/auth/login）
  */
 export interface SandboxLoginAccount {
-  id: 'wang' | 'li' | 'manager' | 'ops' | 'audit';
+  id: 'wang' | 'li' | 'manager' | 'ops' | 'security' | 'audit';
   name: string;
   roleSummary: string;
 }
@@ -22,6 +22,7 @@ export const COOKIE_SANDBOX_ACCOUNTS: SandboxLoginAccount[] = [
   { id: 'li', name: '李工', roleSummary: 'DEVELOPER · 负责 TASK-1025' },
   { id: 'manager', name: '项目管理员', roleSummary: 'PROJECT_MANAGER + POLICY_ADMIN' },
   { id: 'ops', name: '运维值守', roleSummary: 'OPS · 运维与撤权演练' },
+  { id: 'security', name: '独立安全员', roleSummary: 'INDEPENDENT_SECURITY · 隔离原件只读复查' },
   { id: 'audit', name: '审计员', roleSummary: 'AUDITOR · 只读审计台账' },
 ];
 

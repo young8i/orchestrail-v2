@@ -13,7 +13,7 @@ import type {
   TaskListItem,
   TimelineEvent,
 } from '../api/types';
-import type { ReviewRecord, TaskTestReportsResponse } from '../api/wave2Types';
+import type { ExecutionView, ReviewRecord, TaskTestReportsResponse } from '../api/wave2Types';
 import type { TaskQueryParams } from '../api/writeTypes';
 import { sanitizeArtifactsForMemory } from './workspaceTypes';
 
@@ -40,6 +40,7 @@ export function useWorkspaceData({
   const [taskQuery, setTaskQueryState] = useState<TaskQueryParams>(DEFAULT_TASK_QUERY);
   const [taskPagination, setTaskPagination] = useState<Pagination>(DEFAULT_PAGINATION);
   const [taskDetail, setTaskDetail] = useState<TaskDetailResponse | null>(null);
+  const [execution, setExecution] = useState<ExecutionView | null>(null);
   const [testReports, setTestReports] = useState<TaskTestReportsResponse | null>(null);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
@@ -113,25 +114,29 @@ export function useWorkspaceData({
         setRevocationNotice((prev) => (prev?.taskId === taskId ? null : prev));
         setGlobalError(null);
 
-        // Wave 2 扩展只读接口：仅当任务详情携带 Wave 2 执行/接手/验证能力信号时按需拉取，
-        // 避免对接 Wave 1 后端或纯规划阶段产生冗余 404 控制台报错
-        const hasWave2Signals = Boolean(
-          detailRes.handover ||
-            detailRes.execution_control ||
-            detailRes.available_actions?.some((a) =>
-              ['TEST_REPORTS', 'REVIEWS', 'HANDOVER', 'DELIVERY_PREFLIGHT'].includes(a),
-            ),
-        );
+        // Wave 2 扩展只读接口：历史版本严禁拉取当前版报告/执行面；仅当当前版携带 Wave 2 信号时按需拉取
+        const hasWave2Signals =
+          !detailRes.is_viewing_history &&
+          Boolean(
+            detailRes.handover ||
+              detailRes.execution_control ||
+              detailRes.available_actions?.some((a) =>
+                ['TEST_REPORTS', 'REVIEWS', 'HANDOVER', 'DELIVERY_PREFLIGHT', 'RETRY', 'GRANT_WRITE'].includes(a),
+              ),
+          );
         if (hasWave2Signals) {
           void Promise.allSettled([
+            apiClient.getTaskExecution(taskId),
             apiClient.getTaskTestReports(taskId),
             apiClient.getTaskReviews(taskId),
-          ]).then(([reportsRes, reviewsRes]) => {
+          ]).then(([execRes, reportsRes, reviewsRes]) => {
             if (epochRef.current !== epoch) return;
+            setExecution(execRes.status === 'fulfilled' ? execRes.value : null);
             setTestReports(reportsRes.status === 'fulfilled' ? reportsRes.value : null);
             setReviews(reviewsRes.status === 'fulfilled' ? reviewsRes.value : []);
           });
         } else {
+          setExecution(null);
           setTestReports(null);
           setReviews([]);
         }
@@ -149,6 +154,7 @@ export function useWorkspaceData({
 
   const wipeData = useCallback(() => {
     setTaskDetail(null);
+    setExecution(null);
     setTestReports(null);
     setReviews([]);
     setTimeline([]);
@@ -165,6 +171,7 @@ export function useWorkspaceData({
   const maskRevokedTaskData = useCallback(
     (taskId: string, code: string, message: string, source: 'sse' | 'http_403') => {
       setTaskDetail((prev) => (prev && prev.task.id === taskId ? null : prev));
+      setExecution(null);
       setTestReports(null);
       setReviews([]);
       setTimeline([]);
@@ -206,6 +213,8 @@ export function useWorkspaceData({
     taskPagination,
     taskDetail,
     setTaskDetail,
+    execution,
+    setExecution,
     testReports,
     setTestReports,
     reviews,

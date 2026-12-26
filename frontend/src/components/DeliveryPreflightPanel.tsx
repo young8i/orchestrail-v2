@@ -12,6 +12,7 @@ import type {
   SimulateDeliveryRequest,
   SimulateDeliveryResponse,
 } from '../api/wave2Types';
+import { DeliveryPreflightDetails } from './DeliveryPreflightDetails';
 import { GuardBanner } from './GuardBanner';
 
 export interface DeliveryPreflightPanelProps {
@@ -25,9 +26,10 @@ export interface DeliveryPreflightPanelProps {
   readOnly: boolean;
   writeBusy: boolean;
   writeError: ApiError | null;
-  onRunPreflight: () => Promise<DeliveryPreflightResponse>;
+  onRunPreflight: (expectedStateVersion?: number) => Promise<DeliveryPreflightResponse>;
   onExecuteSimulation: (body: SimulateDeliveryRequest) => Promise<SimulateDeliveryResponse>;
   onConfirmNoopClose?: () => Promise<void>;
+  onRefreshState?: () => Promise<void>;
 }
 
 /**
@@ -47,6 +49,7 @@ export function DeliveryPreflightPanel({
   onRunPreflight,
   onExecuteSimulation,
   onConfirmNoopClose,
+  onRefreshState,
 }: DeliveryPreflightPanelProps) {
   const [preflight, setPreflight] = useState<DeliveryPreflightResponse | null>(null);
   const [simResult, setSimResult] = useState<SimulateDeliveryResponse | null>(null);
@@ -60,34 +63,52 @@ export function DeliveryPreflightPanel({
     (repositories.some((r) => r.mode === 'SIMULATION') ? 'SIMULATION' : 'REAL')
   ).toUpperCase();
   const isSimulationMode = deliveryMode === 'SIMULATION';
-  const allPlannedNoop =
-    repositories.length > 0 && repositories.every((r) => r.action_kind === 'PLANNED_NOOP');
-  const terminal = executionControl?.terminal_closure ?? null;
 
+  const preflightAllNoop = Boolean(
+    preflight &&
+      preflight.repositories.length > 0 &&
+      preflight.repositories.every((r) => r.action_kind === 'PLANNED_NOOP'),
+  );
+  const showNoopCard =
+    decision?.decision_type === 'NOOP_CLOSE_CONFIRM' ||
+    preflightAllNoop ||
+    (repositories.length > 0 && repositories.every((r) => r.action_kind === 'PLANNED_NOOP'));
+
+  const terminal = executionControl?.terminal_closure ?? null;
   const expectedHash = preflight?.expected_binding_hash ?? decision?.binding_hash ?? '';
   const hasBindingDrift = Boolean(
     preflight && expectedHash && preflight.binding_hash !== expectedHash,
   );
+  const isBindingInvalidatedErr = writeError?.code === 'APPROVAL_BINDING_INVALIDATED';
 
-  const handleRunPreflight = async () => {
-    const res = await onRunPreflight();
-    setPreflight(res);
+  // 严格使用服务端返回的 decision_id，严禁前端构造 DEC-SIM-*
+  const resolvedDecisionId =
+    preflight?.decision_id ??
+    (decision?.decision_type === 'DELIVERY_CONFIRM_SIMULATION' ? decision.id : null);
+  const effectiveStateVersion = preflight?.state_version ?? task.state_version;
+
+  const handleReadPreflight = async () => {
+    setPreflight(await onRunPreflight());
+  };
+
+  const handleRebuildPreflight = async () => {
+    setPreflight(await onRunPreflight(task.state_version));
   };
 
   const handleSimulateDelivery = async () => {
-    if (!preflight || hasBindingDrift || !preflight.ready) return;
-    const res = await onExecuteSimulation({
-      expected_state_version: task.state_version,
-      decision_id: decision?.id ?? `DEC-SIM-${task.id}`,
-      preflight_id: preflight.preflight_id,
-      binding_hash: preflight.binding_hash,
-    });
-    setSimResult(res);
+    if (!preflight || hasBindingDrift || !preflight.ready || !resolvedDecisionId) return;
+    setSimResult(
+      await onExecuteSimulation({
+        expected_state_version: effectiveStateVersion,
+        decision_id: resolvedDecisionId,
+        preflight_id: preflight.preflight_id,
+        binding_hash: preflight.binding_hash,
+      }),
+    );
   };
 
   return (
     <div className="stack-16" data-testid="delivery-preflight-panel">
-      {/* 靛紫模拟交付强隔离横幅 */}
       {isSimulationMode ? (
         <GuardBanner
           variant="simulation"
@@ -104,7 +125,6 @@ export function DeliveryPreflightPanel({
         />
       )}
 
-      {/* 终态台账展示（PLANNED_NOOP / 已取消结案 / 失败结案） */}
       {terminal ? (
         <section
           className={`focus-panel ${terminal.kind === 'FAILED' ? 'bar-danger' : 'bar-warn'} stack-8`}
@@ -122,24 +142,18 @@ export function DeliveryPreflightPanel({
               </span>
             ) : null}
           </div>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            结案原因：{terminal.reason}
-          </div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>结案原因：{terminal.reason}</div>
         </section>
       ) : null}
 
-      {/* 全仓无需改动结案提示 */}
-      {allPlannedNoop ? (
-        <div
-          className="focus-panel bar-ok stack-8"
-          data-testid="planned-noop-summary-card"
-        >
+      {showNoopCard ? (
+        <div className="focus-panel bar-ok stack-8" data-testid="planned-noop-summary-card">
           <div className="section-bar" style={{ marginBottom: 0 }}>
             <h3 className="subsection-title">全仓无需改动（PLANNED_NOOP · 无空 MR 占位）</h3>
             <span className="badge badge-ok">基线干净</span>
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            全部关联仓库均为只读联调或无需改动，不会创建空 MR 占位。
+            全部关联仓库均为只读联调或基线已满足目标，不写入虚构交付行，不创建空 MR 占位。
           </div>
           {decision?.decision_type === 'NOOP_CLOSE_CONFIRM' && onConfirmNoopClose ? (
             <div>
@@ -157,196 +171,108 @@ export function DeliveryPreflightPanel({
         </div>
       ) : null}
 
-      {/* 整单交付只读预检清单 */}
       <section
-        className={`focus-panel ${hasBindingDrift ? 'bar-danger' : isSimulationMode ? 'bar-sim' : 'bar-accent'} stack-12`}
+        className={`focus-panel ${hasBindingDrift || isBindingInvalidatedErr ? 'bar-danger' : isSimulationMode ? 'bar-sim' : 'bar-accent'} stack-12`}
         aria-label="整单交付只读预检清单"
       >
         <div className="section-bar" style={{ marginBottom: 0 }}>
           <div>
             <h2 className="section-title">整单交付只读预检与绑定指纹核验</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              POST /v2/tasks/{task.id}/delivery-preflight（只读核验，零远端写入）
+              POST /v2/tasks/{task.id}/delivery-preflight（读取传 {'{}'}，过期/重建传 expected_state_version）
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            data-testid="run-delivery-preflight-btn"
-            disabled={disabled}
-            onClick={() => void handleRunPreflight()}
-          >
-            {writeBusy ? '正在预检...' : preflight ? '重新执行只读预检' : '执行整单交付只读预检'}
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              data-testid="run-delivery-preflight-btn"
+              disabled={disabled}
+              onClick={() => void handleReadPreflight()}
+            >
+              {writeBusy ? '正在预检...' : preflight ? '重新执行只读预检' : '执行整单交付只读预检'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-subtle btn-sm"
+              data-testid="rebuild-delivery-preflight-btn"
+              disabled={disabled}
+              onClick={() => void handleRebuildPreflight()}
+            >
+              重建预检绑定（v{task.state_version}）
+            </button>
+          </div>
         </div>
 
         {writeError ? (
           <div
-            className="callout-strip"
+            className="callout-strip stack-8"
             data-testid="preflight-error-box"
             style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}
           >
-            <span className="code-chip" style={{ marginRight: 6 }}>
-              {writeError.code}
-            </span>
-            {writeError.userMessage}
+            <div>
+              <span className="code-chip" style={{ marginRight: 6 }}>
+                {writeError.code}
+              </span>
+              {writeError.userMessage}
+            </div>
+            {isBindingInvalidatedErr ? (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12 }}>
+                  绑定已失效或过期，请先刷新任务权威状态再点击「重建预检绑定」。
+                </span>
+                {onRefreshState ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    data-testid="binding-invalidated-refresh-btn"
+                    onClick={() => void onRefreshState()}
+                  >
+                    重读任务最新状态
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
 
         {preflight ? (
-          <div className="stack-12" data-testid="preflight-result-box">
-            {/* binding_hash 漂移阻塞态 */}
-            {hasBindingDrift ? (
-              <div
-                className="callout-strip stack-8"
-                role="alert"
-                data-testid="binding-hash-drift-alert"
-                style={{
-                  background: 'var(--danger-soft)',
-                  color: 'var(--danger)',
-                  border: '1px solid var(--danger-border)',
-                }}
-              >
-                <div style={{ fontWeight: 600 }}>
-                  ✕ 检测到 binding_hash 绑定指纹漂移 · 已锁止交付提交（APPROVAL_BINDING_INVALIDATED）
-                </div>
-                <div className="kv-list">
-                  <div className="kv-k">期望绑定指纹</div>
-                  <div className="kv-v mono" data-testid="expected-binding-hash">
-                    {expectedHash}
-                  </div>
-                  <div className="kv-k">实际预检指纹</div>
-                  <div className="kv-v mono" data-testid="actual-binding-hash">
-                    {preflight.binding_hash}
-                  </div>
-                </div>
-                <div style={{ fontSize: 12 }}>
-                  受测提交、目标分支 Head 或权限状态已发生变化，请点击「重新执行只读预检」刷新绑定后再确认。
-                </div>
-              </div>
-            ) : (
-              <div className="kv-list">
-                <div className="kv-k">预检编号</div>
-                <div className="kv-v mono">{preflight.preflight_id}</div>
-                <div className="kv-k">绑定指纹</div>
-                <div className="kv-v" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="code-chip" data-testid="preflight-binding-hash">
-                    {expandHash ? preflight.binding_hash : `${preflight.binding_hash.slice(0, 24)}...`}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-subtle btn-sm"
-                    onClick={() => setExpandHash((v) => !v)}
-                  >
-                    {expandHash ? '收起指纹' : '展开完整指纹'}
-                  </button>
-                </div>
-                <div className="kv-k">预检有效期</div>
-                <div className="kv-v mono">{preflight.expires_at}</div>
-              </div>
-            )}
-
-            {/* 5 项硬门禁核验 */}
-            <ul className="check-list" data-testid="preflight-checks-list">
-              <li className="check-row">
-                <span>自动化测试全部通过</span>
-                <span className={preflight.checks_summary.automated_test === 'PASS' ? 'st-ok' : 'st-danger'}>
-                  {preflight.checks_summary.automated_test === 'PASS' ? '✓ 通过' : preflight.checks_summary.automated_test}
-                </span>
-              </li>
-              <li className="check-row">
-                <span>独立 Agent 审查通过</span>
-                <span className={preflight.checks_summary.independent_review === 'PASS' ? 'st-ok' : 'st-danger'}>
-                  {preflight.checks_summary.independent_review === 'PASS' ? '✓ 通过' : preflight.checks_summary.independent_review}
-                </span>
-              </li>
-              <li className="check-row">
-                <span>项目可选检查通过</span>
-                <span className={preflight.checks_summary.optional_checks === 'PASS' ? 'st-ok' : 'st-danger'}>
-                  {preflight.checks_summary.optional_checks === 'PASS' ? '✓ 通过' : preflight.checks_summary.optional_checks}
-                </span>
-              </li>
-              <li className="check-row">
-                <span>脱敏隔离原件无阻塞</span>
-                <span className={!preflight.checks_summary.quarantine_blocked ? 'st-ok' : 'st-danger'}>
-                  {!preflight.checks_summary.quarantine_blocked ? '✓ 无阻塞原件' : '✕ 存在未放行隔离原件'}
-                </span>
-              </li>
-              <li className="check-row">
-                <span>本人全仓交付权限核验</span>
-                <span className={preflight.checks_summary.owner_permissions_ok ? 'st-ok' : 'st-danger'}>
-                  {preflight.checks_summary.owner_permissions_ok ? '✓ 权限齐全' : '✕ 缺仓权限阻塞'}
-                </span>
-              </li>
-            </ul>
-
-            {/* 逐仓预检表 */}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>仓库</th>
-                    <th>交付动作</th>
-                    <th>受测提交</th>
-                    <th>目标分支 / 冻结 Head</th>
-                    <th>交付权限</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preflight.repositories.map((repo) => (
-                    <tr key={repo.repo_key}>
-                      <td className="mono">
-                        <strong>{repo.repo_key}</strong>
-                      </td>
-                      <td>
-                        <span className={repo.action_kind === 'PLANNED_NOOP' ? 'st-muted' : 'st-sim'}>
-                          {repo.action_kind === 'PLANNED_NOOP' ? '无需改动（无空 MR）' : repo.action_kind}
-                        </span>
-                      </td>
-                      <td className="mono">{repo.tested_commit}</td>
-                      <td className="mono">
-                        {repo.target_branch} @ {repo.frozen_target_head}
-                      </td>
-                      <td>
-                        <span className={repo.has_delivery_permission ? 'st-ok' : 'st-danger'}>
-                          {repo.has_delivery_permission ? '✓ 有权限' : '✕ 缺权限'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {preflight.blocking_items.length > 0 ? (
-              <div className="callout-strip" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
-                预检阻塞项：{preflight.blocking_items.join('；')}
+          <>
+            <DeliveryPreflightDetails
+              preflight={preflight}
+              expectedHash={expectedHash}
+              hasBindingDrift={hasBindingDrift}
+              resolvedDecisionId={resolvedDecisionId}
+              expandHash={expandHash}
+              onToggleExpandHash={() => setExpandHash((v) => !v)}
+            />
+            {isSimulationMode && !resolvedDecisionId ? (
+              <div className="callout-strip" data-testid="missing-server-decision-id-notice">
+                当前预检未绑定服务端 <span className="mono">decision_id</span>（严禁前端构造{' '}
+                <span className="mono">DEC-SIM-*</span>），请点击「重建预检绑定」生成有效待办后再提交模拟交付。
               </div>
             ) : null}
-
-            {/* 模拟交付确认主按钮（靛紫 --sim） */}
             {isSimulationMode ? (
               <div>
                 <button
                   type="button"
                   className="btn btn-sim btn-sm"
                   data-testid="execute-simulation-delivery-btn"
-                  disabled={disabled || hasBindingDrift || !preflight.ready}
+                  disabled={disabled || hasBindingDrift || !preflight.ready || !resolvedDecisionId}
                   onClick={() => void handleSimulateDelivery()}
                 >
                   {writeBusy ? '正在执行模拟交付...' : '确认执行模拟交付（物理零远端写入）'}
                 </button>
               </div>
             ) : null}
-          </div>
+          </>
         ) : (
           <div className="empty-state">
-            点击上方「执行整单交付只读预检」核对 5 项硬门禁、逐仓交付权限与 <span className="mono">binding_hash</span> 绑定指纹。
+            点击上方「执行整单交付只读预检」核对 5 项硬门禁、逐仓交付权限与 <span className="mono">binding_hash</span> 绑定指纹；过期后点击「重建预检绑定」。
           </div>
         )}
       </section>
 
-      {/* 模拟交付执行回执台账（强不变量展示） */}
       {simResult ? (
         <section
           className="focus-panel bar-sim stack-12"

@@ -115,11 +115,17 @@ export interface DeliveryPreflightRepo {
   has_delivery_permission: boolean;
 }
 
+export interface DeliveryPreflightRequest {
+  expected_state_version?: number | null;
+}
+
 export interface DeliveryPreflightResponse {
   preflight_id: string;
+  decision_id?: string | null;
   task_id: string;
   revision_id: string;
   run_id: string;
+  state_version?: number;
   delivery_mode: 'SIMULATION' | 'REAL' | string;
   ready: boolean;
   binding_hash: string;
@@ -162,6 +168,20 @@ export interface SimulateDeliveryResponse {
 }
 
 /** F-27 / F-45: 独立安全人员隔离原件受限只读复查与脱敏审计检索 */
+export interface RestrictedArtifactItem {
+  artifact_id: string;
+  task_id: string;
+  step_id: string;
+  tested_commits_hash: string;
+}
+
+export interface QuarantineCopyPreview {
+  blobUrl: string;
+  cacheControl: string | null;
+  csp: string | null;
+  contentType: string | null;
+}
+
 export interface QuarantineArtifactDetail {
   artifact_id: string;
   task_id: string;

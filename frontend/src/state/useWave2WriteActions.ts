@@ -1,9 +1,11 @@
 import { useCallback, type MutableRefObject } from 'react';
 import type { ControlledWriteClient } from '../api/writeClient';
 import type {
+  CreateImpactRequest,
   DeliveryPreflightResponse,
   HandoverRequestBody,
   HandoverReturnBody,
+  RepoWriteGrantsRequest,
   SafeStopVerifyRequest,
   SimulateDeliveryRequest,
   SubmitReviewObjectionsRequest,
@@ -137,10 +139,54 @@ export function useWave2WriteActions({
     [runWrite, syncTask, writeClient],
   );
 
-  const runDeliveryPreflight = useCallback(
-    (taskId: string): Promise<DeliveryPreflightResponse> =>
+  const grantRepoWriteAccess = useCallback(
+    (taskId: string, body: RepoWriteGrantsRequest) =>
       runWrite(
-        async () => writeClient.runDeliveryPreflight(taskId),
+        async () => {
+          const res = await writeClient.grantRepoWriteAccess(taskId, body);
+          await syncTask(taskId);
+          return res;
+        },
+        (res) => ({
+          tone: 'ok',
+          title: `已提交本版本逐仓写授权（${body.repo_keys.join(', ')}）`,
+          detail: `operation_id: ${res.operation_id} · 状态版本 v${res.state_version}`,
+        }),
+      ),
+    [runWrite, syncTask, writeClient],
+  );
+
+  const submitTaskImpact = useCallback(
+    (taskId: string, body: CreateImpactRequest) =>
+      runWrite(
+        async () => {
+          const res = await writeClient.submitTaskImpact(taskId, body);
+          await syncTask(taskId);
+          return res;
+        },
+        (res) => ({
+          tone: 'warn',
+          title: `已发起开发期受阻影响确认（${body.kind}）`,
+          detail: `operation_id: ${res.operation_id} · 请在受阻确认卡核对并裁决`,
+        }),
+      ),
+    [runWrite, syncTask, writeClient],
+  );
+
+  const runDeliveryPreflight = useCallback(
+    (taskId: string, expectedStateVersion?: number): Promise<DeliveryPreflightResponse> =>
+      runWrite(
+        async () => {
+          const body =
+            expectedStateVersion !== undefined
+              ? { expected_state_version: expectedStateVersion }
+              : {};
+          const res = await writeClient.runDeliveryPreflight(taskId, body);
+          if (expectedStateVersion !== undefined || res.decision_id) {
+            await syncTask(taskId);
+          }
+          return res;
+        },
         (res) => ({
           tone: res.ready ? 'ok' : 'warn',
           title: res.ready
@@ -149,7 +195,7 @@ export function useWave2WriteActions({
           detail: `binding_hash: ${res.binding_hash}`,
         }),
       ),
-    [runWrite, writeClient],
+    [runWrite, syncTask, writeClient],
   );
 
   const executeSimulatedDelivery = useCallback(
@@ -190,6 +236,8 @@ export function useWave2WriteActions({
     submitTaskOperation,
     verifyOpsSafeStop,
     submitReviewObjections,
+    grantRepoWriteAccess,
+    submitTaskImpact,
     runDeliveryPreflight,
     executeSimulatedDelivery,
     verifyQuarantineCopy,

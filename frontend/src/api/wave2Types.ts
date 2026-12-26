@@ -83,12 +83,13 @@ export interface Wave2DecisionPayload {
   binding_hash?: string;
 }
 
-/** F-16: 本人代码接手与交还四态强互斥 */
+/** F-16: 本人代码接手与交还四态强互斥（含交还差异核对中 RETURNING 过渡态） */
 export type HandoverStatus =
   | 'AVAILABLE'
   | 'WAITING_AGENT_STOP'
   | 'IN_HANDOVER'
-  | 'RETURN_CONFLICT';
+  | 'RETURN_CONFLICT'
+  | 'RETURNING';
 
 export interface HandoverStopBarrier {
   repo_key: string;
@@ -156,8 +157,10 @@ export type TaskOperationAction =
   | 'RESUME'
   | 'CANCEL'
   | 'REDO'
+  | 'RETRY'
   | 'CLOSE_CANCELLED'
-  | 'CLOSE_FAILED';
+  | 'CLOSE_FAILED'
+  | 'CLOSE_NOOP';
 
 /** 严禁包含 V2-056 取消中重做草稿参数 */
 export interface TaskOperationRequest {
@@ -237,4 +240,63 @@ export interface SafeStopVerifyResponse {
   safe_stop_evidence_ref: string;
   run_slot_released: boolean;
   operation_id: string;
+}
+
+/** 083b131 对齐：逐仓写授权、受阻影响发起与执行态查询 */
+export interface RepoWriteGrantsRequest {
+  expected_state_version: number;
+  repo_keys: string[];
+  reason: string;
+}
+
+export type TaskImpactKind =
+  | 'ADD_REPO'
+  | 'BASELINE_CHANGED'
+  | 'BUSINESS_IMPACT'
+  | 'APPROACH';
+
+export interface CreateImpactRequest {
+  expected_state_version: number;
+  kind: TaskImpactKind;
+  assessment: string;
+  repo_key?: string | null;
+}
+
+export interface ImpactView {
+  id: string;
+  kind: string;
+  assessment: string;
+  repo_key?: string | null;
+  old?: Record<string, unknown> | null;
+  new?: Record<string, unknown> | null;
+  todo_version: number;
+}
+
+export interface ExecutionView {
+  run_id: string | null;
+  stage: string;
+  phase?: string | null;
+  state_version: number;
+  available_actions: string[];
+  confirmed_repos: string[];
+  writable_repos: string[];
+  conflict_files?: HandoverConflictFile[];
+  impact?: ImpactView | null;
+  node_online?: boolean | null;
+  optional_checks?: Record<string, boolean>;
+  workspaces?: Record<string, string> | null;
+}
+
+export interface StepResult {
+  operation_id: string;
+  stage: string;
+  state_version: number;
+  action?: string | null;
+  status?: string | null;
+  task_id?: string | null;
+  run_id?: string | null;
+  handover_status?: string | null;
+  diff_summary?: string | null;
+  conflict_files?: HandoverConflictFile[] | null;
+  impact?: ImpactView | null;
 }

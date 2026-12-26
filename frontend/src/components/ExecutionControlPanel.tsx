@@ -9,6 +9,8 @@ import type {
 export interface ExecutionControlPanelProps {
   task: TaskDetailCore;
   control: ExecutionControlState;
+  executionStage?: string | null;
+  availableActions?: string[];
   fixRoundsUsed: number;
   fixRoundsLimit: number;
   connectionLocked: boolean;
@@ -29,6 +31,8 @@ export interface ExecutionControlPanelProps {
 export function ExecutionControlPanel({
   task,
   control,
+  executionStage,
+  availableActions = [],
   fixRoundsUsed,
   fixRoundsLimit,
   connectionLocked,
@@ -43,9 +47,13 @@ export function ExecutionControlPanel({
   const [confirmRedoFromPaused, setConfirmRedoFromPaused] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const disabled =
-    connectionLocked || isViewingHistory || readOnly || !task.can_decide || writeBusy;
   const runStatus = control.run_status.toUpperCase();
+  const isTerminal =
+    Boolean(control.terminal_closure) ||
+    runStatus === 'COMPLETED' ||
+    (executionStage ?? '').toUpperCase() === 'TERMINAL';
+  const disabled =
+    isTerminal || connectionLocked || isViewingHistory || readOnly || !task.can_decide || writeBusy;
 
   const submitOp = async (
     action: TaskOperationAction,
@@ -66,6 +74,29 @@ export function ExecutionControlPanel({
     setRedoNotes('');
     setConfirmRedoFromPaused(false);
   };
+
+  // 0. 任务已进入终态（COMPLETED / terminal_closure）：禁用并隐藏全部执行控制写按钮
+  if (isTerminal) {
+    return (
+      <section
+        className="focus-panel bar-ok stack-12"
+        data-testid="exec-state-terminal"
+        aria-label="任务已进入终态"
+      >
+        <div className="section-bar" style={{ marginBottom: 0 }}>
+          <h3 className="subsection-title">执行已结束（终态 · 全部执行控制已禁用）</h3>
+          <span className="badge badge-neutral">
+            {control.terminal_closure?.kind ?? runStatus}
+          </span>
+        </div>
+        <div className="callout-strip" data-testid="terminal-closure-banner">
+          {control.terminal_closure
+            ? `终态结案（${control.terminal_closure.kind} · 不计入成功交付）：${control.terminal_closure.reason}`
+            : '当前任务已处于终态，不再允许暂停、恢复、取消或重做操作。'}
+        </div>
+      </section>
+    );
+  }
 
   // 1. 节点失联待运维核实安全停止留据
   if (runStatus === 'STOP_VERIFICATION_PENDING') {
@@ -246,33 +277,9 @@ export function ExecutionControlPanel({
             </div>
             {localError ? <div className="field-error">{localError}</div> : null}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                data-testid="exec-redo-btn"
-                disabled={disabled || blockedByExternal}
-                onClick={() => void submitOp('REDO', { notes: redoNotes.trim() || undefined })}
-              >
-                新建 Run 重做（保留修复计数 {fixRoundsUsed}/{fixRoundsLimit}）
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                data-testid="exec-close-cancelled-btn"
-                disabled={disabled || blockedByExternal}
-                onClick={() => void submitOp('CLOSE_CANCELLED', { requireReason: true })}
-              >
-                以已取消结案
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger-outline btn-sm"
-                data-testid="exec-close-failed-btn"
-                disabled={disabled || blockedByExternal}
-                onClick={() => void submitOp('CLOSE_FAILED', { requireReason: true })}
-              >
-                以失败结案
-              </button>
+              <button type="button" className="btn btn-primary btn-sm" data-testid="exec-redo-btn" disabled={disabled || blockedByExternal} onClick={() => void submitOp('REDO', { notes: redoNotes.trim() || undefined })}>新建 Run 重做（保留修复计数 {fixRoundsUsed}/{fixRoundsLimit}）</button>
+              <button type="button" className="btn btn-secondary btn-sm" data-testid="exec-close-cancelled-btn" disabled={disabled || blockedByExternal} onClick={() => void submitOp('CLOSE_CANCELLED', { requireReason: true })}>以已取消结案</button>
+              <button type="button" className="btn btn-danger-outline btn-sm" data-testid="exec-close-failed-btn" disabled={disabled || blockedByExternal} onClick={() => void submitOp('CLOSE_FAILED', { requireReason: true })}>以失败结案</button>
             </div>
           </>
         )}
@@ -344,6 +351,12 @@ export function ExecutionControlPanel({
         {localError ? <div className="field-error">{localError}</div> : null}
       </div>
 
+      {(executionStage ?? '').toUpperCase() === 'REPLAN_REQUIRED' ? (
+        <div className="callout-strip" data-testid="replan-required-notice" style={{ background: 'var(--warn-soft)', color: 'var(--warn)' }}>
+          当前阶段为 <span className="mono">REPLAN_REQUIRED</span>，须先取消并安全结束当前执行后再发起重做。
+        </div>
+      ) : null}
+
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {isPaused ? (
           <>
@@ -353,6 +366,9 @@ export function ExecutionControlPanel({
         ) : (
           <button type="button" className="btn btn-secondary btn-sm" data-testid="exec-pause-btn" disabled={disabled || hasFailedPrecheck} onClick={() => void submitOp('PAUSE')}>暂停执行（保留活动名额）</button>
         )}
+        {availableActions.includes('RETRY') ? (
+          <button type="button" className="btn btn-primary btn-sm" data-testid="exec-retry-btn" disabled={disabled} onClick={() => void submitOp('RETRY')}>复核并重试执行（RETRY）</button>
+        ) : null}
         <button type="button" className="btn btn-danger-outline btn-sm" data-testid="exec-cancel-btn" disabled={disabled} onClick={() => void submitOp('CANCEL', { requireReason: true })}>取消本次执行</button>
       </div>
 

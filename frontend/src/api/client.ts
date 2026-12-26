@@ -12,7 +12,10 @@ import type {
 import type {
   AuditLogPagedResponse,
   AuditLogQueryParams,
+  ExecutionView,
   QuarantineArtifactDetail,
+  QuarantineCopyPreview,
+  RestrictedArtifactItem,
   ReviewRecord,
   TaskOperationResponse,
   TaskTestReportsResponse,
@@ -244,6 +247,13 @@ export class ReadOnlyApiClient {
     };
   }
 
+  getTaskExecution(taskId: string, signal?: AbortSignal): Promise<ExecutionView> {
+    return this.requestReadOnly<ExecutionView>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/execution`,
+      { signal, taskId, silent: true },
+    );
+  }
+
   getTaskTestReports(taskId: string, signal?: AbortSignal): Promise<TaskTestReportsResponse> {
     return this.requestReadOnly<TaskTestReportsResponse>(
       `/v2/tasks/${encodeURIComponent(taskId)}/test-reports`,
@@ -266,6 +276,13 @@ export class ReadOnlyApiClient {
     );
   }
 
+  async getQuarantineQueue(signal?: AbortSignal): Promise<RestrictedArtifactItem[]> {
+    const raw = await this.requestReadOnly<
+      RestrictedArtifactItem[] | { items?: RestrictedArtifactItem[] }
+    >('/v2/quarantine', { signal, silent: true });
+    return Array.isArray(raw) ? raw : raw.items ?? [];
+  }
+
   /**
    * 仅限另行授权的独立安全人员访问，强制 cache: 'no-store' 且调用方卸载时立即清空内存。
    */
@@ -277,5 +294,40 @@ export class ReadOnlyApiClient {
       `/v2/quarantine/${encodeURIComponent(artifactId)}`,
       { signal, silent: true },
     );
+  }
+
+  /**
+   * 独立安全人员读取脱敏替代副本 PNG（?copy=true），校验 no-store 与 CSP，调用方须在切走/卸载时 revokeObjectURL。
+   */
+  async getQuarantineCopyBlob(
+    artifactId: string,
+    signal?: AbortSignal,
+  ): Promise<QuarantineCopyPreview | null> {
+    const url = `${this.baseUrl}/v2/quarantine/${encodeURIComponent(artifactId)}?copy=true`;
+    const response = await this.fetchImpl(url, {
+      method: 'GET',
+      credentials: this.authClient.getCredentials(),
+      cache: 'no-store',
+      headers: this.authClient.getRequestHeaders(),
+      signal,
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      let body: unknown = undefined;
+      try {
+        body = await response.json();
+      } catch {
+        body = undefined;
+      }
+      throw normalizeApiError(response.status, body);
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    return {
+      blobUrl,
+      cacheControl: response.headers.get('cache-control'),
+      csp: response.headers.get('content-security-policy'),
+      contentType: response.headers.get('content-type'),
+    };
   }
 }

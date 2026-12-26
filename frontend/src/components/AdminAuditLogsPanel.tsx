@@ -289,18 +289,28 @@ export function AdminAuditLogsPanel({
               <div className="kv-v mono">{selected.actor_id}</div>
               <div className="kv-k">事件类型</div>
               <div className="kv-v mono">{selected.action}</div>
-              <div className="kv-k">任务 / 仓库</div>
+              <div className="kv-k">任务 / 项目</div>
               <div className="kv-v mono">
-                {selected.task_id ?? '—'} / {selected.repo_key ?? '—'}
+                {selected.task_id ?? '—'} · {selected.project_id ?? '—'}
               </div>
-              <div className="kv-k">脱敏摘要</div>
-              <div className="kv-v">{selected.summary ?? '受控操作已留存脱敏审计快照'}</div>
+              <div className="kv-k">记录时间（UTC）</div>
+              <div className="kv-v mono">{selected.created_at}</div>
+              {selected.summary ? (
+                <>
+                  <div className="kv-k">脱敏摘要</div>
+                  <div className="kv-v">{selected.summary}</div>
+                </>
+              ) : null}
             </div>
             {selected.details ? (
               <pre className="callout-strip mono" style={{ margin: 0, overflowX: 'auto', fontSize: 12 }}>
                 {JSON.stringify(selected.details, null, 2)}
               </pre>
-            ) : null}
+            ) : (
+              <div className="callout-strip" style={{ fontSize: 12 }}>
+                脱敏审计仅保留结构化操作元数据，不回显自由文本、原始参数或隔离原件。
+              </div>
+            )}
           </div>
         );
       })() : null}

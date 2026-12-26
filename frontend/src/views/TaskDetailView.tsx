@@ -30,6 +30,7 @@ export function TaskDetailView() {
     setActiveView,
     openTaskComposer,
     taskDetail,
+    execution,
     testReports,
     reviews,
     timeline,
@@ -284,6 +285,7 @@ export function TaskDetailView() {
             planVersions={plan_versions}
             handover={handover}
             executionControl={execution_control}
+            execution={execution}
             testReports={testReports}
             reviews={reviews}
             timeline={timeline}

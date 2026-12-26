@@ -14,6 +14,7 @@ import {
 export interface HandoverControlPanelProps {
   task: TaskDetailCore;
   handover: HandoverState;
+  executionPhase?: string | null;
   fixRoundsUsed: number;
   fixRoundsLimit: number;
   connectionLocked: boolean;
@@ -37,6 +38,7 @@ export interface HandoverControlPanelProps {
 export function HandoverControlPanel({
   task,
   handover,
+  executionPhase,
   fixRoundsUsed,
   fixRoundsLimit,
   connectionLocked,
@@ -58,8 +60,13 @@ export function HandoverControlPanel({
     connectionLocked || isViewingHistory || readOnly || !task.can_decide || writeBusy;
   const fixExhausted = fixRoundsLimit > 0 && fixRoundsUsed >= fixRoundsLimit;
 
-  const effectiveStatus =
-    handover.status === 'RETURN_CONFLICT' && returnFallbackToHandover
+  const isReturningPhase =
+    handover.status === 'RETURNING' ||
+    (executionPhase ?? '').toUpperCase() === 'RETURNING';
+
+  const effectiveStatus = isReturningPhase
+    ? 'RETURNING'
+    : handover.status === 'RETURN_CONFLICT' && returnFallbackToHandover
       ? 'IN_HANDOVER'
       : handover.status;
 
@@ -94,6 +101,45 @@ export function HandoverControlPanel({
       ) : null}
     </div>
   ) : null;
+
+  // 过渡态：交还差异核对中（RETURNING，严禁继续改码且不暴露工作区路径）
+  if (effectiveStatus === 'RETURNING') {
+    return (
+      <section
+        className="focus-panel bar-warn stack-12"
+        data-testid="handover-state-returning"
+        aria-label="交还差异核对中"
+      >
+        <div className="section-bar" style={{ marginBottom: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 className="subsection-title">本人代码接手（交还核对中 · RETURNING）</h3>
+            <span className="badge badge-warn">正在核对本地变更差异</span>
+          </div>
+          {handover.fence_token != null ? (
+            <span className="code-chip">fence-{handover.fence_token}</span>
+          ) : null}
+        </div>
+        <div className="callout-strip" role="status">
+          已提交本人停写交还，系统正在核对人工改动与基线差异并准备纳入完整自动测试与独立审查。核对完成前<strong>禁止继续修改工作区代码</strong>。
+        </div>
+        {handover.diff_summary ? (
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            最新差异摘要：{handover.diff_summary}
+          </div>
+        ) : null}
+        <div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            data-testid="handover-returning-refresh-btn"
+            onClick={() => void onRefreshState()}
+          >
+            刷新交还核对状态
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   // 状态 3：接手中态
   if (effectiveStatus === 'IN_HANDOVER') {

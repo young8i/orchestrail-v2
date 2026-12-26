@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReadOnlyApiClient } from '../api/client';
 import { ApiError } from '../api/errors';
 import type {
   QuarantineArtifactDetail,
+  QuarantineCopyPreview,
+  RestrictedArtifactItem,
   VerifyQuarantineCopyRequest,
 } from '../api/wave2Types';
+import { AdminQuarantineQueueTable } from './AdminQuarantineQueueTable';
 import { GuardBanner } from './GuardBanner';
 
 export interface AdminQuarantineReviewPanelProps {
@@ -21,9 +24,10 @@ export interface AdminQuarantineReviewPanelProps {
 
 /**
  * F-27 独立安全人员隔离原件受限只读复查视图（capabilities.can_review_quarantine）：
- * - 严禁提供任何下载/导出按钮或 <a download> 链接；
- * - 强制展示禁止复制/导出提示、水印与 Cache-Control: no-store 防缓存标识；
- * - 卸载/切走/切换材料时立即清空内存中的受限原件内容。
+ * - 通过 GET /v2/quarantine 加载服务端真实待复查队列，绝不自造 CLEAN-* 或虚构材料 ID；
+ * - 通过 GET /v2/quarantine/{id} 读取受限 JSON，通过 ?copy=true 读取脱敏替代副本 PNG；
+ * - 严禁任何下载/导出按钮或 <a download>，带禁止复制水印与 Cache-Control: no-store；
+ * - 卸载/切走/切换材料/提交完成后立即清空内存并 revokeObjectURL。
  */
 export function AdminQuarantineReviewPanel({
   actorId,
@@ -33,23 +37,68 @@ export function AdminQuarantineReviewPanel({
   apiClient,
   onVerifyCopy,
 }: AdminQuarantineReviewPanelProps) {
-  const [artifactIdInput, setArtifactIdInput] = useState('ART-QUAR-1024');
+  const [queue, setQueue] = useState<RestrictedArtifactItem[]>([]);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [artifactIdInput, setArtifactIdInput] = useState('');
   const [artifact, setArtifact] = useState<QuarantineArtifactDetail | null>(null);
+  const [copyPreview, setCopyPreview] = useState<QuarantineCopyPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [copyBlockedNotice, setCopyBlockedNotice] = useState(false);
 
-  // 持有内存引用以便卸载或切走时显式清零
   const volatilePayloadRef = useRef<string | null>(null);
+  const copyBlobUrlRef = useRef<string | null>(null);
+
+  const revokeCopyPreview = useCallback(() => {
+    if (copyBlobUrlRef.current) {
+      if (typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(copyBlobUrlRef.current);
+      }
+      copyBlobUrlRef.current = null;
+    }
+    setCopyPreview(null);
+  }, []);
+
+  const clearVolatileMemory = useCallback(() => {
+    volatilePayloadRef.current = null;
+    revokeCopyPreview();
+    setArtifact(null);
+    setReviewNote('');
+    setLocalError(null);
+  }, [revokeCopyPreview]);
+
+  const loadQueue = useCallback(async () => {
+    if (!canReviewQuarantine) return;
+    setQueueLoading(true);
+    try {
+      const items = await apiClient.getQuarantineQueue();
+      setQueue(items);
+      if (items.length > 0 && !artifactIdInput) {
+        setArtifactIdInput(items[0]!.artifact_id);
+      }
+    } catch {
+      setQueue([]);
+    } finally {
+      setQueueLoading(false);
+    }
+  }, [apiClient, artifactIdInput, canReviewQuarantine]);
 
   useEffect(() => {
+    void loadQueue();
     return () => {
       volatilePayloadRef.current = null;
+      if (copyBlobUrlRef.current) {
+        if (typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(copyBlobUrlRef.current);
+        }
+        copyBlobUrlRef.current = null;
+      }
       setArtifact(null);
+      setCopyPreview(null);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!canReviewQuarantine) {
     return (
@@ -63,31 +112,33 @@ export function AdminQuarantineReviewPanel({
     );
   }
 
-  const clearVolatileMemory = () => {
-    volatilePayloadRef.current = null;
-    setArtifact(null);
-    setReviewNote('');
-    setLocalError(null);
-  };
-
-  const handleLoadArtifact = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const targetId = artifactIdInput.trim();
-    if (!targetId) {
-      setLocalError('请输入待复查的隔离材料 ID。');
+  const loadArtifactById = async (targetId: string) => {
+    const trimmed = targetId.trim();
+    if (!trimmed) {
+      setLocalError('请从待复查队列选择或输入真实隔离材料 ID。');
       return;
     }
     clearVolatileMemory();
+    setArtifactIdInput(trimmed);
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiClient.getQuarantineArtifact(targetId);
+      const res = await apiClient.getQuarantineArtifact(trimmed);
       volatilePayloadRef.current = res.restricted_preview_text ?? null;
       setArtifact(res);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setLoadError(err);
+      if (res.replacement_artifact_id) {
+        try {
+          const preview = await apiClient.getQuarantineCopyBlob(trimmed);
+          if (preview) {
+            copyBlobUrlRef.current = preview.blobUrl;
+            setCopyPreview(preview);
+          }
+        } catch {
+          // 副本预览暂不可用时不影响受限原件信息展示
+        }
       }
+    } catch (err) {
+      if (err instanceof ApiError) setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -95,26 +146,32 @@ export function AdminQuarantineReviewPanel({
 
   const handleDecision = async (passed: boolean) => {
     if (!artifact) return;
+    if (!artifact.replacement_artifact_id) {
+      setLocalError('服务端尚未生成真实补采脱敏副本 ID（replacement_artifact_id），严禁自造 ID，请等待补采。');
+      return;
+    }
     if (!reviewNote.trim()) {
       setLocalError('请填写安全复查核验结论与依据。');
       return;
     }
     setLocalError(null);
     await onVerifyCopy(artifact.artifact_id, {
-      replacement_artifact_id: artifact.replacement_artifact_id ?? `CLEAN-${artifact.artifact_id}`,
+      replacement_artifact_id: artifact.replacement_artifact_id,
       step_id: artifact.step_id,
       tested_commits_hash: artifact.tested_commits_hash,
       passed,
       review_note: reviewNote.trim(),
     });
-    // 复查提交完成后立即清空原件内存，避免滞留
     clearVolatileMemory();
+    void loadQueue();
   };
 
   const blockCopyAndContext = (e: React.SyntheticEvent) => {
     e.preventDefault();
     setCopyBlockedNotice(true);
   };
+
+  const hasReplacementCopy = Boolean(artifact?.replacement_artifact_id);
 
   return (
     <section
@@ -126,7 +183,7 @@ export function AdminQuarantineReviewPanel({
         <div>
           <h2 className="section-title">隔离原件受限只读复查视图（独立安全人员专享）</h2>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            GET /v2/quarantine/{'{artifact_id}'} · Cache-Control: no-store · 离页自动清空内存
+            GET /v2/quarantine · GET /v2/quarantine/{'{id}'}（?copy=true 核对副本 PNG）· 离页自动清内存
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -134,18 +191,29 @@ export function AdminQuarantineReviewPanel({
             禁止复制 / 严禁下载与导出
           </span>
           <span className="code-chip" data-testid="quarantine-no-store-badge">
-            Cache-Control: no-store
+            Cache-Control: {copyPreview?.cacheControl ?? artifact?.cache_control ?? 'no-store'}
           </span>
         </div>
       </div>
 
+      <AdminQuarantineQueueTable
+        queue={queue}
+        queueLoading={queueLoading}
+        loadingArtifact={loading}
+        onRefreshQueue={() => void loadQueue()}
+        onSelectArtifact={(id) => void loadArtifactById(id)}
+      />
+
       <form
         className="search-toolbar"
-        onSubmit={(e) => void handleLoadArtifact(e)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void loadArtifactById(artifactIdInput);
+        }}
         data-testid="quarantine-load-form"
       >
         <label htmlFor="quarantine-artifact-id" className="field-label">
-          隔离材料 ID
+          材料 ID
         </label>
         <input
           id="quarantine-artifact-id"
@@ -154,7 +222,7 @@ export function AdminQuarantineReviewPanel({
           data-testid="quarantine-artifact-id-input"
           value={artifactIdInput}
           onChange={(e) => setArtifactIdInput(e.target.value)}
-          placeholder="例如：ART-QUAR-1024"
+          placeholder="从上方队列选择或输入真实 artifact_id"
         />
         <button
           type="submit"
@@ -205,14 +273,21 @@ export function AdminQuarantineReviewPanel({
             </div>
             <div className="kv-k">补采脱敏副本</div>
             <div className="kv-v">
-              <span className="code-chip">
-                {artifact.replacement_artifact_id ?? '待补采'}
-              </span>{' '}
-              {artifact.replacement_summary ?? '已按原受测提交与 step_id 补采脱敏副本'}
+              {hasReplacementCopy ? (
+                <>
+                  <span className="code-chip" data-testid="quarantine-replacement-id">
+                    {artifact.replacement_artifact_id}
+                  </span>{' '}
+                  {artifact.replacement_summary ?? '已按原 step_id 与受测提交补采脱敏副本'}
+                </>
+              ) : (
+                <span className="st-warn" data-testid="quarantine-no-replacement-notice">
+                  尚未生成补采脱敏副本，请等待系统按原受测提交补采后再核验（严禁自造副本 ID）
+                </span>
+              )}
             </div>
           </div>
 
-          {/* 受限只读原件预览容器（平铺水印 + 禁右键 + 禁选区复制 + 零下载导出） */}
           <div
             className="quarantine-restricted-box"
             data-testid="quarantine-restricted-viewer"
@@ -224,23 +299,39 @@ export function AdminQuarantineReviewPanel({
             <div className="quarantine-watermark" aria-hidden="true">
               {`${actorId} · 禁止复制/导出 · no-store · 仅限安全复查`}
             </div>
-            <div style={{ position: 'relative', zIndex: 1 }}>
-              <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600, marginBottom: 6 }}>
-                受限只读原件摘要（禁止复制、右键保存、截屏外传与本地缓存；离开本页即自动清空内存）
+            <div style={{ position: 'relative', zIndex: 1 }} className="stack-12">
+              <div>
+                <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600, marginBottom: 6 }}>
+                  受限只读原件文本摘要（禁止复制、右键保存与本地缓存；离页即清空内存）
+                </div>
+                <pre
+                  className="mono"
+                  data-testid="quarantine-restricted-content"
+                  style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12 }}
+                >
+                  {artifact.restricted_preview_text ?? '（无原件文本摘要）'}
+                </pre>
               </div>
-              <pre
-                className="mono"
-                data-testid="quarantine-restricted-content"
-                style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12 }}
-              >
-                {artifact.restricted_preview_text ?? '（当前原件无可显示文本片段，仅核对脱敏替换副本绑定关系）'}
-              </pre>
+              {copyPreview ? (
+                <div data-testid="quarantine-copy-png-box">
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600, marginBottom: 6 }}>
+                    补采脱敏副本预览（?copy=true · 禁右键/无下载 · CSP: {copyPreview.csp ?? "default-src 'none'"}）
+                  </div>
+                  <img
+                    src={copyPreview.blobUrl}
+                    alt="补采脱敏副本受限只读预览"
+                    draggable={false}
+                    data-testid="quarantine-copy-png-img"
+                    style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 6, border: '1px solid var(--border-strong)', pointerEvents: 'none' }}
+                  />
+                </div>
+              ) : null}
             </div>
           </div>
 
           {copyBlockedNotice ? (
             <div className="field-error" data-testid="quarantine-copy-blocked-notice">
-              已拦截复制/右键操作：隔离原件严禁复制、保存或导出。
+              已拦截复制/右键操作：隔离原件与副本严禁复制、保存或导出。
             </div>
           ) : null}
 
@@ -252,7 +343,7 @@ export function AdminQuarantineReviewPanel({
               id="quarantine-review-note"
               className="input"
               data-testid="quarantine-review-note-input"
-              disabled={connectionLocked || writeBusy}
+              disabled={connectionLocked || writeBusy || !hasReplacementCopy}
               value={reviewNote}
               onChange={(e) => setReviewNote(e.target.value)}
               placeholder="例如：已核对补采副本绑定原 step_id 且脱敏彻底，同意放行交付"
@@ -265,7 +356,7 @@ export function AdminQuarantineReviewPanel({
               type="button"
               className="btn btn-primary btn-sm"
               data-testid="quarantine-verify-pass-btn"
-              disabled={connectionLocked || writeBusy}
+              disabled={connectionLocked || writeBusy || !hasReplacementCopy}
               onClick={() => void handleDecision(true)}
             >
               复查放行（合格脱敏副本已核验）
@@ -274,7 +365,7 @@ export function AdminQuarantineReviewPanel({
               type="button"
               className="btn btn-danger-outline btn-sm"
               data-testid="quarantine-verify-reject-btn"
-              disabled={connectionLocked || writeBusy}
+              disabled={connectionLocked || writeBusy || !hasReplacementCopy}
               onClick={() => void handleDecision(false)}
             >
               维持隔离（副本仍不合格，继续阻塞）
@@ -283,7 +374,7 @@ export function AdminQuarantineReviewPanel({
         </div>
       ) : (
         <div className="empty-state">
-          输入隔离材料 ID 点击「受限只读加载原件」进行核查；页面严格不提供任何下载/导出按钮，卸载或切换页签时立即清空内存。
+          从上方服务端待复查队列选择真实材料 ID 进行核查；页面严格不提供任何下载/导出按钮，卸载或切换页签时立即清空内存。
         </div>
       )}
     </section>

@@ -73,6 +73,11 @@ test.describe('Orchestrail V2 Wave 2 契约 Mock 全流程 E2E', () => {
     await page.locator('[data-task-tab="verify"]').click();
 
     // 1. 态 1 请求接手 -> 提交后进入态 2 等待 Agent 全单停写（绝不展示工作区路径与交还按钮）
+    await expect(page.getByTestId('repo-write-grants-panel')).toBeVisible();
+    await page.getByTestId('repo-grant-reason-input').fill('补齐 order-api 本版本写权');
+    await page.getByTestId('submit-repo-write-grants-btn').click();
+    await expect(page.getByTestId('write-grant-ready-badge')).toBeVisible();
+
     await expect(page.getByTestId('handover-state-available')).toBeVisible();
     await page.getByTestId('handover-reason-input').fill('由本人修复 A3 重置逻辑');
     await page.getByTestId('handover-request-btn').click();
@@ -164,13 +169,14 @@ test.describe('Orchestrail V2 Wave 2 契约 Mock 全流程 E2E', () => {
     await page.getByTestId('confirm-safe-stop-submit-btn').click();
     await expect(page.getByTestId('admin-write-notice')).toContainText('已提交失联节点安全停止留据');
 
-    // 2. 独立安全人员隔离原件受限只读复查（严禁下载/导出 + 切走清内存）+ 脱敏审计检索
+    // 2. 独立安全人员隔离原件受限只读复查（服务端真实队列 + ?copy=true PNG + 严禁下载/导出 + 切走清内存）+ 脱敏审计检索
     await page.locator('[data-capability-tab="audit"]').click();
     await expect(page.getByTestId('admin-quarantine-review-panel')).toBeVisible();
-    await page.getByTestId('load-quarantine-artifact-btn').click();
+    await page.getByTestId('select-quarantine-ART-QUAR-1024').click();
     await expect(page.getByTestId('quarantine-restricted-content')).toContainText(
       'SEC-ONLY-RAW-CONTENT-13999998888',
     );
+    await expect(page.getByTestId('quarantine-copy-png-img')).toBeVisible();
     expect(await page.locator('a[download]').count()).toBe(0);
     expect(await page.getByRole('button', { name: /下载|导出|download|export/i }).count()).toBe(0);
 

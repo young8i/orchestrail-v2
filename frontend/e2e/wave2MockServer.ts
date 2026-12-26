@@ -29,6 +29,7 @@ export async function installWave2ContractMock(
   let handoverStatus: 'AVAILABLE' | 'WAITING_AGENT_STOP' | 'IN_HANDOVER' | 'RETURN_CONFLICT' =
     'AVAILABLE';
   let execRunStatus: 'RUNNING' | 'PAUSED' | 'CANCELLING' | 'STOP_VERIFICATION_PENDING' = 'PAUSED';
+  let writableRepos: string[] = ['shop-web'];
   let objectionSubmitted = false;
   const seenKeys: string[] = [];
 
@@ -335,6 +336,40 @@ export async function installWave2ContractMock(
       });
     }
 
+    if (pathname === '/v2/tasks/TASK-1024/execution' && method === 'GET') {
+      return json(route, {
+        run_id: 'RUN-1024-2',
+        stage: scenario === 'review_and_sim_delivery' ? 'PREFLIGHT' : 'DEV',
+        phase: handoverStatus === 'AVAILABLE' ? 'DEV' : handoverStatus,
+        state_version: stateVersion,
+        available_actions: writableRepos.length < 2 ? ['RETRY'] : [],
+        confirmed_repos: ['shop-web', 'order-api'],
+        writable_repos: writableRepos,
+        conflict_files: [],
+        node_online: true,
+      });
+    }
+
+    if (pathname === '/v2/tasks/TASK-1024/repo-write-grants' && method === 'POST') {
+      const body = req.postDataJSON() as { repo_keys?: string[] };
+      stateVersion += 1;
+      writableRepos = Array.from(new Set([...writableRepos, ...(body.repo_keys ?? [])]));
+      return json(route, {
+        operation_id: 'op-repo-grant-1',
+        stage: 'DEV',
+        state_version: stateVersion,
+      });
+    }
+
+    if (pathname === '/v2/tasks/TASK-1024/impacts' && method === 'POST') {
+      stateVersion += 1;
+      return json(route, {
+        operation_id: 'op-impact-1',
+        stage: 'IMPACT_PENDING',
+        state_version: stateVersion,
+      });
+    }
+
     if (pathname === '/v2/tasks/TASK-1024/test-reports' && method === 'GET') {
       return json(route, {
         fix_rounds_used: 2,
@@ -549,9 +584,11 @@ export async function installWave2ContractMock(
     if (pathname === '/v2/tasks/TASK-1024/delivery-preflight' && method === 'POST') {
       return json(route, {
         preflight_id: preflightDrifted ? 'PRE-DRIFT-1' : 'PRE-OK-2',
+        decision_id: 'DEC-W2-SIM-DELIVER',
         task_id: 'TASK-1024',
         revision_id: 'REV-1024-2',
         run_id: 'RUN-1024-2',
+        state_version: stateVersion,
         delivery_mode: 'SIMULATION',
         ready: true,
         binding_hash: preflightDrifted ? 'sha256:drifted-head-999' : 'sha256:expected-binding-1024',
@@ -621,7 +658,33 @@ export async function installWave2ContractMock(
       });
     }
 
+    if (pathname === '/v2/quarantine' && method === 'GET') {
+      return json(route, [
+        {
+          artifact_id: 'ART-QUAR-1024',
+          task_id: 'TASK-1024',
+          step_id: 'step-a2',
+          tested_commits_hash: 'sha256:tc99',
+        },
+      ]);
+    }
+
     if (/^\/v2\/quarantine\/[^/]+$/.test(pathname) && method === 'GET') {
+      if (url.searchParams.get('copy') === 'true') {
+        const tinyPng = Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+          'base64',
+        );
+        return route.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          headers: {
+            'cache-control': 'no-store',
+            'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+          },
+          body: tinyPng,
+        });
+      }
       return json(route, {
         artifact_id: 'ART-QUAR-1024',
         task_id: 'TASK-1024',

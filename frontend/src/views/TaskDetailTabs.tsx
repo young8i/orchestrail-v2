@@ -10,6 +10,7 @@ import type {
 } from '../api/types';
 import type {
   ExecutionControlState,
+  ExecutionView,
   HandoverState,
   ReviewRecord,
   TaskTestReportsResponse,
@@ -22,6 +23,8 @@ import { ExecutionControlPanel } from '../components/ExecutionControlPanel';
 import { HandoverControlPanel } from '../components/HandoverControlPanel';
 import { IndependentReviewPanel } from '../components/IndependentReviewPanel';
 import { PlanAndTestcaseEditor } from '../components/PlanAndTestcaseEditor';
+import { RepoWriteGrantsPanel } from '../components/RepoWriteGrantsPanel';
+import { TaskImpactTriggerPanel } from '../components/TaskImpactTriggerPanel';
 import { TaskTimelinePanel } from '../components/TaskTimelinePanel';
 import type { WorkspaceWriteActions } from '../state/workspaceTypes';
 
@@ -36,6 +39,7 @@ export interface TaskDetailTabsProps {
   planVersions: PlanVersionDetail[];
   handover: HandoverState | null;
   executionControl: ExecutionControlState | null;
+  execution: ExecutionView | null;
   testReports: TaskTestReportsResponse | null;
   reviews: ReviewRecord[];
   timeline: TimelineEvent[];
@@ -59,6 +63,7 @@ export function TaskDetailTabs({
   planVersions,
   handover,
   executionControl,
+  execution,
   testReports,
   reviews,
   timeline,
@@ -81,11 +86,20 @@ export function TaskDetailTabs({
     { key: 'timeline', label: `执行时间线（${timeline.length}）` },
   ];
 
+  const isTerminal = Boolean(
+    executionControl?.terminal_closure ||
+      executionControl?.run_status?.toUpperCase() === 'COMPLETED' ||
+      execution?.stage?.toUpperCase() === 'TERMINAL',
+  );
+  const confirmedReposFallback = planVersions[0]?.confirmed_repos ?? [];
+
   const renderExecutionControl = () =>
     executionControl ? (
       <ExecutionControlPanel
         task={task}
         control={executionControl}
+        executionStage={execution?.stage}
+        availableActions={execution?.available_actions ?? availableActions}
         fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0}
         fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}
         connectionLocked={isConnectionLocked}
@@ -98,6 +112,27 @@ export function TaskDetailTabs({
         onRefreshState={onRefreshActiveTask}
       />
     ) : null;
+
+  const renderRepoGrantsPanel = () => (
+    <RepoWriteGrantsPanel
+      task={task}
+      execution={execution}
+      handover={handover}
+      confirmedReposFallback={confirmedReposFallback}
+      isTerminal={isTerminal}
+      connectionLocked={isConnectionLocked}
+      isViewingHistory={isViewingHistory}
+      readOnly={task.readonly_workspace_only}
+      writeBusy={writeActions.writeBusy}
+      writeError={writeActions.writeError}
+      onGrantWriteAccess={async (body) => {
+        await writeActions.grantRepoWriteAccess(task.id, body);
+      }}
+      onRetryOperation={async (body) => {
+        await writeActions.submitTaskOperation(task.id, body);
+      }}
+    />
+  );
 
   return (
     <div>
@@ -119,6 +154,10 @@ export function TaskDetailTabs({
 
       {taskSubTab === 'overview' ? (
         <div className="stack-24">
+          {execution &&
+          execution.confirmed_repos.some((r) => !execution.writable_repos.includes(r))
+            ? renderRepoGrantsPanel()
+            : null}
           {activeRevision ? (
             <ACMatrix
               revisionNo={activeRevision.revision_no}
@@ -169,10 +208,26 @@ export function TaskDetailTabs({
       {taskSubTab === 'verify' ? (
         <div className="stack-24">
           {renderExecutionControl()}
+          {execution || handover ? renderRepoGrantsPanel() : null}
+          {execution || executionControl ? (
+            <TaskImpactTriggerPanel
+              task={task}
+              stateVersion={execution?.state_version ?? task.state_version}
+              isTerminal={isTerminal}
+              connectionLocked={isConnectionLocked}
+              isViewingHistory={isViewingHistory}
+              readOnly={task.readonly_workspace_only}
+              writeBusy={writeActions.writeBusy}
+              onSubmitImpact={async (body) => {
+                await writeActions.submitTaskImpact(task.id, body);
+              }}
+            />
+          ) : null}
           {handover ? (
             <HandoverControlPanel
               task={task}
               handover={handover}
+              executionPhase={execution?.phase}
               fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0}
               fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}
               connectionLocked={isConnectionLocked}
@@ -235,8 +290,9 @@ export function TaskDetailTabs({
             readOnly={task.readonly_workspace_only}
             writeBusy={writeActions.writeBusy}
             writeError={writeActions.writeError}
-            onRunPreflight={() => writeActions.runDeliveryPreflight(task.id)}
+            onRunPreflight={(ver) => writeActions.runDeliveryPreflight(task.id, ver)}
             onExecuteSimulation={(body) => writeActions.executeSimulatedDelivery(task.id, body)}
+            onRefreshState={onRefreshActiveTask}
             onConfirmNoopClose={
               primaryDecision?.decision_type === 'NOOP_CLOSE_CONFIRM'
                 ? async () => {

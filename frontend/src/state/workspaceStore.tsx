@@ -93,7 +93,7 @@ export function WorkspaceProvider({
   });
   const {
     wipeData, maskRevokedTaskData, loadWorkspaceLists, loadTaskAuthoritativeState,
-    setLoading, setGlobalError, setTaskDetail, setTestReports, setReviews, setTimeline,
+    setLoading, setGlobalError, setTaskDetail, setExecution, setTestReports, setReviews, setTimeline,
     setRevocationNotice, setTaskQueryState, taskQueryRef,
   } = data;
 
@@ -229,6 +229,7 @@ export function WorkspaceProvider({
       setTaskSubTab(tab);
       setActiveViewState('task');
       setTaskDetail(null);
+      setExecution(null);
       setTestReports(null);
       setReviews([]);
       setTimeline([]);
@@ -242,7 +243,7 @@ export function WorkspaceProvider({
         if (epochRef.current === epoch) setLoading(false);
       })();
     },
-    [clearWriteFeedback, closeActiveStream, loadTaskAuthoritativeState, setGlobalError, setLoading, setNeedsAuthoritativeSync, setReviews, setRevocationNotice, setTaskDetail, setTestReports, setTimeline],
+    [clearWriteFeedback, closeActiveStream, loadTaskAuthoritativeState, setExecution, setGlobalError, setLoading, setNeedsAuthoritativeSync, setReviews, setRevocationNotice, setTaskDetail, setTestReports, setTimeline],
   );
 
   const openTask = useCallback(
@@ -351,6 +352,7 @@ export function WorkspaceProvider({
     taskQuery: data.taskQuery,
     taskPagination: data.taskPagination,
     taskDetail: data.taskDetail,
+    execution: data.execution,
     testReports: data.testReports,
     reviews: data.reviews,
     timeline: data.timeline,

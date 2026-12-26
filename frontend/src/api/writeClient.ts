@@ -1,14 +1,18 @@
 import type { AuthClient } from './authClient';
 import type {
+  CreateImpactRequest,
+  DeliveryPreflightRequest,
   DeliveryPreflightResponse,
   HandoverRequestBody,
   HandoverRequestResponse,
   HandoverReturnBody,
   HandoverReturnResponse,
+  RepoWriteGrantsRequest,
   SafeStopVerifyRequest,
   SafeStopVerifyResponse,
   SimulateDeliveryRequest,
   SimulateDeliveryResponse,
+  StepResult,
   SubmitReviewObjectionsRequest,
   SubmitReviewObjectionsResponse,
   TaskOperationRequest,
@@ -313,12 +317,41 @@ export class ControlledWriteClient {
     );
   }
 
-  /** Wave 2: 交付只读预检（不写入远端） */
-  runDeliveryPreflight(taskId: string): Promise<DeliveryPreflightResponse> {
+  /** Wave 2: 逐仓写授权（确认方案不授予写权，须另行按当前版本逐仓授权） */
+  grantRepoWriteAccess(
+    taskId: string,
+    body: RepoWriteGrantsRequest,
+  ): Promise<StepResult> {
+    return this.requestWrite<StepResult>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/repo-write-grants`,
+      body,
+      { keyPrefix: 'repo-grant', taskId },
+    );
+  }
+
+  /** Wave 2: 发起开发期受阻影响（增补仓库 / 基线变化 / 跨业务影响 / 做法） */
+  submitTaskImpact(
+    taskId: string,
+    body: CreateImpactRequest,
+  ): Promise<StepResult> {
+    return this.requestWrite<StepResult>(
+      'POST',
+      `/v2/tasks/${encodeURIComponent(taskId)}/impacts`,
+      body,
+      { keyPrefix: 'task-impact', taskId },
+    );
+  }
+
+  /** Wave 2: 交付只读预检（首次读取传 {}，过期/补权后传 expected_state_version 重建待办） */
+  runDeliveryPreflight(
+    taskId: string,
+    body: DeliveryPreflightRequest = {},
+  ): Promise<DeliveryPreflightResponse> {
     return this.requestWrite<DeliveryPreflightResponse>(
       'POST',
       `/v2/tasks/${encodeURIComponent(taskId)}/delivery-preflight`,
-      {},
+      body,
       { keyPrefix: 'preflight', taskId },
     );
   }
