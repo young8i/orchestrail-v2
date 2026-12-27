@@ -110,7 +110,7 @@ export function AdminInfraReadinessPanel({
 
       {state.kind === 'loading' ? (
         <div className="empty-state" data-testid="infra-readiness-loading">
-          正在执行只读基础设施探针检测（gitlab / docker / minio / temporal / oidc）...
+          正在执行只读基础设施探针检测（gitlab / docker / minio / temporal / oidc / ai_executor）...
         </div>
       ) : null}
 
@@ -123,7 +123,7 @@ export function AdminInfraReadinessPanel({
             </strong>
           </div>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-            当前控制面未开放 <span className="mono">/v2/admin/infra-readiness</span> 探针端点（或处于本地轻量模式），不影响既有研发与交付功能；待后端启用 Wave 3B 基础设施探针后，可点击右上角「重新探测」即时查看五项组件状态。
+            当前控制面未开放 <span className="mono">/v2/admin/infra-readiness</span> 探针端点（或处于本地轻量模式），不影响既有研发与交付功能；待后端启用基础设施探针后，可点击右上角「重新探测」即时查看 6 项组件（含 AI 执行器）状态。
           </p>
         </div>
       ) : null}
@@ -161,7 +161,7 @@ export function AdminInfraReadinessPanel({
           </div>
 
           <div className="table-wrap">
-            <table data-testid="infra-readiness-table">
+            <table className="responsive-table" data-testid="infra-readiness-table">
               <thead>
                 <tr>
                   <th>组件</th>
@@ -176,13 +176,13 @@ export function AdminInfraReadinessPanel({
                   const badge = statusBadgeMeta(item.status);
                   return (
                     <tr key={item.key} data-testid={`infra-probe-row-${item.key}`}>
-                      <td>
+                      <td className="cell-primary">
                         <div style={{ fontWeight: 600 }}>{item.label}</div>
                         <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           {item.key}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="探针状态">
                         <span
                           className={`badge ${badge.className}`}
                           data-testid={`infra-probe-status-${item.key}`}
@@ -191,9 +191,9 @@ export function AdminInfraReadinessPanel({
                           {badge.label}
                         </span>
                       </td>
-                      <td className="mono">{item.mode}</td>
-                      <td className="mono">{item.checked_at ?? '—'}</td>
-                      <td>{item.summary}</td>
+                      <td data-label="运行模式" className="mono">{item.mode}</td>
+                      <td data-label="最近探测" className="mono">{item.checked_at ?? '—'}</td>
+                      <td data-label="脱敏摘要">{item.summary}</td>
                     </tr>
                   );
                 })}

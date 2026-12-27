@@ -3,6 +3,7 @@ import type { AuthClient } from '../api/authClient';
 import type {
   PermissionInvalidatedPayload,
   RevocationNotice,
+  SseAIExecutionUpdatedPayload,
   SseConnectionState,
   SseTimelineEventPayload,
   SseTodoUpdatedPayload,
@@ -94,7 +95,7 @@ export function useTaskEventSubscription({
     notificationSyncInFlightRef.current = false;
     notificationSyncPendingRef.current = false;
 
-    const triggerAuthoritativeNotificationSync = () => {
+    const triggerAuthoritativeNotificationSync = (includeAcceptance = true) => {
       if (!active || !subscribedTaskId) return;
       if (notificationSyncInFlightRef.current) {
         notificationSyncPendingRef.current = true;
@@ -102,15 +103,18 @@ export function useTaskEventSubscription({
       }
       notificationSyncInFlightRef.current = true;
       const syncEpoch = epochRef.current;
-      void Promise.all([
+      const tasks: Promise<unknown>[] = [
         loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
         loadWorkspaceLists(syncEpoch),
-        loadAcceptanceAndRetention(subscribedTaskId, syncEpoch),
-      ]).finally(() => {
+      ];
+      if (includeAcceptance) {
+        tasks.push(loadAcceptanceAndRetention(subscribedTaskId, syncEpoch));
+      }
+      void Promise.all(tasks).finally(() => {
         notificationSyncInFlightRef.current = false;
         if (active && notificationSyncPendingRef.current) {
           notificationSyncPendingRef.current = false;
-          triggerAuthoritativeNotificationSync();
+          triggerAuthoritativeNotificationSync(includeAcceptance);
         }
       });
     };
@@ -210,6 +214,18 @@ export function useTaskEventSubscription({
           seenNotificationIdsRef.current.add(eventId);
         }
         triggerAuthoritativeNotificationSync();
+      },
+      onAIExecutionUpdated: (
+        payload: SseAIExecutionUpdatedPayload,
+        eventId: string | null,
+      ) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        if (eventId) {
+          if (seenNotificationIdsRef.current.has(eventId)) return;
+          if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
+          seenNotificationIdsRef.current.add(eventId);
+        }
+        triggerAuthoritativeNotificationSync(false);
       },
       onPermissionInvalidated: (payload: PermissionInvalidatedPayload) => {
         if (!active) return;

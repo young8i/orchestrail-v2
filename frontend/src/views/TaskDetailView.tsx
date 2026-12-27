@@ -1,33 +1,18 @@
 import { lazy, Suspense, useState } from 'react';
 import type { TaskSubTab } from '../api/types';
-import { AdmissionBlockedPanel } from '../components/AdmissionBlockedPanel';
-import {
-  BlockedDecisionPanel,
-  isBlockedDecisionType,
-} from '../components/BlockedDecisionPanel';
+import { isBlockedDecisionType } from '../components/BlockedDecisionPanel';
 import { DecisionCard } from '../components/DecisionCard';
-import { GateStepper } from '../components/GateStepper';
-import { GuardBanner } from '../components/GuardBanner';
-import { RevokedPlaceholderView } from '../components/RevokedPlaceholderView';
 import { TaskQueueSidebar } from '../components/TaskQueueSidebar';
-import { TaskRevisionBar } from '../components/TaskRevisionBar';
 import { ViewSkeleton } from '../components/ViewSkeleton';
 import { useWorkspace } from '../state/workspaceStore';
+import { TaskDetailBanners, TaskDetailGuardStateShell } from './TaskDetailBanners';
+import { TaskDetailHeader } from './TaskDetailHeader';
+import { LazyAIExecutionProgressCard } from './TaskDetailLazyPanels';
 import { TaskDetailTabs } from './TaskDetailTabs';
 
 const ReopenTaskModal = lazy(() =>
   import('../components/ReopenTaskModal').then((m) => ({ default: m.ReopenTaskModal })),
 );
-
-function sseText(sseState: string, needsSync: boolean): { text: string; className: string } {
-  if (sseState === 'revoked') return { text: '权限已撤销', className: 'st-danger' };
-  if (sseState === 'reconnecting' || sseState === 'disconnected' || needsSync) {
-    return { text: '连接断开 · 待同步', className: 'st-warn' };
-  }
-  if (sseState === 'connected') return { text: '实时已同步', className: 'st-ok' };
-  if (sseState === 'connecting') return { text: '连接中', className: 'st-muted' };
-  return { text: '实时空闲', className: 'st-muted' };
-}
 
 export function TaskDetailView() {
   const {
@@ -75,77 +60,20 @@ export function TaskDetailView() {
     />
   );
 
-  if (revocationNotice && (!activeTaskId || revocationNotice.taskId === activeTaskId)) {
+  const isRevokedView = Boolean(
+    revocationNotice && (!activeTaskId || revocationNotice.taskId === activeTaskId),
+  );
+  if (isRevokedView || !activeTaskId || !taskDetail) {
     return (
-      <div className="task-master-shell">
-        {queueRail}
-        <div className="task-detail-main">
-          <div className="task-canvas-body">
-            <RevokedPlaceholderView
-              notice={revocationNotice}
-              currentActorName={currentActorName}
-              onBackToWorkbench={() => setActiveView('workbench')}
-              onRefresh={refreshAll}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (!activeTaskId) {
-    return (
-      <div className="task-master-shell">
-        {queueRail}
-        <div className="task-detail-main">
-          <div className="task-canvas-body" data-testid="view-task-empty">
-            <div className="page-head" style={{ marginBottom: 0 }}>
-              <h1 className="page-title">研发任务</h1>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setActiveView('workbench')}
-              >
-                返回工作台
-              </button>
-            </div>
-            <div className="empty-state">请从左侧任务队列或工作台选择一张本人负责的任务。</div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (loading && !taskDetail) {
-    return (
-      <div className="task-master-shell">
-        {queueRail}
-        <div className="task-detail-main">
-          <div className="task-canvas-body" data-testid="view-task-loading">
-            <div className="empty-state">正在按实时权限加载 {activeTaskId} 任务证据与交付台账...</div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (!taskDetail) {
-    return (
-      <div className="task-master-shell">
-        {queueRail}
-        <div className="task-detail-main">
-          <div className="task-canvas-body" data-testid="view-task-unavailable">
-            <div className="page-head" style={{ marginBottom: 0 }}>
-              <h1 className="page-title">任务暂不可读取（{activeTaskId}）</h1>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void refreshAll()}
-              >
-                重新加载
-              </button>
-            </div>
-            <div className="empty-state">未能读取该任务详情，请检查连接状态或返回工作台。</div>
-          </div>
-        </div>
-      </div>
+      <TaskDetailGuardStateShell
+        queueRail={queueRail}
+        revocationNotice={revocationNotice}
+        activeTaskId={activeTaskId}
+        loading={loading}
+        currentActorName={currentActorName}
+        onBackToWorkbench={() => setActiveView('workbench')}
+        onRefreshAll={refreshAll}
+      />
     );
   }
 
@@ -186,9 +114,7 @@ export function TaskDetailView() {
     (r) => r.repo_status === 'WRITE_UNKNOWN' || r.repo_status === 'UNKNOWN',
   );
   const hasFailedRun = runs.some((r) => r.status === 'FAILED');
-  const streamIndicator = sseText(sseState, needsAuthoritativeSync);
 
-  // 修复 C5：排除 closure_state === 'OPEN'，避免进行中任务误现「重开任务」按钮
   const closureState =
     task.closure_state ??
     taskRetention?.closure_state ??
@@ -223,8 +149,21 @@ export function TaskDetailView() {
         'NOOP_CLOSE_CONFIRM',
       ].includes(primaryDecision.decision_type),
   );
-  // 交付记录 Tab 已内置权威预检与确认控制，隐藏顶部重复决策卡以避免同屏双按钮冲突
   const showTopDecisionCard = !(taskSubTab === 'delivery' && isDeliveryDecision);
+
+  const hasAiMetadata = Boolean(
+    execution?.executor_mode ||
+      execution?.role_profile ||
+      execution?.model_id ||
+      execution?.token_usage ||
+      execution?.cost_usd ||
+      execution?.ai_budget ||
+      execution?.last_ai_error ||
+      (execution?.sanitized_trace_steps && execution.sanitized_trace_steps.length > 0) ||
+      runs.some((r) => Boolean(r.executor_mode || r.model_id || r.cost_usd)) ||
+      plan_versions.some((p) => Boolean(p.executor_mode || p.model_id || p.cost_usd)) ||
+      reviews.some((rv) => Boolean(rv.executor_mode || rv.model_id || rv.heterogeneous_model != null)),
+  );
 
   const scrollToDecision = () => {
     document.getElementById('decisionPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -247,188 +186,53 @@ export function TaskDetailView() {
       {queueRail}
 
       <div className="task-detail-main">
-        {/* R3-03 White Sticky Task Header */}
-        <header className="task-white-header">
-          <div className="task-header-top">
-            <div style={{ minWidth: 0 }}>
-              <div className="task-kicker">
-                <span className="mono">{task.id}</span>
-                <span>·</span>
-                <span className="mono">{task.project_id}</span>
-                {task.external_source ? (
-                  <>
-                    <span className="page-meta-extra">·</span>
-                    <span className="page-meta-extra mono">{task.external_source}</span>
-                  </>
-                ) : null}
-                {activeRevision?.pinned_policy_release_id ? (
-                  <>
-                    <span className="page-meta-extra">·</span>
-                    <span className="page-meta-extra mono">
-                      {activeRevision.pinned_policy_release_id}
-                    </span>
-                  </>
-                ) : null}
-                <span>·</span>
-                <span className={streamIndicator.className} data-testid="sse-status-badge">
-                  {streamIndicator.text}
-                </span>
-                {isOverdue ? (
-                  <span className="badge badge-warn" data-testid="task-overdue-badge">
-                    逾期 · 已等 {Math.max(10, overdueDays)} 天
-                  </span>
-                ) : null}
-              </div>
-              <h1 className="page-title">{task.title}</h1>
-            </div>
+        <TaskDetailHeader
+          task={task}
+          activeRevision={activeRevision}
+          currentRevision={currentRevision}
+          revisions={revisions}
+          isViewingHistory={is_viewing_history}
+          nextRevisionDraft={next_revision_draft}
+          sseState={sseState}
+          needsAuthoritativeSync={needsAuthoritativeSync}
+          isConnectionLocked={isConnectionLocked}
+          writeBusy={writeActions.writeBusy}
+          isOverdue={isOverdue}
+          overdueDays={overdueDays}
+          canShowReopen={canShowReopen}
+          tasksCount={tasks.length}
+          tabs={tabs}
+          taskSubTab={taskSubTab}
+          onSelectTab={setTaskSubTab}
+          onToggleMobileQueue={() => setMobileQueueOpen((v) => !v)}
+          onOpenReopen={() => setShowReopenModal(true)}
+          onSelectRevision={selectRevision}
+          onSaveNextDraft={async (body) => {
+            await writeActions.saveNextRevisionDraft(task.id, body);
+          }}
+          onSwitchNewRevision={async (body) => {
+            await writeActions.submitRevision(task.id, body);
+          }}
+        />
 
-            {canShowReopen ? (
-              <div className="task-header-tools">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  data-testid="open-reopen-task-btn"
-                  disabled={isConnectionLocked || writeActions.writeBusy}
-                  onClick={() => setShowReopenModal(true)}
-                >
-                  重开任务
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="task-header-tabbar">
-            <div className="sub-tabs" role="tablist" aria-label="任务详情视图切换">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={taskSubTab === tab.key}
-                  className={`sub-tab ${taskSubTab === tab.key ? 'active' : ''}`}
-                  data-task-tab={tab.key}
-                  onClick={() => setTaskSubTab(tab.key)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="task-header-right-tools">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm queue-toggle-btn"
-                onClick={() => setMobileQueueOpen((v) => !v)}
-              >
-                切换任务 ({tasks.length})
-              </button>
-              <TaskRevisionBar
-              task={task}
-              currentRevision={currentRevision}
-              viewingRevision={activeRevision}
-              revisions={revisions}
-              isViewingHistory={is_viewing_history}
-              nextRevisionDraft={next_revision_draft}
-              connectionLocked={isConnectionLocked}
-              writeBusy={writeActions.writeBusy}
-              compact
-              onSelectRevision={selectRevision}
-              onSaveNextDraft={async (body) => {
-                await writeActions.saveNextRevisionDraft(task.id, body);
-              }}
-              onSwitchNewRevision={async (body) => {
-                await writeActions.submitRevision(task.id, body);
-              }}
-            />
-            </div>
-          </div>
-        </header>
-
-        {/* Cloud-Grey Canvas Body */}
         <div className="task-canvas-body">
-          {writeActions.writeNotice ? (
-            <GuardBanner
-              variant={writeActions.writeNotice.tone === 'warn' ? 'partial' : 'readonly'}
-              title={writeActions.writeNotice.title}
-              description={writeActions.writeNotice.detail ?? '已完成受控写操作并同步权威状态。'}
-              testId="task-write-notice"
-            />
-          ) : null}
-
-          <AdmissionBlockedPanel
+          <TaskDetailBanners
             task={task}
-            missingItems={missing_admission_items}
+            missingAdmissionItems={missing_admission_items}
             emergencyHalts={emergency_halts}
             availableActions={available_actions}
-            connectionLocked={isConnectionLocked}
+            primaryDecision={primaryDecision}
+            blockedDecision={blockedDecision}
+            taskSubTab={taskSubTab}
+            hasSimulation={hasSimulation}
+            isRealMode={isRealMode}
+            hasUnknownRepo={hasUnknownRepo}
+            isConnectionLocked={isConnectionLocked}
             isViewingHistory={is_viewing_history}
-            writeBusy={writeActions.writeBusy}
-            onResumeAdmission={async () => {
-              await writeActions.resumeAdmission(task.id, task.state_version);
-            }}
+            writeActions={writeActions}
             onEditDraft={() => openTaskComposer(task.id)}
+            onRefreshActiveTask={refreshActiveTask}
           />
-
-          {hasUnknownRepo ? (
-            <GuardBanner
-              variant="partial"
-              title="部分仓库写入结果未知（WRITE_UNKNOWN）· 已暂停后续写入"
-              description="存在远端状态未知的仓库，严禁盲目重复推送或提前验收，请先在交付台账执行只读对账。"
-            />
-          ) : null}
-
-          {blockedDecision ? (
-            <BlockedDecisionPanel
-              task={task}
-              decision={blockedDecision}
-              connectionLocked={isConnectionLocked}
-              isViewingHistory={is_viewing_history}
-              readOnly={task.readonly_workspace_only}
-              writeBusy={writeActions.writeBusy}
-              writeError={writeActions.writeError}
-              onRefreshState={refreshActiveTask}
-              onResolve={async (decisionId, action, reason, payload) => {
-                await writeActions.resolveDecision(
-                  decisionId,
-                  {
-                    expected_state_version: task.state_version,
-                    expected_todo_version: blockedDecision.todo_version,
-                    action,
-                    ...(reason ? { reason } : {}),
-                    ...(payload ? { payload } : {}),
-                  },
-                  task.id,
-                );
-              }}
-            />
-          ) : null}
-
-          {/* Single-Line Progress & Real/Sim Mode Strip (Zero Duplicate Boxed Banners!) */}
-          <div className="task-status-bar">
-            <GateStepper
-              stageLabel={task.stage_label}
-              decisionType={primaryDecision?.decision_type}
-              hasBlockedOrReturned={hasUnknownRepo || isConnectionLocked}
-            />
-
-            {hasSimulation ? (
-              <div
-                className="mode-inline-strip sim-mode"
-                role="status"
-                data-testid="guard-banner-simulation"
-              >
-                模拟交付模式 · 真实远端写入为 0 · 不建真实 MR · 不进入验收
-              </div>
-            ) : isRealMode && taskSubTab !== 'delivery' ? (
-              <div
-                className="mode-inline-strip real-mode"
-                role="status"
-                data-testid="task-top-real-delivery-banner"
-              >
-                真实受控交付 · 仅创建 MR，不自动合并或发布 · 24 小时内有效
-              </div>
-            ) : null}
-          </div>
 
           {showTopDecisionCard ? (
             <button type="button" className="mobile-decision-jump" onClick={scrollToDecision}>
@@ -437,9 +241,30 @@ export function TaskDetailView() {
             </button>
           ) : null}
 
-          {/* DOM Order = Evidence FIRST, Decision AFTER (Mobile Evidence-First; Desktop Top Decision Bar via CSS order) */}
           <div className="task-flow-stack">
-            <div className="task-evidence-slot">
+            <div className="task-evidence-slot stack-16">
+              {hasAiMetadata ? (
+                <Suspense fallback={null}>
+                  <LazyAIExecutionProgressCard
+                    task={task}
+                    revision={activeRevision}
+                    execution={execution}
+                    runs={runs}
+                    plans={plan_versions}
+                    reviews={reviews}
+                    connectionLocked={isConnectionLocked}
+                    isViewingHistory={is_viewing_history}
+                    readOnly={task.readonly_workspace_only}
+                    writeBusy={writeActions.writeBusy}
+                    onSubmitOperation={async (body) => {
+                      await writeActions.submitTaskOperation(task.id, body);
+                    }}
+                    onRefreshState={refreshActiveTask}
+                    onNavigateToHandover={() => setTaskSubTab('verify')}
+                  />
+                </Suspense>
+              ) : null}
+
               <TaskDetailTabs
                 task={task}
                 activeRevision={activeRevision}
@@ -471,32 +296,32 @@ export function TaskDetailView() {
             {showTopDecisionCard ? (
               <div className="task-decision-slot">
                 <DecisionCard
-                task={task}
-                revision={activeRevision}
-                decision={primaryDecision}
-                repos={delivery_repositories}
-                planVersions={plan_versions}
-                connectionLocked={isConnectionLocked}
-                isViewingHistory={is_viewing_history}
-                readOnly={task.readonly_workspace_only}
-                writeBusy={writeActions.writeBusy}
-                writeError={writeActions.writeError}
-                onRefreshState={refreshActiveTask}
-                onResolveDecision={async (action, reason, payload) => {
-                  if (!primaryDecision) return;
-                  await writeActions.resolveDecision(
-                    primaryDecision.id,
-                    {
-                      expected_state_version: task.state_version,
-                      expected_todo_version: primaryDecision.todo_version,
-                      action,
-                      ...(reason ? { reason } : {}),
-                      ...(payload ? { payload } : {}),
-                    },
-                    task.id,
-                  );
-                }}
-              />
+                  task={task}
+                  revision={activeRevision}
+                  decision={primaryDecision}
+                  repos={delivery_repositories}
+                  planVersions={plan_versions}
+                  connectionLocked={isConnectionLocked}
+                  isViewingHistory={is_viewing_history}
+                  readOnly={task.readonly_workspace_only}
+                  writeBusy={writeActions.writeBusy}
+                  writeError={writeActions.writeError}
+                  onRefreshState={refreshActiveTask}
+                  onResolveDecision={async (action, reason, payload) => {
+                    if (!primaryDecision) return;
+                    await writeActions.resolveDecision(
+                      primaryDecision.id,
+                      {
+                        expected_state_version: task.state_version,
+                        expected_todo_version: primaryDecision.todo_version,
+                        action,
+                        ...(reason ? { reason } : {}),
+                        ...(payload ? { payload } : {}),
+                      },
+                      task.id,
+                    );
+                  }}
+                />
               </div>
             ) : null}
           </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ApiError } from '../api/errors';
 import type { TaskDetailCore } from '../api/types';
+import { AIReviewMetaStrip } from './AIMetadataStrips';
 import type {
   ReviewRecord,
   SubmitReviewObjectionsRequest,
@@ -108,6 +109,8 @@ export function IndependentReviewPanel({
           {latest.review_id}
         </span>
       </div>
+
+      <AIReviewMetaStrip review={latest} />
 
       {/* 覆盖范围标识：含人工改动在内的全量变更 */}
       {incompleteOrMissingManual ? (

@@ -132,11 +132,16 @@ export function useWorkspaceData({
         setGlobalError(null);
 
         const actions = detailRes.available_actions ?? [];
+        const hasAiSignals =
+          detailRes.runs.some((r) => Boolean(r.executor_mode || r.model_id)) ||
+          (detailRes.plan_versions ?? []).some((p) => Boolean(p.executor_mode || p.model_id)) ||
+          actions.includes('AI_EXECUTION');
         const hasWave2Signals =
           !detailRes.is_viewing_history &&
           Boolean(
             detailRes.handover ||
               detailRes.execution_control ||
+              hasAiSignals ||
               actions.some((a) =>
                 ['TEST_REPORTS', 'REVIEWS', 'HANDOVER', 'DELIVERY_PREFLIGHT', 'RETRY', 'GRANT_WRITE'].includes(a),
               ),

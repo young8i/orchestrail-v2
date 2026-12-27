@@ -2,6 +2,7 @@ import type { AuthClient } from '../api/authClient';
 import { ApiError, normalizeApiError } from '../api/errors';
 import type {
   PermissionInvalidatedPayload,
+  SseAIExecutionUpdatedPayload,
   SseConnectionState,
   SseTimelineEventPayload,
   SseTodoUpdatedPayload,
@@ -43,6 +44,11 @@ export interface TaskEventStreamOptions {
   onAcceptanceLeaseUpdated?: (
     payload: SseAcceptanceLeaseUpdatedPayload,
     eventId: string | null,
+  ) => void;
+  onAIExecutionUpdated?: (
+    payload: SseAIExecutionUpdatedPayload,
+    eventId: string | null,
+    eventName: string,
   ) => void;
   onPermissionInvalidated?: (payload: PermissionInvalidatedPayload) => void;
   onHttpError?: (error: ApiError) => void;
@@ -272,12 +278,9 @@ export class TaskEventStream {
   }
 
   /**
-   * 固化支持 5 类标准事件名（无敏感正文）：
-   * - timeline_event（携带数字 task_sequence 作为 Last-Event-ID 续传游标）
-   * - todo_updated（触发权威待办与任务详情刷新）
-   * - delivery_repo_updated（V2-3：逐仓交付/对账进度变更，触发权威刷新）
-   * - acceptance_lease_updated（V2-3：验收服务 24h 租约变更，触发权威刷新）
-   * - permission_invalidated（最高优先级：永久终止流并立即清空受限材料）
+   * 标准无正文增量事件分发（非数字 id 绝不覆盖数字 Last-Event-ID 游标）：
+   * permission_invalidated / todo_updated / delivery_repo_updated /
+   * acceptance_lease_updated / ai_execution_updated (+ ai_step_updated, ai_budget_updated) / timeline_event
    */
   private dispatchFrame(frame: ParsedSseFrame): boolean {
     if (frame.event === 'permission_invalidated') {
@@ -303,35 +306,37 @@ export class TaskEventStream {
     }
 
     if (frame.event === 'todo_updated' && frame.data) {
-      try {
-        this.options.onTodoUpdated?.(JSON.parse(frame.data) as SseTodoUpdatedPayload, frame.id);
-      } catch {
-        // ignore malformed payload
-      }
+      this.safeJson(frame.data, (p) => this.options.onTodoUpdated?.(p as SseTodoUpdatedPayload, frame.id));
       return false;
     }
 
     if (frame.event === 'delivery_repo_updated' && frame.data) {
-      try {
-        this.options.onDeliveryRepoUpdated?.(
-          JSON.parse(frame.data) as SseDeliveryRepoUpdatedPayload,
-          frame.id,
-        );
-      } catch {
-        // ignore malformed payload
-      }
+      this.safeJson(frame.data, (p) =>
+        this.options.onDeliveryRepoUpdated?.(p as SseDeliveryRepoUpdatedPayload, frame.id),
+      );
       return false;
     }
 
     if (frame.event === 'acceptance_lease_updated' && frame.data) {
-      try {
-        this.options.onAcceptanceLeaseUpdated?.(
-          JSON.parse(frame.data) as SseAcceptanceLeaseUpdatedPayload,
+      this.safeJson(frame.data, (p) =>
+        this.options.onAcceptanceLeaseUpdated?.(p as SseAcceptanceLeaseUpdatedPayload, frame.id),
+      );
+      return false;
+    }
+
+    if (
+      (frame.event === 'ai_execution_updated' ||
+        frame.event === 'ai_step_updated' ||
+        frame.event === 'ai_budget_updated') &&
+      frame.data
+    ) {
+      this.safeJson(frame.data, (p) =>
+        this.options.onAIExecutionUpdated?.(
+          p as SseAIExecutionUpdatedPayload,
           frame.id,
-        );
-      } catch {
-        // ignore malformed payload
-      }
+          frame.event,
+        ),
+      );
       return false;
     }
 
@@ -340,18 +345,24 @@ export class TaskEventStream {
     }
 
     if (frame.event === 'timeline_event' && frame.data) {
-      try {
-        const parsed = JSON.parse(frame.data) as SseTimelineEventPayload;
+      this.safeJson(frame.data, (p) => {
+        const parsed = p as SseTimelineEventPayload;
         if (typeof parsed.task_sequence === 'number' && !frame.id) {
           this.lastEventId = String(parsed.task_sequence);
         }
         this.options.onTimelineEvent?.(parsed, frame.id);
-      } catch {
-        // ignore malformed payload
-      }
+      });
     }
 
     return false;
+  }
+
+  private safeJson(raw: string, fn: (parsed: unknown) => void): void {
+    try {
+      fn(JSON.parse(raw));
+    } catch {
+      // ignore malformed payload
+    }
   }
 
   private handleRevocation(payload: PermissionInvalidatedPayload): void {

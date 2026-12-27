@@ -1,4 +1,12 @@
-export type InfraProbeKey = 'gitlab' | 'docker' | 'minio' | 'temporal' | 'oidc';
+import { redactAiSecretsOnly } from './aiTypes';
+
+export type InfraProbeKey =
+  | 'gitlab'
+  | 'docker'
+  | 'minio'
+  | 'temporal'
+  | 'oidc'
+  | 'ai_executor';
 
 export type InfraProbeStatus = 'READY' | 'NOT_CONFIGURED' | 'DEGRADED' | 'UNREACHABLE';
 
@@ -29,29 +37,17 @@ export const CANONICAL_INFRA_PROBES: ReadonlyArray<{ key: InfraProbeKey; label: 
   { key: 'minio', label: 'MinIO 双桶存储（clean / quarantine）' },
   { key: 'temporal', label: 'Temporal 工作流引擎' },
   { key: 'oidc', label: '企业 OIDC 身份提供方' },
-];
-
-const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
-  /glpat-[A-Za-z0-9_-]{6,}/gi,
-  /Bearer\s+[A-Za-z0-9._~+/=-]{6,}/gi,
-  /Basic\s+[A-Za-z0-9+/=]{6,}/gi,
-  /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+):([^/\s@]+)@/gi,
-  /\b(password|passwd|pwd|secret|client_secret|secret_key|access_key|api_key|token|private_key|dsn)\s*[:=]\s*([^\s,;]+)/gi,
+  { key: 'ai_executor', label: 'AI 执行器（规划 / 改码 / 独立审查）' },
 ];
 
 /**
- * 兜底脱敏清洗：即使后端误拼接凭据或 DSN 密码片段，前端渲染层一律替换为 [已脱敏]。
+ * 兜底脱敏清洗：即使后端误拼接 API Key、Token、凭据或 DSN 密码片段，前端渲染层一律替换为 [已脱敏]。
  */
 export function redactSensitiveText(input: unknown, fallback = '—'): string {
   if (typeof input !== 'string') return fallback;
-  let text = input.replace(/[\r\n\t]+/g, ' ').trim();
-  if (!text) return fallback;
-  text = text.replace(SECRET_PATTERNS[0]!, '[已脱敏]');
-  text = text.replace(SECRET_PATTERNS[1]!, 'Bearer [已脱敏]');
-  text = text.replace(SECRET_PATTERNS[2]!, 'Basic [已脱敏]');
-  text = text.replace(SECRET_PATTERNS[3]!, '$1:[已脱敏]@');
-  text = text.replace(SECRET_PATTERNS[4]!, '$1=[已脱敏]');
-  return text.slice(0, 220);
+  const compact = input.replace(/[\r\n\t]+/g, ' ').trim();
+  if (!compact) return fallback;
+  return redactAiSecretsOnly(compact, fallback).slice(0, 220);
 }
 
 function normalizeProbeStatus(raw: unknown): InfraProbeStatus {
@@ -121,14 +117,20 @@ export function sanitizeInfraReadinessPayload(rawPayload: unknown): InfraReadine
   const components: SanitizedInfraProbeItem[] = CANONICAL_INFRA_PROBES.map((spec) => {
     const rec = compMap.get(spec.key);
     const status = rec ? normalizeProbeStatus(rec.status) : 'NOT_CONFIGURED';
-    const mode = rec ? redactSensitiveText(rec.mode, '未声明') : '未配置';
+    const mode = rec
+      ? redactSensitiveText(rec.mode, '未声明')
+      : spec.key === 'ai_executor'
+        ? '未上报'
+        : '未配置';
     const checkedAt =
       rec && typeof rec.checked_at === 'string' && rec.checked_at.trim()
         ? rec.checked_at.trim()
         : topCheckedAt;
     const summary = rec
       ? redactSensitiveText(rec.summary ?? rec.message, '未返回附加说明')
-      : '当前环境未配置该组件探针';
+      : spec.key === 'ai_executor'
+        ? '当前控制面未上报 AI 执行器探针'
+        : '当前环境未配置该组件探针';
     return {
       key: spec.key,
       label: spec.label,
@@ -150,7 +152,7 @@ export function sanitizeInfraReadinessPayload(rawPayload: unknown): InfraReadine
     overall_status: overallStatus,
     mode: redactSensitiveText(root.mode, 'PILOT'),
     checked_at: topCheckedAt,
-    summary: redactSensitiveText(root.summary, '已汇总 5 项试点基础设施脱敏探测结果'),
+    summary: redactSensitiveText(root.summary, '已汇总 6 项试点基础设施脱敏探测结果'),
     components,
   };
 }

@@ -2555,6 +2555,326 @@ select.revision-select-compact {
   }
 }
 
+/* ==========================================================================
+   Real AI Executor Transparency Card, Budget Gauge & Recovery Banners
+   ========================================================================== */
+.stack-6 {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stack-10 {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-progress-card {
+  background: var(--bg-focus);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  border-left-width: 3px;
+  min-width: 0;
+}
+
+.ai-progress-card.ai-progress-compact {
+  padding: 8px 14px;
+}
+
+.ai-progress-card.ai-bar-accent {
+  border-left-color: var(--accent);
+}
+
+.ai-progress-card.ai-bar-neutral {
+  border-left-color: var(--border-strong);
+}
+
+.ai-progress-card.ai-bar-warn {
+  border-left-color: var(--warn);
+}
+
+.ai-progress-card.ai-bar-danger {
+  border-left-color: var(--danger);
+  border-left-width: 4px;
+}
+
+.ai-compact-row,
+.ai-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.ai-meta-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ai-compact-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ai-compact-cost {
+  font-size: var(--text-badge);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ai-deterministic-note {
+  font-size: var(--text-table);
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.ai-trace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-trace-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ai-trace-row {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-row);
+  font-size: var(--text-table);
+  line-height: 1.5;
+}
+
+.ai-trace-status {
+  text-align: center;
+  font-weight: 600;
+}
+
+.ai-trace-role {
+  font-size: var(--text-badge);
+}
+
+.ai-trace-summary {
+  color: var(--text-primary);
+  word-break: break-word;
+  min-width: 0;
+}
+
+.ai-trace-duration {
+  font-size: var(--text-badge);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ai-budget-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ai-budget-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: var(--text-badge);
+  color: var(--text-secondary);
+}
+
+.ai-token-metrics,
+.ai-budget-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ai-budget-state-tag {
+  font-weight: 600;
+}
+
+.ai-budget-state-tag.is-ok {
+  color: var(--ok);
+}
+
+.ai-budget-state-tag.is-warn {
+  color: var(--warn);
+}
+
+.ai-budget-state-tag.is-danger {
+  color: var(--danger);
+}
+
+.ai-budget-track {
+  position: relative;
+  height: 6px;
+  width: 100%;
+  background: var(--bg-subtle);
+  border-radius: 3px;
+  overflow: visible;
+}
+
+.ai-budget-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 180ms var(--ease);
+}
+
+.ai-budget-fill.is-ok {
+  background: var(--accent);
+}
+
+.ai-budget-fill.is-warn {
+  background: var(--warn);
+}
+
+.ai-budget-fill.is-danger {
+  background: var(--danger);
+}
+
+.ai-budget-soft-tick {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--text-primary);
+  border-radius: 1px;
+  transform: translateX(-50%);
+}
+
+.ai-recovery-card {
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-left-width: 3px;
+  font-size: var(--text-table);
+}
+
+.ai-recovery-card.is-warn {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  border-left-color: var(--warn);
+}
+
+.ai-recovery-card.is-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  border-left-color: var(--danger);
+  border-left-width: 4px;
+}
+
+.ai-recovery-card.is-ok {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  border-left-color: var(--ok);
+}
+
+.ai-recovery-card.is-neutral {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  border-left-color: var(--text-muted);
+}
+
+.ai-recovery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-recovery-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--text-primary);
+}
+
+.ai-recovery-card.is-danger .ai-recovery-title {
+  color: var(--danger);
+}
+
+.ai-recovery-body {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.ai-recovery-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  font-size: var(--text-badge);
+  color: var(--text-muted);
+}
+
+.ai-recovery-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-inline-meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-size: var(--text-badge);
+}
+
+@media (max-width: 767px) {
+  .ai-compact-right {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ai-trace-row {
+    grid-template-columns: 18px auto minmax(0, 1fr);
+    gap: 4px 8px;
+  }
+
+  .ai-trace-duration {
+    grid-column: 2 / -1;
+  }
+
+  .ai-recovery-actions .btn {
+    min-height: 44px;
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
