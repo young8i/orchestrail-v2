@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import json
 import os
+from ..ai.probe import probe as probe_ai
+from ..ai.port import mode as ai_mode
 from datetime import UTC, datetime
 from threading import Thread, BoundedSemaphore
 from typing import Literal
@@ -21,6 +23,7 @@ class InfraCheck(BaseModel):
 
 
 class InfraComponents(BaseModel):
+    ai_executor: InfraCheck | None = None
     gitlab: InfraCheck
     docker: InfraCheck
     minio: InfraCheck
@@ -94,6 +97,7 @@ def oidc():
 
 
 PROBES = {
+    "ai_executor": ("DETERMINISTIC", "", probe_ai),
     "postgres": ("PG16", "DATABASE_URL", postgres),
     "gitlab": (
         "GITLAB_V4",
@@ -125,6 +129,8 @@ SUMMARY = {
 
 def check(name, sandbox=False):
     mode, keys, probe = PROBES[name]
+    if name == "ai_executor":
+        mode = ai_mode().upper()
     result = ["UNREACHABLE"]
 
     def run():
@@ -150,7 +156,7 @@ def check(name, sandbox=False):
     elif SLOTS.acquire(False):
         thread = Thread(target=run, daemon=True)
         thread.start()
-        thread.join(LIMIT)
+        thread.join(min(LIMIT, 5) if name == "ai_executor" else LIMIT)
     status = result[0]
     return InfraCheck(
         status=status, mode=mode, checked_at=datetime.now(UTC), summary=SUMMARY[status]
@@ -178,7 +184,9 @@ def main():
 
 def dashboard(sandbox):
     components = report(True, sandbox)
-    statuses = {v["status"] for v in components.values()}
+    statuses = {
+        v["status"] for k, v in components.items() if k != "ai_executor" or v["status"] != "READY"
+    }
     overall = next(iter(statuses)) if len(statuses) == 1 else "DEGRADED"
     return dict(
         components=components,

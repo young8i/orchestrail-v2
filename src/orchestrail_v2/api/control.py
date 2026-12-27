@@ -262,6 +262,10 @@ class Write:
         status=200,
     ):
         self.authorize(action, task_id, project_id, decision_id)
+        from ..ai.redaction import contains_credentials
+
+        if contains_credentials([self.key, body.model_dump(mode="json")]):
+            fail(422, missing_items=["sensitive_input"])
         db = self.db
         target = decision_id or task_id or project_id or self.org
         payload = fingerprint(
@@ -301,7 +305,8 @@ class Write:
                 from .pilot import require_access
 
                 require_access(
-                    self, db.get(m.DeliveryRow, op.response_json["delivery_id"]).context["plan"]
+                    self,
+                    db.get(m.DeliveryRow, op.response_json["delivery_id"]).context["plan"],
                 )
             return JSONResponse(op.response_json, op.http_status)
         try:
@@ -313,7 +318,13 @@ class Write:
             if exc.status_code not in (409, 422, 428):
                 raise
             status = exc.status_code
-            result = {"error": dict(**exc.detail, retryable=False, operation_id=self.key)}
+            result = {
+                "error": dict(
+                    exc.detail,
+                    retryable=exc.detail.get("retryable", False),
+                    operation_id=self.key,
+                )
+            }
         if isinstance(result, JSONResponse):
             status = result.status_code
             result = json.loads(result.body)

@@ -73,26 +73,23 @@ def open_todo(db, t, plan, kind):
     return d
 
 
-def local_plan(db, t, run, cmd):
-    """Deterministic, read-only planning for isolated integration. No repo connection."""
+def local_plan(db, t, run, cmd, output, metadata):
     if run.status != "PLANNING":
         invalid()
-    r = db.get(m.TaskRevisionRow, t.current_revision_id)
-    cases = [
-        dict(
-            id=a["id"],
-            ac_id=a["id"],
-            title=a["title"],
-            steps=[a["title"]],
-            expected_result=a["expected"],
-        )
-        for a in json.loads(r.acceptance_criteria_json)
-    ]
-    reason = cmd.payload_json.get("reason")
-    text = r.goal
-    if reason:
-        text += f"\n重拟依据：{reason}"
-    plan = append(db, run, text, cases, cmd.payload_json["repo_baselines"], "PROPOSED", reason)
+    text = output["plan_summary"]
+    if metadata["executor_mode"] != "deterministic":
+        text += "\n" + "\n".join(i["repo_key"] + " " + i["summary"] for i in output["repo_changes"])
+    plan = append(
+        db,
+        run,
+        text,
+        output["testcases"],
+        cmd.payload_json["repo_baselines"],
+        "PROPOSED",
+        cmd.payload_json.get("reason"),
+    )
+    plan.snapshot = {**plan.snapshot, **metadata}
+    plan.content_hash = fingerprint(plan.snapshot)
     open_todo(db, t, plan, PLAN)
     t.stage_label = run.status = "WAITING_PLAN"
     event(db, t, "只读方案待确认")

@@ -9,7 +9,11 @@ from orchestrail_v2.persistence import models as m
 
 from .control import expired, gate, halts, owner_access
 from .governance import WORKFLOWS
-from .plans import local_plan
+from ..ai.runtime import claim, execute
+from ..ai.port import PlannerProfile
+import json
+import time
+from . import lab
 from .tasks import repos
 
 
@@ -20,16 +24,29 @@ class Receiver(Protocol):
 
 _PREPARED = object()
 LOCAL = object()
+_WAIT_FOR_RECEIPT = object()
 
 
 def dispatch(factory, command_id, receiver: Receiver | None = None):
     result = _dispatch(
-        factory, command_id, receiver, prepare=receiver is not None and receiver is not LOCAL
+        factory,
+        command_id,
+        receiver,
+        prepare=receiver is not None and receiver is not LOCAL,
     )
     if result is _PREPARED:
         # Re-read live permissions, halt and bindings after committing the fence.
         return _dispatch(factory, command_id, receiver, prepare=False)
-    return result
+    if result is _WAIT_FOR_RECEIPT:
+        # Preserve the synchronous offline receipt contract without holding a lock.
+        for _ in range(100):
+            time.sleep(0.01)
+            with factory() as db:
+                row = db.get(m.OutboxRow, command_id)
+                if row.dispatch_status != "PENDING":
+                    return row.ack_receipt_json
+        return
+    return execute(factory, result)
 
 
 def _dispatch(factory, command_id, receiver, *, prepare):
@@ -118,15 +135,20 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 )
             ):
                 return
+        if (
+            cmd.command_type == "PLAN"
+            and db.scalar(select(m.Usage.id).filter_by(run_id=run.id, status="RUNNING"))
+            and receiver is not None
+            and receiver is not LOCAL
+        ):
+            return
         if prepare:
             cmd.dispatch_status = "DISPATCHING"
             return _PREPARED
         if receiver is LOCAL:
             from .engine import bind
 
-            if cmd.command_type == "PLAN":
-                local_plan(db, t, run, cmd)
-            elif cmd.command_type == "DEVELOP" and not bind(db, t, run, cmd, p):
+            if cmd.command_type == "DEVELOP" and not bind(db, t, run, cmd, p):
                 return
             receipt = dict(
                 command_key=cmd.command_key,
@@ -134,8 +156,6 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 real_remote_writes=0,
             )
         elif receiver is None:
-            if cmd.command_type == "PLAN":
-                local_plan(db, t, run, cmd)
             receipt = dict(
                 command_key=cmd.command_key,
                 mode="CONTROL_ONLY",
@@ -159,6 +179,39 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             if receipt.get("command_key") != cmd.command_key or not receipt.get("workflow_exec_id"):
                 raise ValueError("Incorrect command receipt")
             run.workflow_exec_id = receipt["workflow_exec_id"]
+        if cmd.command_type == "PLAN" and (receiver is LOCAL or receiver is None):
+            keys = cmd.payload_json["repo_baselines"]
+            pending = db.scalar(
+                select(m.Usage.id).filter_by(
+                    run_id=run.id, status="RUNNING", executor_mode="deterministic"
+                )
+            )
+            if pending and receiver is None:
+                from ..ai.ledger import stale
+
+                if not stale(db.get(m.Usage, pending), 60):
+                    return _WAIT_FOR_RECEIPT
+            return claim(
+                db,
+                t,
+                p,
+                run,
+                None,
+                PlannerProfile,
+                dict(
+                    goal=revision.goal,
+                    criteria=json.loads(revision.acceptance_criteria_json),
+                    reason=cmd.payload_json.get("reason"),
+                    repos={
+                        k: (lab.TEMPLATE / k / lab.FILES[k]).read_text()
+                        if k in lab.FILES
+                        else "integration only"
+                        for k in keys
+                    },
+                ),
+                cmd,
+                receipt,
+            )
         cmd.dispatch_status = "ACKED"
         cmd.ack_receipt_json = receipt
         return receipt
@@ -170,7 +223,18 @@ def drain(factory):
             select(m.OutboxRow.id).filter_by(dispatch_status="PENDING", command_type="PLAN")
         ).all()
     for identifier in ids:
-        dispatch(factory, identifier)
+        try:
+            dispatch(factory, identifier)
+        except HTTPException as exc:
+            from ..ai.errors import STATUS
+            from ..ai.port import FENCE
+
+            if (
+                not isinstance(exc.detail, dict)
+                or exc.detail.get("code") not in STATUS
+                or exc.detail.get("code") == FENCE
+            ):
+                raise
 
 
 if __name__ == "__main__":

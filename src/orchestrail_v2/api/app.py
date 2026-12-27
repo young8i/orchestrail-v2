@@ -1,5 +1,4 @@
-"""V2-3 control plane."""
-
+from ..ai import ledger, port
 import json
 import os
 from collections import Counter
@@ -168,7 +167,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     @app.get("/v2/health")
     def health() -> s.Health:
         return dict(
-            status="ok",
+            status="ok", ai_executor_mode=port.mode(),
             **app.state.auth_policy,
             milestone="V2-3",
             mode="CONTROL_PLANE",
@@ -360,7 +359,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             viewing_revision=versions[selected],
             revisions=list(versions.values()),
             is_viewing_history=history,
-            runs=db.scalars(scoped(TaskRunRow).order_by(TaskRunRow.run_no.desc())).all(),
+            runs=ledger.runs(db,task,scoped(TaskRunRow).order_by(TaskRunRow.run_no.desc())),
             open_decisions=decisions,
             artifacts=artifacts,
             delivery_repositories=list(

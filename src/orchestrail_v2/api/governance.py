@@ -152,11 +152,13 @@ def halt(body: i.Halt, w: Tx) -> i.Governed:
 
 def limits(p):
     config = p.admission or {}
-    cost = Decimal(str(config.get("estimated_cost", 0)))
+    from ..ai.port import mode
+
+    cost = Decimal(str(config.get("estimated_cost", 0 if mode() == "deterministic" else "0.50")))
     return (
         cost,
-        Decimal(str(config.get("soft_limit", cost))),
-        Decimal(str(config.get("hard_limit", max(cost, 0)))),
+        Decimal(str(config.get("soft_limit", 1))),
+        Decimal(str(config.get("hard_limit", 3))),
     )
 
 
@@ -166,7 +168,26 @@ def budget(body: i.Budget, w: Tx) -> i.Governed:
         check_halt(w.db, w.project)
         t = w.task
         cost, soft, hard = limits(w.project)
+        from ..ai import ledger
+
         if (
+            t.active_run_id
+            and t.stage_label in ledger.BLOCKS.values()
+            and body.revision_id == t.current_revision_id
+        ):
+            b = ledger.snapshot(w.db, t, w.db.get(m.TaskRunRow, t.active_run_id))["ai_budget"]
+            cost = Decimal(b["spent_usd"]) + Decimal(b["projected_next_usd"])
+            if cost > hard or t.stage_label == ledger.BLOCKS[ledger.HARD]:
+                fail(
+                    422,
+                    ledger.HARD,
+                    revision_id=t.current_revision_id,
+                    spent_usd=b["spent_usd"],
+                    projected_next_usd=b["projected_next_usd"],
+                    hard_limit_usd=str(hard),
+                    counts_against_fix_limit=False,
+                )
+        elif (
             body.revision_id != t.current_revision_id
             or t.stage_label != "ADMISSION_BLOCKED"
             or t.active_run_id
