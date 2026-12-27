@@ -1,7 +1,7 @@
 # Orchestrail V2 真实 AI 执行器接入实施计划
 
-**版本**　v1.0（L3 里程碑规格 · `oil-plan` 交付物） · 更新于 2026-12-27  
-**关联文档**　[文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V1 复用参考图](../references/v1-reuse-map.md) · [真实 AI 体验与增量界面规范](../design/v2-real-ai-ux-ui-spec.md) · [真实 AI API 与错误码契约](../architecture/api-contract-real-ai-executor.md)
+**版本**　v1.1（L3 里程碑规格 · `oil-plan` 交付物 · 2026-12-27 A1–A3 主人已拍板并授权开工） · 更新于 2026-12-27  
+**关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V1 复用参考图](../references/v1-reuse-map.md) · [真实 AI 体验与增量界面规范](../design/v2-real-ai-ux-ui-spec.md) · [真实 AI API 与错误码契约](../architecture/api-contract-real-ai-executor.md)
 
 > **定位与基线声明**：本计划承接最新本地 `main`（后端/契约基线 `79171c8`，含 R3-03 前端工作台升级 `ed8ef44`），在不依赖公司内网凭据（内网 GitLab / OIDC / Docker 宿主）的前提下，将当前确定性演示脚本升级为**可插拔的真实 AI 执行层**，在内置双仓演示应用（`sandbox_demo/order-api` + `sandbox_demo/shop-web`）中跑通**真 AI 规划 → 本人确认 → 真 AI 受控改码 → 自动测试/复测 → 真 AI 独立只读审查 → 预检交付**端到端受控研发闭环。**默认执行器保持 `deterministic`**，确保离线 CI 与既有 **135 项后端 + 92 项前端测试 0 跳过、零外部密钥依赖**。
 
@@ -102,7 +102,7 @@ flowchart TB
 | **Token 与成本统计** | 直接解析响应体 `usage.prompt_tokens` / `completion_tokens` + 可配置单价表精确计算 `cost_usd` | 优先解析 CLI 结构化 JSON 输出（如 `--output-format json`）中的 `usage` 字段；无法获取时标记 `cost_estimated: true` 并按字符数保守估算后受同样硬预算护栏约束 |
 | **超时与取消控制** | 使用 `httpx` 连接/读取超时 + 定期轮询 `attempt_fence_token` / 取消信号中止请求 | 使用独立进程组 `subprocess.Popen(start_new_session=True)`，超时或收到停写栅栏变更立即 `SIGKILL` 整组进程并清理 staging 目录 |
 | **凭据安全** | API Key 仅通过运行时环境变量注入（`ORCHESTRAIL_AI_API_KEY` 或分角色 Key），**零落盘、零进 DB、零进日志、零进 API 响应** | 凭据仅在子进程最小所需环境中传递且不写入工作区文件或命令行参数（禁止把 Key 拼进 argv，防止 `ps` 泄露） |
-| **推荐定位** | **最适合作为首批主驱动**：轻量、跨平台、易做离线 Wiremock 契约测试、确定性补丁审计最彻底、Token/费用精确 | **适合作为高自主复杂仓增强驱动**或与 API 驱动组成双驱动可切换架构（待主人通过 **A1** 拍板） |
+| **推荐定位** | **已拍板（A1 · 2026-12-27）· 主驱动**：轻量、跨平台、易做离线 Wiremock 契约测试、确定性补丁审计最彻底、Token/费用精确 | **已拍板（A1 · 2026-12-27）· 受控本地适配驱动**：与 `openai_compat` 组成双驱动可切换架构，默认保留 `deterministic` 离线确定性桩，运行时可按配置与角色自由切换 |
 
 > **混合配置支持（`hybrid` 模式）**：若启用双驱动，支持按角色分别指定驱动（例如 `PLANNER`/`REVIEWER` 走轻快精确的 `openai_compat`，`CODER` 走 `cli_agent` 或同样走 `openai_compat`），对外统一由 `AIExecutorPort` 屏蔽差异。
 
@@ -181,7 +181,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  SPEC["本批次规格定稿\n计划 + UX/UI + API 契约"] --> DEC{"主人拍板 A1–A3"}
+  SPEC["本批次规格定稿（已合入 main）\n计划 + UX/UI + API 契约"] --> DEC{"主人拍板 A1–A3\n（2026-12-27 已拍板全采推荐方案）"}
   DEC --> BE1["BE-1: ai/ 端口 + 脱敏 + 费用账本迁移 0005\n+ DeterministicDriver 回归兼容"]
   BE1 --> BE2["BE-2: OpenAICompatDriver / CliAgentDriver\n+ 事务外三步协议 + 预算/重试守卫"]
   BE2 --> BE3["BE-3: preflight ai_executor 探针\n+ API/SSE 扩展 + 导出 openapi.json\n+ 离线契约测试 + 真 AI 双仓实测脚本"]
@@ -219,12 +219,14 @@ flowchart LR
 
 ---
 
-## 6. 开工前待主人拍板的 3 个核心决策（A1–A3）
+<a id="6-开工前待主人拍板的-3-个核心决策a1a3"></a>
 
-> 以下 3 项为影响首期工程范围、模型隔离策略与成本护栏的关键决策；拍板后即可按第 4 节拆包直接派发前后端开发。
+## 6. 真实 AI 执行器前置核心决策（A1–A3 · 2026-12-27 主人已拍板）
 
-| 编号 | 待拍板议题 | 推荐方案（默认建议） | 备选方案与取舍对比 |
-| --- | --- | --- | --- |
-| **A1** | **首批接入的真实执行器驱动形态** | **选项 A（推荐）：双驱动架构，首期落地 `openai_compat` 主驱动 + `cli_agent` 受控适配器，支持按环境变量切换（含按角色混配）** | **选项 B**：仅接入 `openai_compat` HTTP API 驱动（最快交付、补丁审计最纯粹，暂不支持本地 CLI Agent）。<br>**选项 C**：仅接入本地 `cli_agent`（如 Codex / Claude Code，免单独配 API 网关，但隔离/Token 统计与 CI 仿真复杂度更高）。<br>*说明*：若希望最快一周内跑通闭环且当前已有 OpenAI 兼容 API Key，可直接选 **选项 B**；若需要同时兼容本机 Codex/Claude CLI，选 **选项 A**。 |
-| **A2** | **独立审查模型隔离策略（`V2-025`）** | **选项 A（推荐）：代码强约束独立全新只读会话（硬门槛），并默认支持按角色配置独立审查模型（`ORCHESTRAIL_AI_REVIEWER_MODEL`，未单独配置时显式标注“同模型独立会话”）** | **选项 B**：硬性强制异构模型（要求 `REVIEWER_MODEL != CODER_MODEL`，否则阻断审查）——异构审查质量最高，但在只持有单一模型 Key 的环境下无法开箱即用。<br>**选项 C**：仅要求同模型独立会话，暂不暴露分角色模型配置。 |
-| **A3** | **单任务默认超时与软/硬预算护栏参数，及是否立即派发开发** | **选项 A（推荐）：单步默认超时 `120s`（Planner `60s` / Coder `120s` / Reviewer `90s`）、单任务默认软预算 `$1.00` / 硬预算 `$3.00`（支持项目级 `admission` 覆盖），拍板后立即按 `BE → FE` 顺序派发前后端开发** | **选项 B**：采用更保守试点护栏（软预算 `$0.50` / 硬预算 `$1.50`，单步 `90s`），同样立即派发开发。<br>**选项 C**：先合入本批次规划与契约文档，暂缓派发前后端开发等待另行指令。 |
+> **2026-12-27 主人已正式拍板真实 AI 执行器全部 3 项前置决策（A1–A3 均采用推荐方案 A）**，授权合入规格文档并立即按第 4 节拆包与 `BE → FE` 顺序派发前后端开发。
+
+| 编号 | 决策议题 | 状态 | 拍板结论（锁定推荐方案 A） | 备选方案与取舍对比 |
+| --- | --- | --- | --- | --- |
+| **A1** | **首批接入的真实执行器驱动形态** | **2026-12-27 主人已拍板** | **选项 A（已锁定）：双驱动可切换架构**，同时支持 `openai_compat`（标准 OpenAI 兼容 HTTP API 主驱动）与 `cli_agent`（受控本地命令行代理驱动），默认保留 `deterministic` 离线确定性桩，运行时可按配置与角色自由切换（含按角色混配） | **选项 B**：仅接入 `openai_compat` HTTP API 驱动（最快交付、补丁审计最纯粹，暂不支持本地 CLI Agent）。<br>**选项 C**：仅接入本地 `cli_agent`（如 Codex / Claude Code，免单独配 API 网关，但隔离/Token 统计与 CI 仿真复杂度更高）。 |
+| **A2** | **独立审查模型隔离策略（`V2-025`）** | **2026-12-27 主人已拍板** | **选项 A（已锁定）：强制全新独立只读会话（硬门槛）**，并默认支持按角色配置独立审查模型 `ORCHESTRAIL_AI_REVIEWER_MODEL`（未单独配置异构模型时显式标注“同模型独立会话”） | **选项 B**：硬性强制异构模型（要求 `REVIEWER_MODEL != CODER_MODEL`，否则阻断审查）——异构审查质量最高，但在只持有单一模型 Key 的环境下无法开箱即用。<br>**选项 C**：仅要求同模型独立会话，暂不暴露分角色模型配置。 |
+| **A3** | **单任务默认超时与软/硬预算护栏参数，及是否立即派发开发** | **2026-12-27 主人已拍板** | **选项 A（已锁定）：单步默认超时规划 `60s` / 改码 `120s` / 审查 `90s`，单任务默认软预算 `$1.00` / 硬预算 `$3.00`（可项目级 `admission` 覆盖）**；拍板后立即合入规格文档并按 `BE → FE` 顺序派发前后端开发 | **选项 B**：采用更保守试点护栏（软预算 `$0.50` / 硬预算 `$1.50`，单步 `90s`），同样立即派发开发。<br>**选项 C**：先合入本批次规划与契约文档，暂缓派发前后端开发等待另行指令。 |
