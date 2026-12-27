@@ -351,6 +351,14 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
 
             projection = execution_detail(db, task, selected, editable, decisions)
         extra = pilot_views.task_fields(db, task, selected, editable) if app.state.pilot else {}
+        repositories = list(
+            pilot_views.ledger_rows(
+                db, actor, app.state.pilot,
+                db.scalars(scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)),
+            )
+        )
+        if sandbox and app.state.pilot:
+            repositories.extend(pilot_views.sandbox_plan(db, task, selected, decisions))
         return dict(
             **projection,
             task=dict(**vars(task), **extra, can_decide=editable, readonly_workspace_only=not editable),
@@ -362,14 +370,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             runs=ledger.runs(db,task,scoped(TaskRunRow).order_by(TaskRunRow.run_no.desc())),
             open_decisions=decisions,
             artifacts=artifacts,
-            delivery_repositories=list(
-                pilot_views.ledger_rows(
-                    db,
-                    actor,
-                    app.state.pilot,
-                    db.scalars(scoped(DeliveryRepoRow).order_by(DeliveryRepoRow.id)),
-                )
-            ),
+            delivery_repositories=repositories,
             **views.detail_fields(db, task, actor, selected, editable, decisions),
         )
 
