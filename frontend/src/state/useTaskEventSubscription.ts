@@ -3,6 +3,7 @@ import type { AuthClient } from '../api/authClient';
 import type {
   PermissionInvalidatedPayload,
   RevocationNotice,
+  SseAIExecutionUpdatedPayload,
   SseConnectionState,
   SseTimelineEventPayload,
   SseTodoUpdatedPayload,
@@ -94,7 +95,7 @@ export function useTaskEventSubscription({
     notificationSyncInFlightRef.current = false;
     notificationSyncPendingRef.current = false;
 
-    const triggerAuthoritativeNotificationSync = () => {
+    const triggerAuthoritativeNotificationSync = (includeAcceptance = true) => {
       if (!active || !subscribedTaskId) return;
       if (notificationSyncInFlightRef.current) {
         notificationSyncPendingRef.current = true;
@@ -102,15 +103,19 @@ export function useTaskEventSubscription({
       }
       notificationSyncInFlightRef.current = true;
       const syncEpoch = epochRef.current;
-      void Promise.all([
-        loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
-        loadWorkspaceLists(syncEpoch),
-        loadAcceptanceAndRetention(subscribedTaskId, syncEpoch),
-      ]).finally(() => {
+      void (async () => {
+        await Promise.all([
+          loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
+          loadWorkspaceLists(syncEpoch),
+        ]);
+        if (active && includeAcceptance && epochRef.current === syncEpoch) {
+          await loadAcceptanceAndRetention(subscribedTaskId, syncEpoch);
+        }
+      })().finally(() => {
         notificationSyncInFlightRef.current = false;
         if (active && notificationSyncPendingRef.current) {
           notificationSyncPendingRef.current = false;
-          triggerAuthoritativeNotificationSync();
+          triggerAuthoritativeNotificationSync(includeAcceptance);
         }
       });
     };
@@ -197,7 +202,7 @@ export function useTaskEventSubscription({
           if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
           seenNotificationIdsRef.current.add(eventId);
         }
-        triggerAuthoritativeNotificationSync();
+        triggerAuthoritativeNotificationSync(true);
       },
       onAcceptanceLeaseUpdated: (
         payload: SseAcceptanceLeaseUpdatedPayload,
@@ -209,7 +214,19 @@ export function useTaskEventSubscription({
           if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
           seenNotificationIdsRef.current.add(eventId);
         }
-        triggerAuthoritativeNotificationSync();
+        triggerAuthoritativeNotificationSync(true);
+      },
+      onAIExecutionUpdated: (
+        payload: SseAIExecutionUpdatedPayload,
+        eventId: string | null,
+      ) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        if (eventId) {
+          if (seenNotificationIdsRef.current.has(eventId)) return;
+          if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
+          seenNotificationIdsRef.current.add(eventId);
+        }
+        triggerAuthoritativeNotificationSync(false);
       },
       onPermissionInvalidated: (payload: PermissionInvalidatedPayload) => {
         if (!active) return;

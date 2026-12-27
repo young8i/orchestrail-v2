@@ -6,6 +6,7 @@ import type {
   StepsSupplementRequest,
   UpdatePlanTestcasesRequest,
 } from '../api/writeTypes';
+import { AIPlanMetaStrip } from './AIMetadataStrips';
 import { LockIcon } from './Icons';
 import { PlanDiffPanel } from './PlanDiffPanel';
 import { PlanRepoBaselineTable } from './PlanRepoBaselineTable';
@@ -251,6 +252,8 @@ export function PlanAndTestcaseEditor({
             {rejectionText}
           </blockquote>
         ) : null}
+
+        <AIPlanMetaStrip plan={activePlan} />
 
         <div className="callout-strip stack-8">
           {supplementMode ? (

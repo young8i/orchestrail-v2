@@ -1,3 +1,11 @@
+import type {
+  AIBudgetSnapshot,
+  AIExecutionError,
+  ExecutorMode,
+  RoleProfile,
+  SanitizedTraceStep,
+  TokenUsage,
+} from './aiTypes';
 export * from './wave2VerifyTypes';
 
 /** F-13: 增补仓库确认上下文 */
@@ -121,7 +129,7 @@ export interface HandoverState {
   stopped_at?: string | null;
   reason?: string | null;
   diff_summary?: string | null;
-  conflict_files?: HandoverConflictFile[];
+  conflict_files?: Array<HandoverConflictFile | string>;
   last_operation_id?: string | null;
 }
 
@@ -280,11 +288,20 @@ export interface ExecutionView {
   available_actions: string[];
   confirmed_repos: string[];
   writable_repos: string[];
-  conflict_files?: HandoverConflictFile[];
+  conflict_files?: string[];
   impact?: ImpactView | null;
   node_online?: boolean | null;
-  optional_checks?: Record<string, boolean>;
+  optional_checks?: Record<string, string>;
   workspaces?: Record<string, string> | null;
+  executor_mode?: ExecutorMode | string;
+  role_profile?: RoleProfile | string | null;
+  model_id?: string | null;
+  token_usage?: TokenUsage | null;
+  cost_usd?: string | null;
+  cost_estimated?: boolean;
+  sanitized_trace_steps?: SanitizedTraceStep[];
+  ai_budget?: AIBudgetSnapshot | null;
+  last_ai_error?: AIExecutionError | null;
 }
 
 export interface StepResult {

@@ -1,8 +1,11 @@
+import type { ExecutorMode, SseAIExecutionUpdatedPayload } from './aiTypes';
 import type {
   ExecutionControlState,
   HandoverState,
   Wave2DecisionContext,
 } from './wave2Types';
+
+export type { SseAIExecutionUpdatedPayload };
 import type {
   EmergencyHaltStop,
   ExternalSourceInput,
@@ -73,6 +76,7 @@ export interface HealthResponse {
   oidc_configured?: boolean;
   oidc_login_url?: string | null;
   infra_readiness_enabled?: boolean;
+  ai_executor_mode?: ExecutorMode | string;
 }
 
 export interface InboxItem {
@@ -197,6 +201,10 @@ export interface TaskRunDetail {
   summary: string;
   approved_plan_id?: string | null;
   testing_started_at?: string | null;
+  executor_mode?: ExecutorMode | string;
+  model_id?: string | null;
+  total_tokens?: number | null;
+  cost_usd?: string | null;
 }
 
 export interface OpenDecision {

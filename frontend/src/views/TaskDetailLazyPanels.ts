@@ -47,3 +47,9 @@ export const LazyTaskImpactTriggerPanel = lazy(() =>
     default: m.TaskImpactTriggerPanel,
   })),
 );
+
+export const LazyAIExecutionProgressCard = lazy(() =>
+  import('../components/AIExecutionProgressCard').then((m) => ({
+    default: m.AIExecutionProgressCard,
+  })),
+);

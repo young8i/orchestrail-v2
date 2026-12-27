@@ -101,6 +101,7 @@ export function TaskDetailTabs({
         task={task}
         control={executionControl}
         executionStage={execution?.stage}
+        executionPhase={execution?.phase}
         availableActions={execution?.available_actions ?? availableActions}
         fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0}
         fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}

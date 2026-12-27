@@ -1,3 +1,4 @@
+import type { ExecutorMode, RoleProfile, TokenUsage } from './aiTypes';
 import type { Pagination } from './types';
 import type { AdminAuditLogRecord } from './writeTypes';
 
@@ -86,6 +87,14 @@ export interface ReviewRecord {
   advisory_notes: ReviewIssue[];
   objections: ReviewObjectionRecord[];
   reviewed_at?: string;
+  executor_mode?: ExecutorMode | string;
+  role_profile?: 'INDEPENDENT_REVIEWER' | RoleProfile | string;
+  model_id?: string | null;
+  heterogeneous_model?: boolean | null;
+  isolated_session_id?: string | null;
+  token_usage?: TokenUsage | null;
+  cost_usd?: string | null;
+  cost_estimated?: boolean;
 }
 
 export interface SubmitReviewObjectionsRequest {

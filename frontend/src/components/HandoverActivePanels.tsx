@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { normalizeHandoverConflictEntry } from '../api/responseNormalizers';
 import type { TaskDetailCore } from '../api/types';
 import type { HandoverReturnBody, HandoverState } from '../api/wave2Types';
 
@@ -176,7 +177,9 @@ export function ReturnConflictStatePanel({
 }: HandoverActiveSubPanelProps) {
   const [conflictResolvedChecked, setConflictResolvedChecked] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-  const conflicts = handover.conflict_files ?? [];
+  const conflicts = Array.isArray(handover.conflict_files)
+    ? handover.conflict_files.map(normalizeHandoverConflictEntry)
+    : [];
 
   const handleRetryReturn = async () => {
     if (!conflictResolvedChecked) {

@@ -64,6 +64,15 @@ function resolveManualChunk(id: string): string | undefined {
   }
 
   if (
+    normalized.includes('/src/components/AIExecutionProgressCard.') ||
+    normalized.includes('/src/components/AIBudgetAndRecoveryBanner.') ||
+    normalized.includes('/src/components/AIBudgetPauseBanners.') ||
+    normalized.includes('/src/components/AIBudgetBar.')
+  ) {
+    return 'chunk-ai-executor';
+  }
+
+  if (
     normalized.includes('/src/components/PlanAndTestcaseEditor.') ||
     normalized.includes('/src/components/PlanDiffPanel.') ||
     normalized.includes('/src/components/PlanRepoBaselineTable.') ||
@@ -72,6 +81,7 @@ function resolveManualChunk(id: string): string | undefined {
     normalized.includes('/src/components/HandoverControlPanel.') ||
     normalized.includes('/src/components/HandoverActivePanels.') ||
     normalized.includes('/src/components/IndependentReviewPanel.') ||
+    normalized.includes('/src/components/AIMetadataStrips.') ||
     normalized.includes('/src/components/RepoWriteGrantsPanel.') ||
     normalized.includes('/src/components/TaskImpactTriggerPanel.')
   ) {
@@ -80,6 +90,8 @@ function resolveManualChunk(id: string): string | undefined {
 
   if (
     normalized.includes('/src/views/TaskDetailView.') ||
+    normalized.includes('/src/views/TaskDetailHeader.') ||
+    normalized.includes('/src/views/TaskDetailBanners.') ||
     normalized.includes('/src/views/TaskDetailTabs.') ||
     normalized.includes('/src/views/TaskDetailLazyPanels.') ||
     normalized.includes('/src/components/DecisionCard.') ||

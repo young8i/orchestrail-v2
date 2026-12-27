@@ -54,13 +54,15 @@ export function RepoWriteGrantsPanel({
   }, [confirmedReposFallback, execution]);
 
   const writableSet = useMemo(
-    () => new Set(execution?.writable_repos ?? []),
+    () => new Set(Array.isArray(execution?.writable_repos) ? execution.writable_repos : []),
     [execution],
   );
 
   const missingRepos = useMemo(() => {
     const fromExec = confirmedRepos.filter((r) => !writableSet.has(r));
-    const fromHandover = handover?.missing_write_repos ?? [];
+    const fromHandover = Array.isArray(handover?.missing_write_repos)
+      ? handover.missing_write_repos
+      : [];
     return Array.from(new Set([...fromExec, ...fromHandover]));
   }, [confirmedRepos, handover?.missing_write_repos, writableSet]);
 

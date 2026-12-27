@@ -46,6 +46,11 @@ export type KnownErrorCode =
   | 'ACCEPTANCE_MR_NOT_VERIFIED'
   | 'SNAPSHOT_RESTORE_UNAVAILABLE'
   | 'UNMERGED_MR_DEPENDENCY_REQUIRED'
+  | 'AI_PROVIDER_UNAVAILABLE'
+  | 'AI_PROVIDER_RATE_LIMITED'
+  | 'AI_OUTPUT_SCHEMA_INVALID'
+  | 'AI_BUDGET_HARD_LIMIT_EXCEEDED'
+  | 'AI_FENCE_REJECTED'
   | 'INTERNAL_ERROR'
   | 'VALIDATION_ERROR'
   | 'NETWORK_ERROR';
@@ -54,6 +59,7 @@ export interface CodeMappingSpec {
   title: string;
   guidance: string;
   defaultRetryable: boolean;
+  countsAgainstFixLimit?: boolean;
 }
 
 export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
@@ -219,8 +225,9 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
   },
   SOFT_BUDGET_APPROVAL_REQUIRED: {
     title: '触发项目软预算限额，需申请单次额度放行',
-    guidance: '请核对估算用途与当前限额，经既有预算审批机制获批单次软额度后由本人确认继续。',
+    guidance: '已暂停后续 AI 调用且未扣除 3 轮自动修复次数；请经既有预算审批机制获批单次软额度后，由本人显式确认继续。',
     defaultRetryable: false,
+    countsAgainstFixLimit: false,
   },
   ACCEPTANCE_ACCESS_MISSING: {
     title: '缺少三合一验收必要访问资格，已阻塞验收通过',
@@ -291,6 +298,36 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
     title: '旧版本存在尚未合并的 MR，须先确认基线依赖策略后方可重开',
     guidance: '请勾选确认默认分支未含旧 MR 变更，并明确本次重开的基线依赖处理方式后重试。',
     defaultRetryable: false,
+  },
+  AI_PROVIDER_UNAVAILABLE: {
+    title: '模型服务不可达或响应超时，已安全暂停当前步骤',
+    guidance: '本次异常未扣除 3 轮自动修复次数，且未提交任何半成品文件；请等待模型网关恢复后原地重试当前步骤，或转本人接手。',
+    defaultRetryable: true,
+    countsAgainstFixLimit: false,
+  },
+  AI_PROVIDER_RATE_LIMITED: {
+    title: '模型接口触发限流（429），已自动暂停当前步骤',
+    guidance: '本次异常未扣除 3 轮自动修复次数，已保留全部进度与工作区；请等待冷却结束后点击原地重试当前步骤，或转本人接手。',
+    defaultRetryable: true,
+    countsAgainstFixLimit: false,
+  },
+  AI_OUTPUT_SCHEMA_INVALID: {
+    title: '模型输出未通过结构化格式校验，已拒绝落盘',
+    guidance: '本次异常未扣除 3 轮自动修复次数，未修改任何业务代码或方案；可重新生成当前步骤、调整目标说明或转本人接手。',
+    defaultRetryable: true,
+    countsAgainstFixLimit: false,
+  },
+  AI_BUDGET_HARD_LIMIT_EXCEEDED: {
+    title: '触发硬预算上限熔断，本版禁止继续调用 AI',
+    guidance: '本次熔断未扣除 3 轮自动修复次数且不可通过单次审批绕过；已保留现有工作区，具备开发权时可由本人接手完成或以失败结案。',
+    defaultRetryable: false,
+    countsAgainstFixLimit: false,
+  },
+  AI_FENCE_REJECTED: {
+    title: '停写栅栏已生效，在途 AI 改动已安全丢弃（工作区零写入）',
+    guidance: '期间触发接手、取消、暂停或紧急停用，未扣除 3 轮自动修复次数；请刷新最新状态衔接后续受控流程。',
+    defaultRetryable: false,
+    countsAgainstFixLimit: false,
   },
   INTERNAL_ERROR: {
     title: '控制面服务内部异常',

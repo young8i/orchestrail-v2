@@ -10,6 +10,7 @@ export interface ExecutionControlPanelProps {
   task: TaskDetailCore;
   control: ExecutionControlState;
   executionStage?: string | null;
+  executionPhase?: string | null;
   availableActions?: string[];
   fixRoundsUsed: number;
   fixRoundsLimit: number;
@@ -32,6 +33,7 @@ export function ExecutionControlPanel({
   task,
   control,
   executionStage,
+  executionPhase,
   availableActions = [],
   fixRoundsUsed,
   fixRoundsLimit,
@@ -366,7 +368,8 @@ export function ExecutionControlPanel({
         ) : (
           <button type="button" className="btn btn-secondary btn-sm" data-testid="exec-pause-btn" disabled={disabled || hasFailedPrecheck} onClick={() => void submitOp('PAUSE')}>暂停执行（保留活动名额）</button>
         )}
-        {availableActions.includes('RETRY') ? (
+        {availableActions.includes('RETRY') &&
+        (executionPhase ?? '').toUpperCase() !== 'AI_BUDGET_HARD_LIMIT_BLOCKED' ? (
           <button type="button" className="btn btn-primary btn-sm" data-testid="exec-retry-btn" disabled={disabled} onClick={() => void submitOp('RETRY')}>复核并重试执行（RETRY）</button>
         ) : null}
         <button type="button" className="btn btn-danger-outline btn-sm" data-testid="exec-cancel-btn" disabled={disabled} onClick={() => void submitOp('CANCEL', { requireReason: true })}>取消本次执行</button>

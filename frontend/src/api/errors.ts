@@ -1,6 +1,15 @@
+import { redactAiSecretsOnly } from './aiTypes';
 import { ERROR_CODE_CATALOG, type KnownErrorCode } from './errorCatalog';
 
 export type { KnownErrorCode };
+
+export const AI_SEMANTIC_ERROR_CODES: ReadonlySet<string> = new Set([
+  'AI_PROVIDER_UNAVAILABLE',
+  'AI_PROVIDER_RATE_LIMITED',
+  'AI_OUTPUT_SCHEMA_INVALID',
+  'AI_BUDGET_HARD_LIMIT_EXCEEDED',
+  'AI_FENCE_REJECTED',
+]);
 
 export interface ContractErrorEnvelope {
   error?: {
@@ -55,6 +64,25 @@ export interface ApiErrorDetails {
   closed_at?: string;
   user_access_until?: string;
   audit_retain_until?: string;
+  executor_mode?: string;
+  role_profile?: string;
+  model_id?: string;
+  reason?: string;
+  retry_after_seconds?: number;
+  auto_retries_attempted?: number;
+  counts_against_fix_limit?: boolean;
+  validation_errors?: string[];
+  revision_id?: string;
+  spent_usd?: string;
+  projected_next_usd?: string;
+  hard_limit_usd?: string;
+  soft_limit?: string | number;
+  hard_limit?: string | number;
+  estimated_cost?: string | number;
+  trigger_stage?: 'ADMISSION' | 'RUNTIME' | string;
+  expected_fence_token?: number;
+  current_fence_token?: number;
+  business_code_writes?: number;
   [key: string]: unknown;
 }
 
@@ -133,6 +161,25 @@ export class ApiError extends Error {
       this.code === 'CLIENT_READ_ONLY_GUARD'
     );
   }
+
+  get isAiError(): boolean {
+    return AI_SEMANTIC_ERROR_CODES.has(this.code);
+  }
+
+  get isHardBudgetExceeded(): boolean {
+    return this.code === 'AI_BUDGET_HARD_LIMIT_EXCEEDED';
+  }
+
+  get countsAgainstFixLimit(): boolean | null {
+    if (typeof this.details?.counts_against_fix_limit === 'boolean') {
+      return this.details.counts_against_fix_limit;
+    }
+    const spec = ERROR_CODE_CATALOG[this.code as KnownErrorCode];
+    if (typeof spec?.countsAgainstFixLimit === 'boolean') {
+      return spec.countsAgainstFixLimit;
+    }
+    return null;
+  }
 }
 
 function extractEnvelope(payload: unknown): {
@@ -208,8 +255,12 @@ function defaultCodeForStatus(status: number): string {
       return 'VALIDATION_ERROR';
     case 428:
       return 'SOFT_BUDGET_APPROVAL_REQUIRED';
+    case 429:
+      return 'AI_PROVIDER_RATE_LIMITED';
     case 500:
       return 'INTERNAL_ERROR';
+    case 503:
+      return 'AI_PROVIDER_UNAVAILABLE';
     default:
       return `HTTP_${status}`;
   }
@@ -220,12 +271,14 @@ export function normalizeApiError(status: number, payload?: unknown): ApiError {
   const code = env.code ?? defaultCodeForStatus(status);
   const spec = ERROR_CODE_CATALOG[code as KnownErrorCode];
 
+  const safeServerMessage = env.message ? redactAiSecretsOnly(env.message) : undefined;
+
   if (spec) {
     return new ApiError({
       status,
       code,
-      serverMessage: env.message ?? spec.title,
-      userMessage: env.message || spec.title,
+      serverMessage: safeServerMessage ?? spec.title,
+      userMessage: safeServerMessage || spec.title,
       guidance: spec.guidance,
       retryable: env.retryable ?? spec.defaultRetryable,
       operationId: env.operationId ?? null,
@@ -236,8 +289,8 @@ export function normalizeApiError(status: number, payload?: unknown): ApiError {
   return new ApiError({
     status,
     code,
-    serverMessage: env.message ?? `HTTP ${status}`,
-    userMessage: env.message || `服务请求失败（HTTP ${status}）`,
+    serverMessage: safeServerMessage ?? `HTTP ${status}`,
+    userMessage: safeServerMessage || `服务请求失败（HTTP ${status}）`,
     guidance: '请稍后重试或携带 operation_id 联系平台维护人员排查。',
     retryable: env.retryable ?? status >= 500,
     operationId: env.operationId ?? null,

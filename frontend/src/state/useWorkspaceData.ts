@@ -56,6 +56,8 @@ export function useWorkspaceData({
 
   const taskQueryRef = useRef<TaskQueryParams>(taskQuery);
   taskQueryRef.current = taskQuery;
+  const taskDetailRef = useRef<TaskDetailResponse | null>(taskDetail);
+  taskDetailRef.current = taskDetail;
 
   const loadWorkspaceLists = useCallback(
     async (epoch: number, overrideQuery?: TaskQueryParams) => {
@@ -103,8 +105,20 @@ export function useWorkspaceData({
 
   const loadAcceptanceAndRetention = useCallback(
     async (taskId: string, epoch: number): Promise<void> => {
+      const cur = taskDetailRef.current;
+      const hasKnownDetail = Boolean(cur && cur.task.id === taskId);
+      const isClosed = Boolean(
+        hasKnownDetail && cur!.task.closure_state && cur!.task.closure_state !== 'OPEN',
+      );
+      const canProbeAcceptance =
+        !hasKnownDetail ||
+        (!isClosed &&
+          (cur!.open_decisions.some((d) => d.decision_type === 'ACCEPTANCE_DECIDE') ||
+            cur!.task.delivery_status === 'ALL_VERIFIED' ||
+            cur!.task.stage_label.includes('待用户验收') ||
+            (cur!.available_actions ?? []).includes('ACCEPTANCE_WORKSPACE')));
       const [accRes, retRes] = await Promise.allSettled([
-        apiClient.getAcceptanceWorkspace(taskId),
+        canProbeAcceptance ? apiClient.getAcceptanceWorkspace(taskId) : Promise.resolve(null),
         apiClient.getTaskRetention(taskId),
       ]);
       if (epochRef.current !== epoch) return;
@@ -123,20 +137,27 @@ export function useWorkspaceData({
           apiClient.getTaskTimeline(taskId),
         ]);
         if (epochRef.current !== epoch) return false;
-        setTaskDetail({
+        const nextDetail: TaskDetailResponse = {
           ...detailRes,
           artifacts: sanitizeArtifactsForMemory(detailRes.artifacts),
-        });
+        };
+        taskDetailRef.current = nextDetail;
+        setTaskDetail(nextDetail);
         setTimeline(timelineRes.events);
         setRevocationNotice((prev) => (prev?.taskId === taskId ? null : prev));
         setGlobalError(null);
 
         const actions = detailRes.available_actions ?? [];
+        const hasAiSignals =
+          detailRes.runs.some((r) => Boolean(r.executor_mode || r.model_id)) ||
+          (detailRes.plan_versions ?? []).some((p) => Boolean(p.executor_mode || p.model_id)) ||
+          actions.includes('AI_EXECUTION');
         const hasWave2Signals =
           !detailRes.is_viewing_history &&
           Boolean(
             detailRes.handover ||
               detailRes.execution_control ||
+              hasAiSignals ||
               actions.some((a) =>
                 ['TEST_REPORTS', 'REVIEWS', 'HANDOVER', 'DELIVERY_PREFLIGHT', 'RETRY', 'GRANT_WRITE'].includes(a),
               ),

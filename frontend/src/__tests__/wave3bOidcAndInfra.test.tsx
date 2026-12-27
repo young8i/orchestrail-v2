@@ -458,9 +458,11 @@ describe('Wave 3B: AdminInfraReadinessPanel 五组件四态、404/501 降级、�
     const parsed = sanitizeInfraReadinessPayload({
       probes: [{ key: 'gitlab', status: 'READY', mode: 'real', summary: 'ok', token: 'secret' }],
     });
-    expect(parsed.components).toHaveLength(5);
+    expect(parsed.components).toHaveLength(6);
     expect(parsed.components[0]?.status).toBe('READY');
     expect(parsed.components[1]?.status).toBe('NOT_CONFIGURED');
+    expect(parsed.components[5]?.key).toBe('ai_executor');
+    expect(parsed.components[5]?.status).toBe('NOT_CONFIGURED');
   });
 });
 

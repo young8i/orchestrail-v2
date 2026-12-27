@@ -1,3 +1,4 @@
+import type { ExecutorMode, RoleProfile, TokenUsage } from './aiTypes';
 import type { Wave2DecisionPayload } from './wave2Types';
 import type { Wave3DecisionPayload } from './wave3Types';
 
@@ -124,6 +125,12 @@ export interface PlanVersionDetail {
   reason: string | null;
   rejection_reason?: string | null;
   status: string;
+  executor_mode?: ExecutorMode | string;
+  role_profile?: 'PLANNER' | RoleProfile | string;
+  model_id?: string | null;
+  token_usage?: TokenUsage | null;
+  cost_usd?: string | null;
+  cost_estimated?: boolean;
 }
 
 /** 对齐 ff1da0f OpenAPI Binding */
