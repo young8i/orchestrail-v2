@@ -222,7 +222,7 @@ describe('Real AI Executor — 透明进度卡三驱动形态、独立审查隔�
     expect(screen.getByTestId('review-isolation-badge')).toHaveTextContent('同模型独立会话');
     expect(screen.getByTestId('review-isolation-badge')).toHaveAttribute('data-isolation-kind', 'homogeneous');
 
-    // 白名单清洗物理丢弃非白名单字段（raw_prompt / api_key / quarantine_body）
+    // 白名单清洗物理丢弃非白名单字段（raw_prompt / api_key / quarantine_body），且不误伤 task- / disk- 等普通单词
     const cleaned = sanitizeTraceSteps([
       {
         step_no: 1,
@@ -231,7 +231,7 @@ describe('Real AI Executor — 透明进度卡三驱动形态、独立审查隔�
         model_id: 'gpt-4.1',
         action: 'GENERATE_PATCH',
         status: 'SUCCEEDED',
-        summary: 'x-api-key: sk-ant-topsecret12345 补丁完成',
+        summary: 'task-master-shell 正常词保留，x-api-key: sk-ant-topsecret12345 补丁完成',
         duration_ms: 420,
         occurred_at: '2026-12-27T06:20:00Z',
         raw_prompt: 'NEVER_KEEP_PROMPT',
@@ -241,6 +241,7 @@ describe('Real AI Executor — 透明进度卡三驱动形态、独立审查隔�
     ]);
     expect(cleaned).toHaveLength(1);
     const serialized = JSON.stringify(cleaned);
+    expect(serialized).toContain('task-master-shell');
     expect(serialized).not.toContain('NEVER_KEEP_PROMPT');
     expect(serialized).not.toContain('sk-never-keep-key-9999');
     expect(serialized).not.toContain('sk-ant-topsecret12345');

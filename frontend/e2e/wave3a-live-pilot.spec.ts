@@ -152,18 +152,25 @@ test.describe('Wave 3A REAL 本地试点真实后端端到端 E2E（8727f1b 裸�
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(String(e)));
 
     try {
-      // 1. 核验 /v2/health 启用 REAL 本地试点并 Cookie 登录 wang
+      // 1. 核验 /v2/health 启用 REAL 本地试点与 ai_executor_mode，并 Cookie 登录 wang
       const health = await (await fetch(`http://127.0.0.1:${BACKEND_PORT}/v2/health`)).json();
       expect(health.milestone).toBe('V2-3');
       expect(health.real_delivery_enabled).toBe(true);
+      expect(['deterministic', 'openai_compat', 'cli_agent', 'hybrid']).toContain(
+        health.ai_executor_mode,
+      );
 
       await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/`);
       await expect(page.getByTestId('unauthenticated-view')).toBeVisible();
       await page.locator('[data-cookie-login="wang"]').click();
       await expect(page.getByTestId('view-workbench')).toBeVisible();
+      page.on('console', (m) => {
+        if (m.type() === 'error') consoleErrors.push(m.text());
+      });
 
       // 2. 新建 REAL 交付模式任务并提交准入
       await page.getByTestId('new-task-btn').click();
@@ -181,9 +188,13 @@ test.describe('Wave 3A REAL 本地试点真实后端端到端 E2E（8727f1b 裸�
       await page.getByTestId('submit-initial-revision-btn').click();
       await expect(page.getByTestId('view-task-detail')).toBeVisible();
 
-      // 3. 规划 -> PLAN_CONFIRM -> 逐仓写授权 -> 推进至 PREFLIGHT
+      // 3. 规划 -> 核验规划阶段真实 AI 元数据 -> PLAN_CONFIRM -> 逐仓写授权 -> 推进至 PREFLIGHT
       runWorkerTick(1);
       await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=task&task=${createdTaskId}`);
+      await expect(page.getByTestId('ai-execution-progress-card')).toBeVisible();
+      await page.locator('[data-task-tab="plan"]').click();
+      await expect(page.getByTestId('plan-ai-meta-strip')).toBeVisible();
+      await expect(page.getByTestId('plan-driver-badge')).toContainText(health.ai_executor_mode);
       await expect(page.locator('[data-decision-action="primary"]')).toBeEnabled();
       await page.locator('[data-decision-action="primary"]').click();
       await expect(page.getByTestId('task-write-notice')).toContainText(/命令已受理|决定已生效/);
@@ -208,6 +219,31 @@ test.describe('Wave 3A REAL 本地试点真实后端端到端 E2E（8727f1b 裸�
         }
       };
       await advanceToPreflight();
+
+      // 3.5 核验执行进度卡与独立审查面板展示后端真实 AI 扩展字段（executor_mode / model_id / token_usage / cost_usd / 隔离会话标识）
+      await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=task&task=${createdTaskId}`);
+      await expect(page.getByTestId('ai-execution-progress-card')).toBeVisible();
+      await expect(page.getByTestId('ai-driver-mode-badge')).toContainText(health.ai_executor_mode);
+      await expect(page.getByTestId('ai-model-id-chip')).toContainText(/model:\s*\S+/);
+      const liveExec = await page.evaluate(async (tid) => {
+        const res = await fetch(`/v2/tasks/${tid}/execution`, { credentials: 'include' });
+        return res.json();
+      }, createdTaskId);
+      expect(liveExec.executor_mode).toBe(health.ai_executor_mode);
+      expect(liveExec.token_usage).toEqual(
+        expect.objectContaining({
+          prompt_tokens: expect.any(Number),
+          completion_tokens: expect.any(Number),
+          total_tokens: expect.any(Number),
+        }),
+      );
+      expect(typeof liveExec.cost_usd).toBe('string');
+
+      await page.locator('[data-task-tab="verify"]').click();
+      await expect(page.getByTestId('independent-review-panel')).toBeVisible();
+      await expect(page.getByTestId('review-ai-meta-strip')).toBeVisible();
+      await expect(page.getByTestId('review-model-chip')).toContainText(/审查模型:\s*\S+/);
+      await expect(page.getByTestId('review-isolation-badge')).toBeVisible();
 
       // 4. 真实交付预检 + resolve -> 最新 state_version -> execute（硬断言零 409）
       await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=task&task=${createdTaskId}`);
@@ -337,8 +373,54 @@ with app.state.session_factory.begin() as db:
       expect((await reopenPromise).status()).toBe(200);
       await expect(page.getByTestId('task-write-notice')).toContainText('已重开任务');
       expect(pageErrors).toEqual([]);
+      expect(consoleErrors).toEqual([]);
     } finally {
       await ctx.close();
+    }
+  });
+
+  test('管理中心 6 项 GET /v2/admin/infra-readiness 含第 6 项 ai_executor 脱敏探针且零密钥泄露', async ({
+    browser,
+  }) => {
+    test.skip(!HAS_WAVE3_PILOT, '当前后端不含 Wave 3A pilot.py，跳过 6 项探针 live 核验');
+    const opsCtx = await browser.newContext();
+    const opsPage = await opsCtx.newPage();
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    opsPage.on('pageerror', (e) => pageErrors.push(String(e)));
+
+    try {
+      await opsPage.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=admin`);
+      await opsPage.locator('[data-cookie-login="ops"]').click();
+      await expect(opsPage.getByTestId('view-admin')).toBeVisible();
+      opsPage.on('console', (m) => {
+        if (m.type() === 'error') consoleErrors.push(m.text());
+      });
+      await opsPage.locator('[data-capability-tab="infra"]').click();
+
+      await expect(opsPage.getByTestId('infra-readiness-table')).toBeVisible();
+      for (const key of ['gitlab', 'docker', 'minio', 'temporal', 'oidc', 'ai_executor']) {
+        await expect(opsPage.getByTestId(`infra-probe-row-${key}`)).toBeVisible();
+      }
+      await expect(opsPage.getByTestId('infra-probe-status-ai_executor')).toHaveAttribute(
+        'data-status',
+        /^(READY|NOT_CONFIGURED|DEGRADED|UNREACHABLE)$/,
+      );
+      await expect(opsPage.getByTestId('infra-probe-row-ai_executor')).toContainText(
+        /DETERMINISTIC|OPENAI_COMPAT|CLI_AGENT|HYBRID/,
+      );
+
+      const panelText = await opsPage.getByTestId('admin-infra-readiness-panel').innerText();
+      const html = await opsPage.content();
+      for (const content of [panelText, html]) {
+        expect(content).not.toMatch(/\bsk-(?:ant-|proj-|live-)?[A-Za-z0-9_-]{12,}/i);
+        expect(content).not.toMatch(/\bglpat-[A-Za-z0-9_-]{6,}/i);
+        expect(content).not.toMatch(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/i);
+      }
+      expect(pageErrors).toEqual([]);
+      expect(consoleErrors).toEqual([]);
+    } finally {
+      await opsCtx.close();
     }
   });
 });

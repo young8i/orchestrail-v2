@@ -36,13 +36,16 @@ export function useWave3WriteActions({
   loadAcceptanceAndRetention,
 }: UseWave3WriteActionsParams) {
   const syncTaskAll = useCallback(
-    async (taskId: string) => {
+    async (taskId: string, includeAcceptance = false) => {
       const epoch = epochRef.current;
-      await Promise.all([
+      const tasks: Promise<unknown>[] = [
         loadWorkspaceLists(epoch),
         loadTaskAuthoritativeState(taskId, epoch),
-        loadAcceptanceAndRetention(taskId, epoch),
-      ]);
+      ];
+      if (includeAcceptance) {
+        tasks.push(loadAcceptanceAndRetention(taskId, epoch));
+      }
+      await Promise.all(tasks);
     },
     [epochRef, loadAcceptanceAndRetention, loadTaskAuthoritativeState, loadWorkspaceLists],
   );
@@ -52,7 +55,7 @@ export function useWave3WriteActions({
       runWrite(
         async () => {
           const res = await writeClient.executeRealDelivery(taskId, body);
-          await syncTaskAll(taskId);
+          await syncTaskAll(taskId, Boolean(res.can_enter_acceptance));
           return res;
         },
         (res) => ({
@@ -136,7 +139,7 @@ export function useWave3WriteActions({
       runWrite(
         async () => {
           const res = await writeClient.refreshMergeStatus(taskId, deliveryId, body);
-          await syncTaskAll(taskId);
+          await syncTaskAll(taskId, true);
           return res;
         },
         (res) => {
@@ -159,7 +162,7 @@ export function useWave3WriteActions({
       runWrite(
         async () => {
           const res = await writeClient.restartAcceptanceService(taskId, body);
-          await syncTaskAll(taskId);
+          await syncTaskAll(taskId, true);
           return res;
         },
         (res) => ({

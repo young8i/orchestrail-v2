@@ -4,6 +4,10 @@ import {
   sanitizeInfraReadinessPayload,
   type AdminInfraReadinessResult,
 } from './infraReadiness';
+import {
+  normalizeExecutionView,
+  normalizeTaskDetailResponse,
+} from './responseNormalizers';
 import type {
   DeliveriesResponse,
   HealthResponse,
@@ -167,12 +171,7 @@ export class ReadOnlyApiClient {
       `/v2/tasks/${encodeURIComponent(taskId)}${qs}`,
       { signal, taskId },
     );
-    const normalizedRevision = raw.viewing_revision ?? raw.current_revision ?? raw.revision ?? null;
-    return {
-      ...raw,
-      revision: normalizedRevision,
-      available_actions: raw.available_actions ?? [],
-    };
+    return normalizeTaskDetailResponse(raw);
   }
 
   getTaskTimeline(
@@ -276,7 +275,7 @@ export class ReadOnlyApiClient {
     return this.requestReadOnly<ExecutionView>(
       `/v2/tasks/${encodeURIComponent(taskId)}/execution`,
       { signal, taskId, silent: true },
-    );
+    ).then((raw) => normalizeExecutionView(raw));
   }
 
   getTaskTestReports(taskId: string, signal?: AbortSignal): Promise<TaskTestReportsResponse> {

@@ -103,14 +103,15 @@ export function useTaskEventSubscription({
       }
       notificationSyncInFlightRef.current = true;
       const syncEpoch = epochRef.current;
-      const tasks: Promise<unknown>[] = [
-        loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
-        loadWorkspaceLists(syncEpoch),
-      ];
-      if (includeAcceptance) {
-        tasks.push(loadAcceptanceAndRetention(subscribedTaskId, syncEpoch));
-      }
-      void Promise.all(tasks).finally(() => {
+      void (async () => {
+        await Promise.all([
+          loadTaskAuthoritativeState(subscribedTaskId, syncEpoch),
+          loadWorkspaceLists(syncEpoch),
+        ]);
+        if (active && includeAcceptance && epochRef.current === syncEpoch) {
+          await loadAcceptanceAndRetention(subscribedTaskId, syncEpoch);
+        }
+      })().finally(() => {
         notificationSyncInFlightRef.current = false;
         if (active && notificationSyncPendingRef.current) {
           notificationSyncPendingRef.current = false;
@@ -201,7 +202,7 @@ export function useTaskEventSubscription({
           if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
           seenNotificationIdsRef.current.add(eventId);
         }
-        triggerAuthoritativeNotificationSync();
+        triggerAuthoritativeNotificationSync(true);
       },
       onAcceptanceLeaseUpdated: (
         payload: SseAcceptanceLeaseUpdatedPayload,
@@ -213,7 +214,7 @@ export function useTaskEventSubscription({
           if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
           seenNotificationIdsRef.current.add(eventId);
         }
-        triggerAuthoritativeNotificationSync();
+        triggerAuthoritativeNotificationSync(true);
       },
       onAIExecutionUpdated: (
         payload: SseAIExecutionUpdatedPayload,

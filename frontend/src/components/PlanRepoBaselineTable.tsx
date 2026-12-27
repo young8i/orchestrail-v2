@@ -6,6 +6,7 @@ export interface PlanRepoBaselineTableProps {
 
 export function PlanRepoBaselineTable({ plan }: PlanRepoBaselineTableProps) {
   const repoRows = Object.entries(plan.repo_baselines ?? {});
+  const confirmedRepos = Array.isArray(plan.confirmed_repos) ? plan.confirmed_repos : [];
   return (
     <div className="table-wrap">
       <table>
@@ -19,7 +20,7 @@ export function PlanRepoBaselineTable({ plan }: PlanRepoBaselineTableProps) {
         </thead>
         <tbody>
           {repoRows.map(([repoKey, baselineSha]) => {
-            const isConfirmedModify = plan.confirmed_repos.includes(repoKey);
+            const isConfirmedModify = confirmedRepos.includes(repoKey);
             return (
               <tr key={repoKey} style={!isConfirmedModify ? { opacity: 0.72 } : undefined}>
                 <td className="mono">

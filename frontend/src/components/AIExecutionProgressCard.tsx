@@ -201,7 +201,10 @@ export function AIExecutionProgressCard({
 
   const visibleSteps = showAllSteps ? cleanSteps : cleanSteps.slice(-3);
   const hiddenStepsCount = Math.max(0, cleanSteps.length - visibleSteps.length);
-  const writableRepos = execution?.writable_repos ?? [];
+  const writableRepos = Array.isArray(execution?.writable_repos) ? execution.writable_repos : [];
+  const availableActions = Array.isArray(execution?.available_actions)
+    ? execution.available_actions
+    : [];
 
   if (!isExpanded) {
     return (
@@ -371,7 +374,7 @@ export function AIExecutionProgressCard({
         phase={execution?.phase ?? execution?.stage}
         budget={execution?.ai_budget}
         lastError={execution?.last_ai_error}
-        availableActions={execution?.available_actions ?? []}
+        availableActions={availableActions}
         fixRoundsUsed={revision?.fix_rounds_used ?? 0}
         fixRoundsLimit={revision?.fix_rounds_limit ?? 3}
         connectionLocked={connectionLocked}

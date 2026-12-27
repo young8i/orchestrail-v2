@@ -129,7 +129,7 @@ export interface HandoverState {
   stopped_at?: string | null;
   reason?: string | null;
   diff_summary?: string | null;
-  conflict_files?: HandoverConflictFile[];
+  conflict_files?: Array<HandoverConflictFile | string>;
   last_operation_id?: string | null;
 }
 
@@ -288,10 +288,10 @@ export interface ExecutionView {
   available_actions: string[];
   confirmed_repos: string[];
   writable_repos: string[];
-  conflict_files?: HandoverConflictFile[];
+  conflict_files?: string[];
   impact?: ImpactView | null;
   node_online?: boolean | null;
-  optional_checks?: Record<string, boolean>;
+  optional_checks?: Record<string, string>;
   workspaces?: Record<string, string> | null;
   executor_mode?: ExecutorMode | string;
   role_profile?: RoleProfile | string | null;

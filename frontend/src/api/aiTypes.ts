@@ -90,9 +90,9 @@ export interface SseAIExecutionUpdatedPayload {
 const AI_SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> = [
   { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi, replacement: '[已脱敏密钥]' },
   { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/gi, replacement: '[已脱敏密钥]' },
-  { pattern: /sk-ant-[A-Za-z0-9_-]{8,}/gi, replacement: '[已脱敏]' },
-  { pattern: /sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{8,}/gi, replacement: '[已脱敏]' },
-  { pattern: /glpat-[A-Za-z0-9_-]{6,}/gi, replacement: '[已脱敏]' },
+  { pattern: /\bsk-ant-[A-Za-z0-9_-]{8,}/gi, replacement: '[已脱敏]' },
+  { pattern: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{8,}/gi, replacement: '[已脱敏]' },
+  { pattern: /\bglpat-[A-Za-z0-9_-]{6,}/gi, replacement: '[已脱敏]' },
   { pattern: /Bearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, replacement: 'Bearer [已脱敏]' },
   { pattern: /Basic\s+[A-Za-z0-9+/=]{6,}/gi, replacement: 'Basic [已脱敏]' },
   { pattern: /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+):([^/\s@]+)@/gi, replacement: '$1:[已脱敏]@' },

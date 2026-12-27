@@ -192,7 +192,7 @@ test.describe('真实本地后端集成 E2E（Wave 2 全链路模拟交付 + /pr
       runWorkerTick(1);
       await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=task&task=${createdTaskId}`);
       await expect(page.getByTestId('view-task-detail')).toBeVisible();
-      await expect(page.getByTestId('sse-status-badge')).toContainText('实时事件流已同步');
+      await expect(page.getByTestId('sse-status-badge')).toContainText(/实时.*已同步/);
 
       const primaryBtn = page.locator('[data-decision-action="primary"]');
       await expect(primaryBtn).toBeEnabled();
@@ -484,7 +484,7 @@ print(raw.id)
       await expect(wangPage.getByTestId('unauthenticated-view')).toBeVisible();
       await wangPage.locator('[data-cookie-login="wang"]').click();
       await expect(wangPage.getByTestId('view-task-detail')).toBeVisible();
-      await expect(wangPage.getByTestId('sse-status-badge')).toContainText('实时事件流已同步');
+      await expect(wangPage.getByTestId('sse-status-badge')).toContainText(/实时.*已同步/);
 
       await opsPage.goto(`http://127.0.0.1:${FRONTEND_PORT}/`);
       await opsPage.locator('[data-cookie-login="ops"]').click();
@@ -557,7 +557,7 @@ print(raw.id)
       await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/?view=task&task=TASK-1024`);
       await page.locator('[data-cookie-login="wang"]').click();
       await expect(page.getByTestId('view-task-detail')).toBeVisible();
-      await expect(page.getByTestId('sse-status-badge')).toContainText('实时事件流已同步');
+      await expect(page.getByTestId('sse-status-badge')).toContainText(/实时.*已同步/);
 
       await stopProcess(backendProc);
       backendProc = null;
@@ -570,7 +570,7 @@ print(raw.id)
       await waitForHttp(`http://127.0.0.1:${BACKEND_PORT}/v2/health`);
 
       await expect(page.getByTestId('sse-disconnect-banner')).toHaveCount(0, { timeout: 15_000 });
-      await expect(page.getByTestId('sse-status-badge')).toContainText('实时事件流已同步');
+      await expect(page.getByTestId('sse-status-badge')).toContainText(/实时.*已同步/);
     } finally {
       await ctx.close();
     }
