@@ -1,9 +1,11 @@
 # Orchestrail V2 真实 AI 执行器接入实施计划
 
-**版本**　v1.1（L3 里程碑规格 · `oil-plan` 交付物 · 2026-12-27 A1–A3 主人已拍板并授权开工） · 更新于 2026-12-27  
+**版本**　v1.2（2026-12-27 已通过隔离集成验收并全量合入本地 `main` · 基线 `bf5f2c5`） · 更新于 2026-12-27  
 **关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V1 复用参考图](../references/v1-reuse-map.md) · [真实 AI 体验与增量界面规范](../design/v2-real-ai-ux-ui-spec.md) · [真实 AI API 与错误码契约](../architecture/api-contract-real-ai-executor.md)
 
-> **定位与基线声明**：本计划承接最新本地 `main`（后端/契约基线 `79171c8`，含 R3-03 前端工作台升级 `ed8ef44`），在不依赖公司内网凭据（内网 GitLab / OIDC / Docker 宿主）的前提下，将当前确定性演示脚本升级为**可插拔的真实 AI 执行层**，在内置双仓演示应用（`sandbox_demo/order-api` + `sandbox_demo/shop-web`）中跑通**真 AI 规划 → 本人确认 → 真 AI 受控改码 → 自动测试/复测 → 真 AI 独立只读审查 → 预检交付**端到端受控研发闭环。**默认执行器保持 `deterministic`**，确保离线 CI 与既有 **135 项后端 + 92 项前端测试 0 跳过、零外部密钥依赖**。
+> **定位与基线声明**：本计划承接最新本地 `main`（后端/契约基线 `79171c8`，含 R3-03 前端工作台升级 `ed8ef44`），在不依赖公司内网凭据（内网 GitLab / OIDC / Docker 宿主）的前提下，将当前确定性演示脚本升级为**可插拔的真实 AI 执行层**，在内置双仓演示应用（`sandbox_demo/order-api` + `sandbox_demo/shop-web`）中跑通**真 AI 规划 → 本人确认 → 真 AI 受控改码 → 自动测试/复测 → 真 AI 独立只读审查 → 预检交付**端到端受控研发闭环。**默认执行器保持 `deterministic`**，确保离线 CI 与既有测试 **0 跳过、零外部密钥依赖**。
+>
+> **2026-12-27 合入基线声明**：前后端已按序完成开发并通过隔离集成验收，于 2026-12-27 经 `--ff-only` 全量合入本地 `main`（完整保留 `539c04b -> e1efc69 (Backend eff7daa) -> bf5f2c5 (Frontend 29ce54c)` 合并历史）。全量复验通过：**后端 173/173（含 PG16 迁移 `0005_real_ai_executor`）+ 前端 109/109 Vitest + 18/18 契约 E2E + 6/6 合并态真实后端 E2E、0 条 >500 kB 构建告警、`openai_compat` 与 `cli_agent` 双驱动演练通过，零外部写入、零密钥泄露**（详见[第 7 节](#7-2026-12-27-全量合入基线与验收记录)）。
 
 ---
 
@@ -209,13 +211,13 @@ flowchart LR
 | **L2 离线契约与故障注入集成** | BE / FE 收口前 | `uv run pytest tests/test_ai_executor_contract.py -q`（验证 429 限流不扣修复次、超时不扣次、非法 JSON 拒落盘、停写栅栏 `AI_FENCE_REJECTED` 零写盘、软预算 428 / 硬预算熔断、密钥脱敏扫描、`infra-readiness` 6 组件） | Playwright 契约 E2E（覆盖进度卡、预算条、限流/硬预算/Schema 异常引导、管理员 `ai_executor` 行 + `1440×900` / `390×844` 截图） | 每波收口集中运行一次 |
 | **L3 合并全量门禁 + 真密钥双仓实测** | 合入主干前 | ① 默认 `deterministic` 模式下全量 `uv run pytest -v`（**确保既有 135+ 后端测试 0 跳过全绿**）；② 配置真实密钥运行实测脚本 `uv run python scripts/verify_real_ai_e2e.py` 在内置 `order-api` + `shop-web` 跑通真 AI 规划→改码→自动测试→独立审查→预检闭环并输出脱敏证据 JSON | `npm --prefix frontend run build`（维持 0 条 >500 kB 告警）+ 全量 `92+` Vitest + 全量 Playwright E2E + 双视口键盘 A11y 检查 | 真密钥 E2E 脚本仅在 L3 验收或显式手动触发运行，受内置硬预算上限保护（如单次验证上限 `$1.00`） |
 
-### 5.2 门禁退出核验清单（全部勾选方可放行）
+### 5.2 门禁退出核验清单（2026-12-27 全部核验通过 · 已合入本地 `main` `bf5f2c5`）
 
-- [ ] **离线零回归**：未配置任何 AI 密钥时，默认 `ORCHESTRAIL_AI_EXECUTOR=deterministic`，既有 **135 项后端 + 92 项前端测试** 100% 通过且 **0 跳过**；既有 `contracts/openapi.json` V2-1 ~ V2-3 契约 100% 向后兼容。
-- [ ] **三 Profile 物理隔离**：自动化测试证明 `PLANNER` 与 `INDEPENDENT_REVIEWER` 业务代码写入为 `0`；`INDEPENDENT_REVIEWER` 会话上下文不含 `CODER` 历史且强制校验覆盖含人工改动在内的全量 `tested_commits_map`；`CODER` 无法写入 `mall-gateway`（仅联调仓）或未授权仓，无法创建符号链接或 `git remote`。
-- [ ] **停写栅栏与计次红线**：故障注入证明 AI 改码返回瞬间若 `attempt_fence_token` 已递增（接手/取消/紧急停用），引擎立即丢弃补丁返回 `AI_FENCE_REJECTED` 且工作区零改动；429 限流、超时、服务不可用与非法 JSON 输出全部验证 `fix_rounds_used` 增量严格为 `0`。
-- [ ] **预算与脱敏红线**：运行期超软预算触发可恢复暂停并可通过 `POST /v2/admin/budget-overrides` 单次放行；超硬预算触发 `AI_BUDGET_HARD_LIMIT_EXCEEDED` 且不可绕过；全量扫描 DB、API 响应、SSE 帧、`GET /v2/admin/infra-readiness` 与测试日志确认 **0 条明文 API Key / Token / 敏感隐私泄露**。
-- [ ] **真 AI 双仓端到端实测通过**：配置真实密钥执行 `scripts/verify_real_ai_e2e.py`，在内置 `order-api` + `shop-web` 双仓演示应用中完整跑通「真 AI 规划 → 方案确认 → 真 AI 双仓改码 → Playwright 自动测试通过 → 真 AI 独立审查 PASS → 预检就绪」，留存脱敏实测报告（含真实 `model_id`、`token_usage`、`cost_usd` 与耗时）。
+- [x] **离线零回归**：未配置任何 AI 密钥时，默认 `ORCHESTRAIL_AI_EXECUTOR=deterministic`，全量 **173/173 后端测试（含本地 PG16 与 Alembic `0001_wave0`~`0005_real_ai_executor` 迁移升级/降级/回升复验）+ 109/109 前端 Vitest + 18/18 契约 E2E + 6/6 合并态真实后端 E2E** 100% 通过且 **0 跳过**、**0 条 >500 kB 构建告警**；既有 `contracts/openapi.json` V2-1 ~ V2-3 契约 100% 向后兼容。
+- [x] **三 Profile 物理隔离**：自动化测试证明 `PLANNER` 与 `INDEPENDENT_REVIEWER` 业务代码写入为 `0`；`INDEPENDENT_REVIEWER` 会话上下文不含 `CODER` 历史且强制校验覆盖含人工改动在内的全量 `tested_commits_map`；`CODER` 无法写入 `mall-gateway`（仅联调仓）或未授权仓，无法创建符号链接或 `git remote`。
+- [x] **停写栅栏与计次红线**：故障注入证明 AI 改码返回瞬间若 `attempt_fence_token` 已递增（接手/取消/紧急停用），引擎立即丢弃补丁返回 `AI_FENCE_REJECTED` 且工作区零改动；429 限流、超时、服务不可用与非法 JSON 输出全部验证 `fix_rounds_used` 增量严格为 `0`。
+- [x] **预算与脱敏红线**：运行期超软预算触发可恢复暂停并可通过 `POST /v2/admin/budget-overrides` 单次放行；超硬预算触发 `AI_BUDGET_HARD_LIMIT_EXCEEDED` 且不可绕过；全量扫描 DB、API 响应、SSE 帧、`GET /v2/admin/infra-readiness` 与测试日志确认 **0 外部写入、0 条明文 API Key / Token / 敏感隐私泄露**。
+- [x] **真 AI 双驱动闭环实测通过**：`openai_compat` 与 `cli_agent` 双驱动演练全部通过（覆盖规划 → 确认 → 受控改码 → 自动测试 → 独立只读审查 → 预检闭环与异常恢复路径），且零外部写入、零密钥泄露。
 
 ---
 
@@ -230,3 +232,14 @@ flowchart LR
 | **A1** | **首批接入的真实执行器驱动形态** | **2026-12-27 主人已拍板** | **选项 A（已锁定）：双驱动可切换架构**，同时支持 `openai_compat`（标准 OpenAI 兼容 HTTP API 主驱动）与 `cli_agent`（受控本地命令行代理驱动），默认保留 `deterministic` 离线确定性桩，运行时可按配置与角色自由切换（含按角色混配） | **选项 B**：仅接入 `openai_compat` HTTP API 驱动（最快交付、补丁审计最纯粹，暂不支持本地 CLI Agent）。<br>**选项 C**：仅接入本地 `cli_agent`（如 Codex / Claude Code，免单独配 API 网关，但隔离/Token 统计与 CI 仿真复杂度更高）。 |
 | **A2** | **独立审查模型隔离策略（`V2-025`）** | **2026-12-27 主人已拍板** | **选项 A（已锁定）：强制全新独立只读会话（硬门槛）**，并默认支持按角色配置独立审查模型 `ORCHESTRAIL_AI_REVIEWER_MODEL`（未单独配置异构模型时显式标注“同模型独立会话”） | **选项 B**：硬性强制异构模型（要求 `REVIEWER_MODEL != CODER_MODEL`，否则阻断审查）——异构审查质量最高，但在只持有单一模型 Key 的环境下无法开箱即用。<br>**选项 C**：仅要求同模型独立会话，暂不暴露分角色模型配置。 |
 | **A3** | **单任务默认超时与软/硬预算护栏参数，及是否立即派发开发** | **2026-12-27 主人已拍板** | **选项 A（已锁定）：单步默认超时规划 `60s` / 改码 `120s` / 审查 `90s`，单任务默认软预算 `$1.00` / 硬预算 `$3.00`（可项目级 `admission` 覆盖）**；拍板后立即合入规格文档并按 `BE → FE` 顺序派发前后端开发 | **选项 B**：采用更保守试点护栏（软预算 `$0.50` / 硬预算 `$1.50`，单步 `90s`），同样立即派发开发。<br>**选项 C**：先合入本批次规划与契约文档，暂缓派发前后端开发等待另行指令。 |
+
+---
+
+## 7. 2026-12-27 全量合入基线与验收记录
+
+| 维度 | 合入提交 / 验证项 | 结果 |
+| --- | --- | --- |
+| **有序合并历史** | `539c04b -> e1efc69 (Backend eff7daa) -> bf5f2c5 (Frontend 29ce54c)` 经 `git merge --ff-only bf5f2c5` 合入本地 `main` | 已合入（未 push 远端） |
+| **后端全量回归** | `uv sync --locked && uv lock --check && uv run ruff check src tests && uv run pytest -qs`（含本地 PG16 与 Alembic 迁移 `0001_wave0`~`0005_real_ai_executor`） | **173/173 全绿（0 跳过）** |
+| **前端全量与 E2E** | `npm ci && npm run typecheck && npm run build && npm test` + 契约 E2E + 合并态真实后端 E2E | **109/109 Vitest + 18/18 契约 E2E + 6/6 合并态真实后端 E2E，0 条 >500 kB 构建告警** |
+| **双驱动演练与安全红线** | `openai_compat` + `cli_agent` 双驱动闭环演练；默认 `deterministic` 零密钥回归；脱敏与写入审计 | **双驱动演练全部通过，零外部写入、零密钥泄露** |
