@@ -37,6 +37,30 @@ def task_fields(db, t, selected, editable):
     return result
 
 
+def sandbox_plan(db, task, selected, decisions):
+    """Show the planned scope without creating a delivery before approval."""
+    refs = db.get(m.TaskRevisionRow, selected).source_refs_json or {}
+    dependencies = refs.get("sandbox_dependencies")
+    if not dependencies:
+        return
+    base = dict(task_id=task.id, delivery_id="", mode="REAL", mr_ref=None, mr_url=None)
+    if any(d.decision_type == "DELIVERY_CONFIRM_REAL" for d in decisions):
+        execution = db.get(m.Execution, task.active_run_id)
+        if execution and execution.phase == "PREFLIGHT" and not execution.data.get("delivery"):
+            for key, sha in sorted(execution.data["commits"].items()):
+                if sha != execution.data["heads"][key]:
+                    yield dict(
+                        **base, repo_key=key, tested_commit=sha, target_branch="main",
+                        action_kind="CREATE_MR", repo_status="PENDING", merge_state="UNKNOWN",
+                        summary="受测提交待确认整单交付",
+                    )
+    for dependency in dependencies:
+        yield dict(
+            **base, **dependency, action_kind="PLANNED_NOOP", tested_commit="",
+            repo_status="PLANNED_NOOP", merge_state="NOOP",
+        )
+
+
 def ledger_rows(db, actor, git, rows):
     for a in rows:
         d = db.get(m.DeliveryRow, a.delivery_id)

@@ -8,7 +8,7 @@ import threading
 from uuid import uuid4
 
 
-def demo(app, single=False):
+def demo(app, single=False, *, actor="wang", task_id=None, stop_at=None):
     from fastapi.testclient import TestClient
     from orchestrail_v2.api.engine import tick
     from orchestrail_v2.persistence.models import ProjectRow
@@ -21,7 +21,7 @@ def demo(app, single=False):
                 [v for v in json.loads(project.repos_json) if v["repo_key"] != "shop-web"]
             )
     with TestClient(
-        app, base_url="http://testserver/v2/", headers={"X-Actor-Id": "wang"}
+        app, base_url="http://testserver/v2/", headers={"X-Actor-Id": actor}
     ) as client:
 
         def post(path, **body):
@@ -34,17 +34,16 @@ def demo(app, single=False):
         def view():
             return client.get(path + "/execution").raise_for_status().json()
 
-        path = (
-            "tasks/"
-            + post("tasks", project_id="mall-core", title="订单状态", goal="显示 paid")["task_id"]
-        )
+        if task_id is None:
+            task_id = post("tasks", project_id="mall-core", title="订单状态", goal="显示 paid")["task_id"]
+        path = "tasks/" + task_id
         post(
             path + "/revisions",
             mode="SUBMIT_INITIAL",
             expected_state_version=1,
             delivery_mode="REAL" if app.state.pilot else "SIMULATION",
             goal="显示 paid",
-            acceptance_criteria=[dict(id="paid", title="查看订单状态", expected="paid")],
+            acceptance_criteria=[dict(id="A1" if stop_at else "paid", title="查看订单状态", expected="paid")],
         )
         tick(factory)
         task = client.get(path).raise_for_status().json()
@@ -78,12 +77,17 @@ def demo(app, single=False):
         if app.state.pilot:
             from orchestrail_v2.api.lab import git
 
+            if not pre["ready"] or not pre["decision_id"]:
+                raise RuntimeError(f"{task_id} preflight failed")
+            if stop_at == "PREFLIGHT":
+                return
+            decision, = client.get(path).raise_for_status().json()["open_decisions"]
             binding = {k: pre[k] for k in ("preflight_id", "binding_hash")}
             approved = post(
                 "decisions/" + pre["decision_id"] + "/resolve",
                 action="CONFIRM_REAL_DELIVERY",
                 expected_state_version=pre["state_version"],
-                expected_todo_version=1,
+                expected_todo_version=decision["todo_version"],
                 payload=binding,
             )
             result = post(
@@ -93,7 +97,8 @@ def demo(app, single=False):
                 **binding,
             )
             w = client.get(path + "/acceptance-workspace").raise_for_status().json()
-            assert w["can_submit_acceptance"]
+            if not w["can_submit_acceptance"]:
+                raise RuntimeError(f"{task_id} acceptance unavailable")
             assert client.get(
                 "http://testserver" + w["preview_service"]["preview_path"] + "api/order"
             ).json() == {"status": "paid"}
@@ -101,6 +106,8 @@ def demo(app, single=False):
                 bare = app.state.pilot.bare(w["run_id"], row["repo_key"])
                 assert git(bare, "rev-parse", row["source_branch"]) == row["tested_commit"]
                 assert len(json.loads((bare / "mrs.json").read_text())) == 1
+            if stop_at == "WAITING_ACCEPTANCE":
+                return
             post(
                 "decisions/" + w["acceptance_decision_id"] + "/resolve",
                 action="ACCEPT_PASS",
@@ -130,6 +137,71 @@ def demo(app, single=False):
         print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def initialize(app):
+    # The fixtures must never invoke a configured AI service. Restore the user's
+    # executor settings before the worker can receive newly created tasks.
+    settings = {k: v for k, v in os.environ.items() if k.startswith("ORCHESTRAIL_AI_")}
+    try:
+        for key in settings:
+            del os.environ[key]
+        _prepare_examples(app)
+    finally:
+        os.environ.update(settings)
+
+
+def _prepare_examples(app):
+    """Replace only the untouched read-only examples in a private pilot database."""
+    from sqlalchemy import delete, select
+    from orchestrail_v2.ai import port
+    from orchestrail_v2.api.local_gitlab import LocalGitLab
+    from orchestrail_v2.persistence import models as m
+
+    if not isinstance(app.state.pilot, LocalGitLab) or port.mode() != "deterministic":
+        raise RuntimeError("interactive examples require local deterministic execution")
+
+    for task_id, legacy_run, accept in (
+        ("TASK-1024", "RUN-1024-2", False),
+        ("TASK-1025", "RUN-1025-1", True),
+    ):
+        with app.state.session_factory.begin() as db:
+            task = db.get(m.TaskRow, task_id)
+            revision = db.get(m.TaskRevisionRow, task.current_revision_id)
+            if task.active_run_id != legacy_run or revision.workflow_release_id:
+                continue
+            # Keep identity and ACLs. Never mix sample evidence or MR references
+            # with commits produced by the worker.
+            runs = select(m.TaskRunRow.id).filter_by(task_id=task_id)
+            repos = m.DeliveryRepoRow
+            dependencies = [
+                dict(
+                    repo_key=row.repo_key,
+                    target_branch=row.target_branch,
+                    summary=row.summary,
+                )
+                for row in db.scalars(
+                    select(repos).filter_by(task_id=task_id, action_kind="PLANNED_NOOP")
+                )
+            ]
+            for model in (repos, m.ArtifactRow, m.TaskTimelineEventRow):
+                db.execute(delete(model).filter_by(task_id=task_id))
+            db.execute(delete(m.DeliveryRow).where(m.DeliveryRow.run_id.in_(runs)))
+            db.execute(delete(m.DecisionRow).filter_by(task_id=task_id))
+            db.execute(delete(m.TaskRunRow).filter_by(task_id=task_id))
+            task.active_run_id = None
+            task.stage_label = "DRAFT"
+            task.state_version = 1
+            task.title = (
+                "订单状态展示（本地验收）" if accept else "订单状态展示（双仓交付）"
+            )
+            task.external_source = ""
+            revision.pinned_policy_release_id = ""
+            revision.fix_rounds_used = 0
+            revision.source_refs_json = {"sandbox_dependencies": dependencies}
+            owner = task.owner_user_id
+
+        demo(app, actor=owner, task_id=task_id, stop_at="WAITING_ACCEPTANCE" if accept else "PREFLIGHT")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pilot", action="store_true")
@@ -149,26 +221,33 @@ def main():
         os.environ.pop("ORCHESTRAIL_MINIO", None)
         os.environ.pop("ORCHESTRAIL_DOCKER_IMAGE", None)
         from orchestrail_v2.api.app import app
-        from orchestrail_v2.api.engine import tick
 
         if not args.serve:
             return demo(app, args.single)
-        import uvicorn
+        serve(app, args.pilot, args.port)
 
-        stop = threading.Event()
 
-        def runner():
-            while not stop.wait(2):
-                tick(app.state.session_factory)
+def serve(app, pilot, port):
+    from orchestrail_v2.api.engine import tick
 
-        thread = threading.Thread(target=runner)
-        thread.start()
-        try:
-            uvicorn.run(app, host="127.0.0.1", port=args.port)
-        finally:
-            stop.set()
-            thread.join()
-            app.state.engine.dispose()
+    if pilot:
+        initialize(app)
+    import uvicorn
+
+    stop = threading.Event()
+
+    def runner():
+        while not stop.wait(2):
+            tick(app.state.session_factory)
+
+    thread = threading.Thread(target=runner)
+    thread.start()
+    try:
+        uvicorn.run(app, host="127.0.0.1", port=port)
+    finally:
+        stop.set()
+        thread.join()
+        app.state.engine.dispose()
 
 
 if __name__ == "__main__":
