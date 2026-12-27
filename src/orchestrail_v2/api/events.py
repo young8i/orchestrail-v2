@@ -45,7 +45,9 @@ class InvalidationBroker:
         args, kw = self.engine.dialect.create_connect_args(self.engine.url)
         while True:
             try:
-                async with await psycopg.AsyncConnection.connect(*args, **kw, autocommit=True) as conn:
+                async with await psycopg.AsyncConnection.connect(
+                    *args, **kw, autocommit=True
+                ) as conn:
                     await conn.execute("LISTEN orchestrail_changes")
                     self.publish()
                     async for note in conn.notifies():
@@ -103,14 +105,14 @@ class InvalidationBroker:
                     if owner
                     else {}
                 )
-                return rows, todos
+                return rows, todos, owner
 
         previous = None
         try:
             while True:
                 sub.ready.clear()
                 try:
-                    rows, todos = await run_in_threadpool(snapshot)
+                    rows, todos, owner = await run_in_threadpool(snapshot)
                 except HTTPException:
                     sub.revoked = True
                 if sub.revoked:
@@ -128,10 +130,13 @@ class InvalidationBroker:
                     cursor = row.task_sequence
                     if (
                         row.notice
-                        and row.notice["event"] in ("delivery_repo_updated", "acceptance_lease_updated")
+                        and row.notice["event"]
+                        in ("delivery_repo_updated", "acceptance_lease_updated")
                         and todos
                     ):
-                        prefix = "del" if row.notice["event"] == "delivery_repo_updated" else "lease"
+                        prefix = (
+                            "del" if row.notice["event"] == "delivery_repo_updated" else "lease"
+                        )
                         yield frame(
                             f"{prefix}-{row.id}",
                             row.notice["event"],
@@ -139,6 +144,16 @@ class InvalidationBroker:
                             **row.notice["data"],
                         )
                         # Advance the numeric cursor only after delivery of the notification.
+                        if sub.revoked:
+                            yield invalidation(task_id)
+                            return
+                    if owner and row.notice and row.notice["event"] == "ai_execution_updated":
+                        yield frame(
+                            f"ai-{row.id}",
+                            "ai_execution_updated",
+                            task_id=task_id,
+                            **row.notice["data"],
+                        )
                         if sub.revoked:
                             yield invalidation(task_id)
                             return
@@ -187,7 +202,9 @@ class InvalidationBroker:
 
 
 def frame(identifier, event, **data):
-    return f"id: {identifier}\nevent: {event}\ndata: {SSE_DATA[event](**data).model_dump_json()}\n\n"
+    return (
+        f"id: {identifier}\nevent: {event}\ndata: {SSE_DATA[event](**data).model_dump_json()}\n\n"
+    )
 
 
 def invalidation(task):

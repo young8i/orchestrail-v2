@@ -4,6 +4,13 @@ from .errors import CODES
 
 def configure_schema(app, sandbox):
     schema = app.openapi()
+    schema["x-ai-executor"] = {
+        "cost": "Amounts are decimal USD strings. Usage is per run, budget is cumulative per task. cached_tokens may be null.",
+        "optional": "Legacy records may omit AI metadata. Plan and Review include cost_estimated. validation_errors contains at most five safe strings.",
+        "events": "Only ai_execution_updated is emitted. Ignore ai- IDs for Last-Event-ID. Refresh authenticated execution.",
+        "errors": "Async provider errors appear in execution.last_ai_error. RETRY can return 428 trigger_stage=RUNTIME or 422 hard budget.",
+        "phases": ["AI_RETRYABLE_BLOCKED", "AI_SOFT_BUDGET_PAUSED", "AI_BUDGET_HARD_LIMIT_BLOCKED"],
+    }
     if app.state.execution:
         schema["x-wave3a"] = {
             "client": "812d4f8",

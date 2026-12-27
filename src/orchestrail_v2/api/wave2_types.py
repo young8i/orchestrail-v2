@@ -1,5 +1,6 @@
 """Response types shared with the generated client."""
 
+from ..ai import wire as ai
 from typing import Literal
 from datetime import datetime
 from pydantic import BaseModel
@@ -40,7 +41,11 @@ class StepResult(BaseModel):
     impact: ImpactView | None = None
 
 
-class ExecutionView(BaseModel):
+class ExecutionView(ai.UsageView):
+    role_profile: ai.RoleProfile | None = None
+    sanitized_trace_steps: list[ai.SanitizedTraceStep] = []
+    ai_budget: ai.AIBudgetSnapshot | None = None
+    last_ai_error: ai.AIExecutionError | None = None
     stage: str
     state_version: int
     run_id: str | None
@@ -91,7 +96,9 @@ class Round(BaseModel):
     tested_commits_map: dict[str, str]
     tested_commits_hash: str
     lease_id: str
-    outcome_category: Literal["PASS", "ENV_INTERRUPTED", "FUNCTIONAL_FAILURE", "EVIDENCE_INCOMPLETE"]
+    outcome_category: Literal[
+        "PASS", "ENV_INTERRUPTED", "FUNCTIONAL_FAILURE", "EVIDENCE_INCOMPLETE"
+    ]
     env_retry_limit: Literal[1] = 1
     manual_code_edit: bool = False
     env_retry_count: int
@@ -127,7 +134,10 @@ class ObjectionRecord(BaseModel):
     status: str
 
 
-class Review(BaseModel):
+class Review(ai.UsageView):
+    role_profile: Literal["INDEPENDENT_REVIEWER"] | None = None
+    heterogeneous_model: bool | None = None
+    isolated_session_id: str | None = None
     review_id: str
     reviewer_profile: str
     reviewer_identity: str

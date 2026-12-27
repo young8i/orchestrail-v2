@@ -486,3 +486,5 @@ class Node(Base):
     id = mapped_column(String(64), primary_key=True)
     capabilities = mapped_column(JSON, nullable=False)
     heartbeat = mapped_column(DateTime(timezone=True), nullable=False)
+
+from .usage import Usage as Usage  # noqa: E402

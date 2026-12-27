@@ -1,6 +1,87 @@
+# V2-3 可选 AI 执行器
+
+[最新 OpenAPI](openapi.json) 保持 2.3 和原 56 条路径。对照 [增量契约](../docs/architecture/api-contract-real-ai-executor.md) 与前端 `9e91088`，新增字段均可省略。旧版本数据可以没有 AI 元数据。新增迁移 [0005](../migrations/versions/0005_real_ai_executor.py) 在 0004 上创建费用表。升级前备份，降级会删除 AI 流水，禁止用降级重置运行中任务的预算。
+
+## 本机复现
+
+使用无业务凭据的干净终端、Python 3.12、Git、Chrome、macOS Command Line Tools 和非 root 用户。测试启动临时 SQLite 与只监听私有 Unix socket 的 PG16。以下两条演练命令自动清除继承的部署配置，使用合成材料，分别启动回环 HTTP 服务和本机受限 CLI。它们实际调用 `python -m sandbox_demo`，在沙箱用本人身份模拟确认、逐仓授权和交付，不需要模型账户。
+
+```sh
+export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
+uv sync --locked
+uv lock --check
+uv run ruff check src tests
+uv run pytest -qs
+uv run python tests/verify_ai_demo.py openai_compat
+uv run python tests/verify_ai_demo.py cli_agent
+for i in 1 2; do uv run python -m orchestrail_v2.api.export && shasum -a 256 contracts/openapi.json; done
+git show HEAD:contracts/openapi.json | shasum -a 256
+```
+
+两种传输均实测到 `PREFLIGHT`，两仓分别是 `order-api/order.json` 和 `shop-web/index.html`，随后模拟交付 `real_remote_writes=0`。每次演练三步合计 450 个合成 Token，按示例计价得到 `0.006300` USD，实际外部费用为零。测试不证明外部模型的效果、可用性、价格或企业 CA 互通性。
+
+## 选择驱动与模型
+
+未设置时使用 `deterministic`。真实配置仅供另行获准后在隔离环境接入，以下命令涉及模型调用时可能产生费用。不要将密钥写入脚本、文件、命令行、URL 或任务材料。分进程时 API 和 Worker 使用一致配置。PG 部署使用原有数据库配置，先执行 `uv run alembic upgrade head`。
+
+HTTP 主驱动要求网关支持 Chat Completions 的严格 JSON Schema，按实际模型和计价替换示例值。通过进程秘密注入器提供 `ORCHESTRAIL_AI_API_KEY`，下例不赋值。网关地址包含版本前缀，禁止用户信息、查询串和跳转，只允许 HTTPS 或回环 HTTP。
+
+```sh
+export ORCHESTRAIL_AI_EXECUTOR=openai_compat
+export ORCHESTRAIL_AI_BASE_URL=https://gateway.example.invalid/v1
+export ORCHESTRAIL_AI_MODEL=approved-model
+export ORCHESTRAIL_AI_PLANNER_MODEL=approved-model
+export ORCHESTRAIL_AI_CODER_MODEL=approved-model
+export ORCHESTRAIL_AI_REVIEWER_MODEL=review-model
+export ORCHESTRAIL_AI_PRICES='{"approved-model":[2,8],"review-model":[3,12]}'
+# 企业自签 CA 按需设置
+# export ORCHESTRAIL_AI_CA_FILE=/opt/approved/enterprise-ca.pem
+uv run python -m sandbox_demo --serve --port 8012
+```
+
+本地 CLI 使用单独的干净终端。限 macOS `/usr/bin/sandbox-exec`，缺失则拒绝运行。配置管理员审核的独立可执行适配器绝对路径，不能为软链接或允许组、其他人写入。可选单个只读 GGUF 权重通过 `MODEL_FILE` 传给适配器。原生交互式 Agent 命令需要先适配此协议。
+
+```sh
+export ORCHESTRAIL_AI_EXECUTOR=cli_agent
+export ORCHESTRAIL_AI_MODEL=local-model
+export ORCHESTRAIL_AI_CLI=/opt/approved/orchestrail-json-adapter
+export ORCHESTRAIL_AI_CLI_WEIGHTS=/opt/approved/local-model.gguf
+export ORCHESTRAIL_AI_PRICES='{"local-model":[1,2]}'
+uv run python -m sandbox_demo --serve --port 8012
+```
+
+适配器支持 `--version`，推理时 stdin 接收一个 JSON 对象，含 `model`、两个全新 `messages`、`max_tokens`、`response_format.json_schema`。stdout 仅输出 `{"output":{…},"usage":{"prompt_tokens":120,"completion_tokens":30}}`，output 必须满足请求内的 [角色 Schema](../src/orchestrail_v2/ai/port.py)。适配器不可联网、写文件或访问业务工作区，临时 HOME 每次重建，不传平台或模型凭据。HTTP 返回 `choices[0].message.content` JSON 文本。两者都只能提案，后端统一验证和应用。改码输出 files 每项只含 repo_key、path 和完整替换内容 content。禁止模型自行执行 Git。未配置异构模型时审查标注“同模型独立会话”。
+
+角色覆盖分别使用 `ORCHESTRAIL_AI_PLANNER_EXECUTOR`、`ORCHESTRAIL_AI_CODER_EXECUTOR`、`ORCHESTRAIL_AI_REVIEWER_EXECUTOR`。每项选上述三种之一，混配时健康接口显示 `hybrid`。角色超时分别为 60、120、90 秒。429 最多退避重试两次，不可用或输出校验失败最多一次。网关应支持 Idempotency-Key，网络错误重试复用同一键。无法确定费用时按预留估算。未知结果的过期认领不会自动重发，人工核对网关账单后再显式恢复。上游不支持幂等时不能保证外部精确一次计费。
+
+## 两种驱动共用的交互步骤
+
+1. 使用所选配置启动上方 `--serve`，只监听回环。以下请求均相对 `http://127.0.0.1:8012/v2`，沙箱本人头 `X-Actor-Id: wang`，每个新写操作使用独立 `Idempotency-Key`，同操作重放沿用原键。首次 `POST /tasks` 提交 `{"project_id":"mall-core","title":"订单状态","goal":"显示 paid"}`。
+2. `POST /tasks/{id}/revisions` 提交 `{"mode":"SUBMIT_INITIAL","expected_state_version":1,"delivery_mode":"SIMULATION","goal":"将 order-api 的 status 与 shop-web 的 output 从 pending 改成 paid，保持其余内容不变","acceptance_criteria":[{"id":"A1","title":"查看两仓状态","expected":"paid"}]}`。等待 `GET /tasks/{id}` 出现 PLAN_CONFIRM，核对方案和用例。
+3. 本人 `POST /decisions/{decision_id}/resolve`，传 CONFIRM、当前 expected_state_version、expected_todo_version 和 payload，从对应 plan_versions 条目原样复制 plan_version_id、testcase_digest、confirmed_repos、repo_baselines。确认后等待节点绑定，另行 `POST /tasks/{id}/repo-write-grants`，传最新 expected_state_version、`repo_keys=["order-api","shop-web"]` 和 reason。仅联调的 mall-gateway 不挂载。
+4. 通过 `GET /tasks/{id}/execution` 跟踪开发、测试、可选 FIX 和复测、独立审查。核对 `/test-reports` 与 `/reviews` 提交映射后，PREFLIGHT 阶段 `POST /tasks/{id}/delivery-preflight` 传最新 expected_state_version，检查 ready。可在沙箱本人确认后按[演练代码](../sandbox_demo/__main__.py)执行 `/deliveries/simulate`，没有真实远端写入。Ctrl+C 清理临时目录。
+
+## 消耗、错误与前端通知
+
+项目 admission 示例为 `{"estimated_cost":"0.50","soft_limit":"1.00","hard_limit":"3.00"}`。运行期按任务跨 Run 与版本累计，费用按百万输入、输出 Token 单价分别计算并向上取整至百万分之一美元。未配置单价按 10、30 估算。无 usage 时按输入长度加结构开销和输出上限估算。费用与有效自动修复轮次独立，只有成功应用的 FIX 扣一次。
+
+- 调用 `GET /v2/health` 后读取 ai_executor_mode 查看配置模式。`GET /v2/admin/infra-readiness` 仅治理角色可读，components.ai_executor 只含 status、mode、checked_at、summary。模式为 DETERMINISTIC、OPENAI_COMPAT、CLI_AGENT、HYBRID。只读 GET models 或 CLI 版本检查不调用推理，摘要不包含模型网关地址、密钥或 stderr。默认 READY 不降低既有五项汇总。
+- `GET /v2/tasks/{id}/execution` 的 executor_mode、role_profile、model_id、token_usage、cost_usd、cost_estimated、sanitized_trace_steps、ai_budget、last_ai_error 对齐前端。Token 统计含 prompt_tokens、completion_tokens、total_tokens、可空 cached_tokens。最近 50 步按 step_no 排序。金额均为十进制字符串。ai_budget 含 spent_usd、soft_limit_usd、hard_limit_usd、override_extra_usd、projected_next_usd、cost_estimated、status。last_ai_error 含 code、message、retryable、counts_against_fix_limit、retry_after_seconds、auto_retries_attempted、role_profile、occurred_at、validation_errors。校验提示仅给白名单摘要。
+- `GET /v2/tasks/{id}/reviews` 与详情 plan_versions[] 均带 executor_mode、role_profile、model_id、token_usage、cost_usd、cost_estimated。审查另有 heterogeneous_model 和 isolated_session_id。详情 runs[] 提供 executor_mode、model_id、total_tokens、cost_usd。旧数据可缺省或为 null。前端 9e91088 的两个既有类型建议另行校正。ExecutionView.optional_checks 仍为字符串状态映射，前端值类型为 boolean。ExecutionView.conflict_files 仍为字符串数组，前端声明为 HandoverConflictFile[]，结构化冲突请读取详情 handover。规划期间执行视图可能省略尚无值的仓库和操作列表，客户端使用空数组兜底。
+- 异步 Worker 异常通过 last_ai_error 读取，成功提交任务的响应不追溯改写。503 AI_PROVIDER_UNAVAILABLE、429 AI_PROVIDER_RATE_LIMITED、422 AI_OUTPUT_SCHEMA_INVALID 对应 AI_RETRYABLE_BLOCKED。409 AI_FENCE_REJECTED 丢弃提案，刷新实际接手、暂停或撤权状态，不自动重试。全部异常均不扣修复次数。
+- 运行期 428 SOFT_BUDGET_APPROVAL_REQUIRED 的 details.trigger_stage 为 RUNTIME。AI_SOFT_BUDGET_PAUSED 经 `POST /v2/admin/budget-overrides` 放行，提交 task_id、revision_id、extra_amount_limit、expires_at 和 reason。本人按 available_actions 显式 `POST /v2/tasks/{id}/operations` 传 RETRY 和最新 expected_state_version。422 AI_BUDGET_HARD_LIMIT_EXCEEDED 对应 AI_BUDGET_HARD_LIMIT_BLOCKED，禁止 RETRY，不能用软限审批绕过。
+
+`GET /v2/tasks/{id}/events` 仅新增下列通知。前端按非数字 id 去重后重新鉴权拉取执行快照。只用 timeline_event 的数字 task_sequence 重连。permission_invalidated 立即清空并断流。前端兼容的 ai_step_updated 和 ai_budget_updated 不单独发送。
+
+```text
+id: ai-0c41f271c0eb4aa69f91d7b5a47b935e
+event: ai_execution_updated
+data: {"task_id":"TASK-1024","run_id":"RUN-3","phase":"DEVELOP","executor_mode":"openai_compat","role_profile":"CODER","status":"RUNNING","step_no":2,"state_version":11}
+```
+
 # V2-3 Wave 3B 试点接入契约
 
-[OpenAPI 2.3](openapi.json) 通过 `uv run python -m orchestrail_v2.api.export` 生成，连续两次 SHA-256 均为 `88fab13b2f43746628265a34ce8403534da12b0310f3a296f7d524b113bf0bc4`。部署、版本限制、权限核验和预检见[试点手册](../deploy/README.md)。下方旧波次的本地演练说明仅适用于离线环境。
+[OpenAPI 2.3](openapi.json) 通过 `uv run python -m orchestrail_v2.api.export` 生成，连续两次 SHA-256 均为 `b33129ad4db38b4a8f331bda2c98a723414d06941e5ac2582d6b3f1b7c4798b5`。部署、版本限制、权限核验和预检见[试点手册](../deploy/README.md)。下方旧波次的本地演练说明仅适用于离线环境。
 
 ## 登录与深链
 
@@ -20,7 +101,7 @@
 
 ## 治理只读探针
 
-GET /v2/admin/infra-readiness 需要有效会话并具备 can_view_audit_logs、can_verify_ops_safe_stop、can_trigger_emergency_halt 中任一能力，分别对应 AUDITOR / PLATFORM_ADMIN、OPS、PROJECT_MANAGER / PLATFORM_ADMIN。普通研发返回 403 ROLE_FORBIDDEN。五项按键组成对象，前端负责顺序和标签。状态全相同时汇总为该值，混合状态为 DEGRADED。以下为沙箱实测。
+GET /v2/admin/infra-readiness 需要有效会话并具备 can_view_audit_logs、can_verify_ops_safe_stop、can_trigger_emergency_halt 中任一能力，分别对应 AUDITOR / PLATFORM_ADMIN、OPS、PROJECT_MANAGER / PLATFORM_ADMIN。普通研发返回 403 ROLE_FORBIDDEN。以下为 AI 扩展前的五项示例，当前另有 ai_executor。原五项按键组成对象，前端负责顺序和标签。状态全相同时汇总为该值，混合状态为 DEGRADED。以下为沙箱实测。
 
 ```json
 {

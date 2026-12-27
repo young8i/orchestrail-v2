@@ -15,12 +15,10 @@ import httpx
 
 from playwright.sync_api import sync_playwright
 
+from ..ai.redaction import SENSITIVE as SENSITIVE
+
 FILES = {"order-api": "order.json", "shop-web": "index.html"}
 TEMPLATE = Path(__file__).resolve().parents[3] / "sandbox_demo"
-SENSITIVE = re.compile(
-    r"\d{7,}|订单|手机号|地址|token|cookie|authorization|password|order[-_ ]?(id|no)|account|payment|bank|身份证",
-    re.IGNORECASE,
-)
 
 
 def root():
@@ -102,6 +100,20 @@ def prepare(run, key, already_paid=False):
     if git(p, "remote"):
         raise ValueError("remote forbidden")
     return p
+
+
+def write_proposal(path, key, data):
+    # Never truncate through a symlink or a hard link to an unrelated file.
+    directory = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        descriptor = os.open(FILES[key], os.O_WRONLY | os.O_NOFOLLOW, dir_fd=directory)
+        with os.fdopen(descriptor, "wb") as f:
+            if os.fstat(descriptor).st_nlink != 1:
+                raise ValueError("unexpected link")
+            f.truncate()
+            f.write(data)
+    finally:
+        os.close(directory)
 
 
 def commit(p):

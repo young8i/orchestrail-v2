@@ -20,6 +20,8 @@ CODES = {
     ],
     404: ["RESOURCE_NOT_FOUND"],
     405: ["READ_ONLY_MILESTONE_V2_1"],
+    429: ["AI_PROVIDER_RATE_LIMITED"],
+    503: ["AI_PROVIDER_UNAVAILABLE"],
     409: [
         "STALE_STATE_VERSION",
         "STALE_TODO_VERSION",
@@ -33,6 +35,7 @@ CODES = {
         "PARTIAL_DELIVERY_UNRECONCILED",
         "PREVIOUS_MR_EXTERNAL_COMMITS",
         "PREVIOUS_MR_STATE_UNKNOWN",
+        "AI_FENCE_REJECTED",
     ],
     422: [
         "ADMISSION_BLOCKED",
@@ -48,6 +51,8 @@ CODES = {
         "ACCEPTANCE_MR_NOT_VERIFIED",
         "SNAPSHOT_RESTORE_UNAVAILABLE",
         "UNMERGED_MR_DEPENDENCY_REQUIRED",
+        "AI_OUTPUT_SCHEMA_INVALID",
+        "AI_BUDGET_HARD_LIMIT_EXCEEDED",
     ],
     428: ["SOFT_BUDGET_APPROVAL_REQUIRED"],
     500: ["INTERNAL_ERROR"],
@@ -55,6 +60,21 @@ CODES = {
 
 
 class Details(BaseModel):
+    executor_mode: str | None = None
+    role_profile: str | None = None
+    model_id: str | None = None
+    retry_after_seconds: int | None = None
+    auto_retries_attempted: int | None = None
+    validation_errors: list[str] | None = Field(default=None, max_length=5)
+    counts_against_fix_limit: bool | None = None
+    trigger_stage: str | None = None
+    spent_usd: str | None = None
+    projected_next_usd: str | None = None
+    hard_limit_usd: str | None = None
+    run_id: str | None = None
+    expected_fence_token: int | None = None
+    current_fence_token: int | None = None
+    business_code_writes: int | None = None
     allow_sandbox_auth: bool | None = None
     auth_mode: str | None = None
     oidc_login_url: str | None = None
@@ -101,7 +121,13 @@ def fail(status, code=None, message=None, **details):
     code = code or CODES[status][0]
     raise HTTPException(
         status,
-        dict(code=code, message=message or MESSAGES.get(code, code), details=details),
+        dict(
+            code=code,
+            message=message or MESSAGES.get(code, code),
+            retryable=code in ("AI_PROVIDER_RATE_LIMITED", "AI_OUTPUT_SCHEMA_INVALID")
+            or status >= 500,
+            details=details,
+        ),
     )
 
 
@@ -142,13 +168,17 @@ def install_errors(app):
         if status == 401 and request.url.path == "/v2/me":
             policy = request.app.state.auth_policy
             detail = {"details": dict(policy, login_url=policy["oidc_login_url"])}
+        from ..ai.redaction import contains_credentials
+
         key = request.headers.get("Idempotency-Key", "")
+        if contains_credentials(key):
+            key = ""
         return JSONResponse(
             {
                 "error": dict(
                     code=code,
                     message=detail.get("message", MESSAGES.get(code, code)),
-                    retryable=status >= 500,
+                    retryable=detail.get("retryable", status >= 500),
                     operation_id=key if 0 < len(key) <= 128 else str(uuid4()),
                     details=detail.get("details", {}),
                 )

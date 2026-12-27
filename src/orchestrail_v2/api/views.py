@@ -50,6 +50,24 @@ def detail_fields(db, t, actor, selected, editable, decisions):
                 actions.append("STEPS_SUPPLEMENT")
             if any(d.decision_type == "STEPS_SUPPLEMENT_CONFIRM" for d in decisions):
                 actions += ["CONFIRM", "CANCEL"]
+    from ..ai import ledger
+
+    if (
+        run
+        and editable
+        and not stops
+        and not t.review_required
+        and t.stage_label in (*ledger.BLOCKS.values(), ledger.RETRY)
+    ):
+        from .engine import writable
+
+        x = db.get(m.Execution, run.id)
+        can_write = (
+            x
+            and x.data["ai_resume"] in ("FIX", "DEVELOP")
+            and any(writable(db, t, p, x, [k]) for k in x.data["keys"])
+        )
+        actions = ledger.actions(t.stage_label, ledger.snapshot(db, t, run)["ai_budget"], can_write)
     if "SWITCH_NEW_REVISION" in actions and in_flight(db, t):
         actions.remove("SWITCH_NEW_REVISION")
     versions = m.PlanVersionRow

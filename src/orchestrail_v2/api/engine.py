@@ -10,7 +10,16 @@ from sqlalchemy import select, text, update
 from orchestrail_v2.persistence import models as m
 
 from . import lab
-from .control import check_halt, halts, event, expired, fingerprint, gate, owner_access, uid
+from .control import (
+    check_halt,
+    halts,
+    event,
+    expired,
+    fingerprint,
+    gate,
+    owner_access,
+    uid,
+)
 from .errors import fail
 from .tasks import repos
 from .test_activity import test_step
@@ -68,8 +77,19 @@ def bind(db, t, r, c, p):
 
 def actions(x):
     if x.phase == "WAITING_ACCEPTANCE":
-        return ["NEXT_REVISION_DRAFT", "ACCEPT_PASS", "REJECT_RETURN", "ABANDON_ACCEPTANCE"]
-    if x.phase in ("DELIVERING", "CANCELLING", "STOP_UNKNOWN", "CANCELLED", "SIMULATED"):
+        return [
+            "NEXT_REVISION_DRAFT",
+            "ACCEPT_PASS",
+            "REJECT_RETURN",
+            "ABANDON_ACCEPTANCE",
+        ]
+    if x.phase in (
+        "DELIVERING",
+        "CANCELLING",
+        "STOP_UNKNOWN",
+        "CANCELLED",
+        "SIMULATED",
+    ):
         return []
     if x.phase in ("OWNER_HANDOVER", "HANDOVER_CONFLICT"):
         return ["HANDOVER_RETURN"]
@@ -129,7 +149,10 @@ def writable(db, t, p, x, keys):
     grants = db.scalars(
         select(m.RepoWriteGrantRow)
         .filter_by(
-            task_id=t.id, revision_id=t.current_revision_id, revoked_at=None, grant_scope="WRITE"
+            task_id=t.id,
+            revision_id=t.current_revision_id,
+            revoked_at=None,
+            grant_scope="WRITE",
         )
         .with_for_update(read=True)
     )
@@ -181,20 +204,14 @@ def guard(db, t, p, r, x, token, key):
         fail(422, "WRITE_GRANT_MISSING")
 
 
-def implement(db, t, p, r, x, v, token):
+def implement(db, t, p, r, x, v, token, patches):
     d = x.data
     fixing = x.phase == "FIX"
     commits, heads = dict(d["commits"]), dict(d["heads"])
     ledger = None
     for key in d["keys"]:
         guard(db, t, p, r, x, token, key)
-        git = db.info.get("pilot")
-        if getattr(git, "live", False) and v.delivery_mode == "REAL":
-            if p.id != "mall-core":
-                fail(422, "REAL_DELIVERY_NOT_ENABLED")
-            path = git.prepare(r.id, key, t.owner_user_id)
-        else:
-            path = lab.prepare(r.id, key, key in (p.admission or {}).get("already_paid", []))
+        path = lab.tree(r.id, key)
         if fixing and d.get("repair_heads"):
             head = d["repair_heads"][key]
             if head != heads[key]:
@@ -202,28 +219,8 @@ def implement(db, t, p, r, x, v, token):
                 heads[key] = head
         heads.setdefault(key, lab.git(path, "rev-parse", "main"))
         file = path / lab.FILES[key]
-        if x.phase != "RETURNING" and (fixing or key not in commits):
-            data = (lab.TEMPLATE / key / file.name).read_bytes().replace(b"pending", b"paid")
-            if fixing:
-                # Keep unrelated manual edits intact. An unrecognised shape needs a human.
-                import re
-
-                current = file.read_bytes()
-                if key == "shop-web":
-                    data = re.sub(
-                        rb"<output>[^<]*</output>", b"<output>paid</output>", current, count=1
-                    )
-                else:
-                    data = re.sub(rb'("status"\s*:\s*)"[^"]*"', rb'\1"paid"', current, count=1)
-            if fixing and d.get("repair_heads") and data == file.read_bytes():
-                # Local acceptance fixture: expose the missing page while keeping page one intact.
-                page = d["generation"]
-                if key == "order-api":
-                    order = json.loads(data)
-                    order[f"page_{page}"] = {"status": "paid"}
-                    data = (json.dumps(order) + "\n").encode()
-                else:
-                    data += f'<section data-page="{page}">paid</section>'.encode()
+        if key in patches:
+            data = patches[key].encode()
             if file.read_bytes() != data:
                 guard(db, t, p, r, x, token, key)
                 if fixing and not ledger:
@@ -243,9 +240,20 @@ def implement(db, t, p, r, x, v, token):
                 if ledger:
                     ledger.repos_touched_json = [*ledger.repos_touched_json, key]
                     db.flush()
-                file.write_bytes(data)
+                guard(db, t, p, r, x, token, key)
+                if (
+                    lab.tree(r.id, key) != path
+                    or file.stat().st_nlink != 1
+                    or lab.git(path, "remote")
+                ):
+                    fail(409, "AI_FENCE_REJECTED")
+                lab.write_proposal(path, key, data)
         guard(db, t, p, r, x, token, key)
+        if lab.tree(r.id, key) != path or lab.git(path, "remote"):
+            fail(409, "AI_FENCE_REJECTED")
         commits[key] = lab.commit(path)
+    for key in d["keys"]:
+        guard(db, t, p, r, x, token, key)
     if fixing and not ledger:
         return transition(db, t, x, "UNRESOLVED_FAILURE")
     transition(
@@ -255,6 +263,18 @@ def implement(db, t, p, r, x, v, token):
         "TEST",
         commits=commits,
         heads=heads,
+        manual_ranges=[
+            *d.get("manual_ranges", []),
+            *(
+                [
+                    dict(repo_key=k, base=d["commits"][k], head=sha)
+                    for k, sha in commits.items()
+                    if sha != d["commits"][k]
+                ]
+                if x.phase == "RETURNING"
+                else []
+            ),
+        ],
         repair_heads=None,
         charged=bool(ledger),
         retry=0,
@@ -296,36 +316,6 @@ def optional_checks(pack, content):
     }
 
 
-def independent_review(plan, cases, diffs, report, manual, objections):
-    # Pure reviewer receives no workspace handle or command runner.
-    issues = [
-        dict(
-            id=key,
-            issue_id=key,
-            repo_key=key,
-            severity="BLOCKING",
-            title="需核对额外改动",
-            detail="发现未完成标记或新增文件",
-            status="OPEN",
-        )
-        for key, diff in diffs.items()
-        if "TODO" in diff or "FIXME" in diff or "new file mode" in diff
-    ]
-    covered = set(diffs) == set(report["tested_commits_map"]) and set(manual) <= set(diffs)
-    return dict(
-        review_id=uid(),
-        reviewer_profile="INDEPENDENT_REVIEWER",
-        reviewer_identity="readonly:" + uid(),
-        reviewed_commits_map=report["tested_commits_map"],
-        covers_manual_changes=covered,
-        verdict="CHANGES_REQUESTED" if issues else "PASS" if covered else "INCOMPLETE",
-        blocking_issues=issues,
-        advisory_notes=[],
-        objections=[dict(item, status="UPHELD" if issues else "OVERTURNED") for item in objections],
-        refs=[plan, cases, fingerprint(diffs), fingerprint(report), fingerprint(manual)],
-    )
-
-
 def release_run(db, t, r, x, proof):
     r.status = "CANCELLED"
     r.safe_stop_evidence_ref = proof
@@ -338,6 +328,12 @@ def release_run(db, t, r, x, proof):
 
 
 def step(factory, run_id, expected=None):
+    from ..ai.runtime import execute
+
+    return execute(factory, _step(factory, run_id, expected))
+
+
+def _step(factory, run_id, expected):
     with factory.begin() as db:
         if db.bind.dialect.name == "sqlite":
             db.execute(text("BEGIN IMMEDIATE"))
@@ -405,36 +401,39 @@ def step(factory, run_id, expected=None):
             return transition(db, t, x, "WORKSPACE_DRIFT")
         if drift(r, d, p):
             return baseline_block(db, t, r, x, p, x.phase)
-        if x.phase in ("DEVELOP", "FIX", "RETURNING"):
-            return implement(db, t, p, r, x, v, r.attempt_fence_token)
+        if x.phase == "RETURNING":
+            from .ai_steps import rollback_tree
+
+            with rollback_tree(r.id, d["keys"]):
+                return implement(db, t, p, r, x, v, r.attempt_fence_token, {})
         if x.phase == "TEST":
             return test_step(db, t, r, x, v)
-        plan = db.get(m.PlanVersionRow, r.approved_plan_id)
-        diffs = {
-            k: lab.git(lab.tree(r.id, k), "diff", "--no-ext-diff", "--binary", d["heads"][k], sha)
-            for k, sha in d["commits"].items()
-        }
-        review = independent_review(
-            plan.plan_artifact_ref,
-            plan.testcase_artifact_ref,
-            diffs,
-            d["reports"][-1],
-            d["manual"],
-            d.get("objections", []),
-        )
-        checks = optional_checks(
-            db.get(m.PolicyPackRow, v.pinned_policy_release_id), files(r.id, d["commits"])
-        )
-        phase = "PREFLIGHT" if review["verdict"] == "PASS" else "CHANGES_REQUESTED"
-        if any(value != "PASS" for value in checks.values()):
-            phase = "CHECKS_BLOCKED"
-        transition(
-            db, t, x, phase, reviews=[*d["reviews"], review], objections=[], optional_checks=checks
-        )
-        if phase == "PREFLIGHT":
-            from .simulation import approve_ready
+        from .ai_steps import prepare
 
-            approve_ready(db, t, p, r, x)
+        return prepare(db, t, p, r, x, v)
+
+
+def finish_review(db, t, p, r, x, v, review):
+    d = x.data
+    checks = optional_checks(
+        db.get(m.PolicyPackRow, v.pinned_policy_release_id), files(r.id, d["commits"])
+    )
+    phase = "PREFLIGHT" if review["verdict"] == "PASS" else "CHANGES_REQUESTED"
+    if any(value != "PASS" for value in checks.values()):
+        phase = "CHECKS_BLOCKED"
+    transition(
+        db,
+        t,
+        x,
+        phase,
+        reviews=[*d["reviews"], review],
+        objections=[],
+        optional_checks=checks,
+    )
+    if phase == "PREFLIGHT":
+        from .simulation import approve_ready
+
+        approve_ready(db, t, p, r, x)
 
 
 def pending(factory):
@@ -457,7 +456,10 @@ def pending(factory):
             select(m.TaskRow.active_run_id, m.TaskRow.state_version)
             .join(m.TaskRunRow, m.TaskRunRow.id == m.TaskRow.active_run_id)
             .join(m.Execution, m.Execution.run_id == m.TaskRunRow.id)
-            .where(m.TaskRunRow.node_id == NODE, m.TaskRunRow.status.in_(["RUNNING", "CANCELLING"]))
+            .where(
+                m.TaskRunRow.node_id == NODE,
+                m.TaskRunRow.status.in_(["RUNNING", "CANCELLING"]),
+            )
         ).all()
         return [dict(command=c) for c in commands] + [dict(run_id=r, expected=v) for r, v in runs]
 
@@ -471,7 +473,11 @@ def advance(factory, item):
         else:
             step(factory, **item)
     except HTTPException as exc:
-        if exc.status_code not in (403, 422):
+        from ..ai.errors import STATUS
+
+        if exc.status_code not in (403, 422) and not (
+            isinstance(exc.detail, dict) and exc.detail.get("code") in STATUS
+        ):
             raise
 
 

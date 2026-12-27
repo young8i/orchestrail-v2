@@ -24,6 +24,10 @@ def execution(task_id: i.Id, request: Request, actor: Actor) -> wire.ExecutionVi
         r = db.get(m.TaskRunRow, t.active_run_id) if t.active_run_id else None
         x = db.get(m.Execution, r.id) if r else None
         result = dict(stage=t.stage_label, state_version=t.state_version, run_id=t.active_run_id)
+        from ..ai import ledger
+
+        if r and owner:
+            result.update(ledger.snapshot(db, t, r))
         if x:
             result["optional_checks"] = x.data.get("optional_checks", {})
             project = db.get(m.ProjectRow, t.project_id)
@@ -55,6 +59,25 @@ def execution(task_id: i.Id, request: Request, actor: Actor) -> wire.ExecutionVi
                 result["workspaces"] = {k: str(lab.tree(r.id, k)) for k in x.data["requested"]}
         elif owner and t.stage_label in ("CANCELLED", "FAILED") and t.closure_state == "OPEN":
             result["available_actions"] = ["REDO", "CLOSE_" + t.stage_label]
+        if r and t.stage_label in (*ledger.BLOCKS.values(), ledger.RETRY):
+            result["phase"] = t.stage_label
+            project = db.get(m.ProjectRow, t.project_id)
+            if (
+                owner
+                and not t.review_required
+                and not e.halts(db, project)
+                and project.readiness_status == "READY"
+                and (project.admission or {}).get("read_allowed", True) is True
+            ):
+                result["available_actions"] = ledger.actions(
+                    t.stage_label,
+                    result["ai_budget"],
+                    bool(
+                        x
+                        and result.get("writable_repos")
+                        and x.data["ai_resume"] in ("FIX", "DEVELOP")
+                    ),
+                )
         return result
 
 

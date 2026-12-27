@@ -30,12 +30,12 @@ def login(client, user="wang", key="login"):
     return client.post("/v2/auth/login", headers={"Idempotency-Key": key}, json={"user_id": user})
 
 
-def error(response, status, code):
+def error(response, status, code, *, retryable=False):
     assert response.status_code == status
     body = response.json()["error"]
     assert body["code"] == code
     assert isinstance(body["message"], str) and body["operation_id"]
-    assert body["retryable"] is False and isinstance(body["details"], dict)
+    assert body["retryable"] is retryable and isinstance(body["details"], dict)
     assert set(body) == {"code", "message", "retryable", "operation_id", "details"}
     return body
 
@@ -193,9 +193,12 @@ def test_errors_and_reserved_codes(client):
     def fixture(status: int, code: str):
         fail(status, code, current_state_version=9, expected_state_version=8, missing_items=[])
 
-    for status in (409, 422, 428):
+    for status in (409, 422, 428, 429, 503):
         for code in CODES[status]:
-            err = error(client.get(f"/fixture/{status}/{code}"), status, code)
+            err = error(
+                client.get(f"/fixture/{status}/{code}"), status, code,
+                retryable=status in (429, 503) or code == "AI_OUTPUT_SCHEMA_INVALID",
+            )
             assert err["details"]["current_state_version"] == 9
 
 
@@ -207,7 +210,7 @@ def test_export():
     assert "202" in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     assert "405" not in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     stream = paths["/v2/tasks/{task_id}/events"]["get"]
-    assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated","delivery_repo_updated","acceptance_lease_updated"}
+    assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated","delivery_repo_updated","acceptance_lease_updated","ai_execution_updated"}
     assert set(stream["responses"]["200"]["content"]) == {"text/event-stream"}
     assert len(doc["components"]["schemas"]["Capabilities"]["required"]) == 6
     assert doc["components"]["securitySchemes"]["APIKeyCookie"]["in"] == "cookie"

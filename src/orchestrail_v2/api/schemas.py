@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
+from ..ai import wire as ai
 from . import inputs as i, wave2_types as w2
 from pydantic import AfterValidator, BaseModel
 
@@ -39,6 +40,7 @@ class Me(BaseModel):
 
 
 class Health(BaseModel):
+    ai_executor_mode: ai.ExecutorMode = "deterministic"
     auth_mode: Literal["sandbox", "oidc", "oidc_only"]
     allow_sandbox_auth: bool
     oidc_login_url: str | None
@@ -141,6 +143,10 @@ class Revision(i.DraftFields):
 
 
 class Run(BaseModel):
+    executor_mode: ai.ExecutorMode | None = None
+    model_id: str | None = None
+    total_tokens: int | None = None
+    cost_usd: str | None = None
     approved_plan_id: str | None
     testing_started_at: Timestamp | None
     id: str
@@ -330,6 +336,7 @@ class LeaseNotification(BaseModel):
 
 
 SSE_DATA = {
+    "ai_execution_updated": ai.AIExecutionNotification,
     "delivery_repo_updated": RepoNotification,
     "acceptance_lease_updated": LeaseNotification,
     "timeline_event": TimelineEventData,

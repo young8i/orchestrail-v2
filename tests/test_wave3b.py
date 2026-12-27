@@ -310,6 +310,10 @@ def test_admin():
             assert c.get(path, headers={"X-Actor-Id": actor}).status_code == 200
         data = result["components"]
         assert set(data) == set(pf.PROBES) - {"postgres"}
+        ai=data.pop("ai_executor")
+        assert set(ai)=={"status","mode","summary","checked_at"}
+        assert ai["status"]=="READY" and ai["mode"]=="DETERMINISTIC"
+        assert set(data)=={"docker","minio","gitlab","temporal","oidc"}
         assert all(
             set(v) == {"status", "mode", "summary", "checked_at"}
             and v["status"] == "NOT_CONFIGURED"

@@ -1,6 +1,7 @@
 """Wave 1 wire types. Reject unrecognised fields including ownership and carry-over."""
 
 from typing import Annotated, Literal
+from ..ai import wire as ai
 from decimal import Decimal
 from pydantic import (
     BaseModel,
@@ -255,7 +256,8 @@ class Governed(BaseModel):
     policy_version: str | None = None
 
 
-class Plan(BaseModel):
+class Plan(ai.UsageView):
+    role_profile: Literal["PLANNER"] | None = None
     plan_version_id: str
     plan_no: int
     run_id: str

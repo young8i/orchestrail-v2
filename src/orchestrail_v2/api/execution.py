@@ -78,7 +78,10 @@ def current(w, body, *phases):
 
 def response(w, **fields):
     return dict(
-        operation_id=w.key, state_version=w.task.state_version, stage=w.task.stage_label, **fields
+        operation_id=w.key,
+        state_version=w.task.state_version,
+        stage=w.task.stage_label,
+        **fields,
     )
 
 
@@ -143,7 +146,14 @@ def request_handover(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
             "EVIDENCE_INCOMPLETE",
             "CHECKS_BLOCKED",
             "UNRESOLVED_FAILURE",
+            "AI_RETRYABLE_BLOCKED",
+            "AI_BUDGET_HARD_LIMIT_BLOCKED",
         )
+        if x.phase.startswith("AI_") and x.data["ai_resume"] not in ("DEVELOP", "FIX"):
+            invalid()
+        if not x.data["commits"] and x.phase.startswith("AI_"):
+            heads = lab.snapshot(r.id, x.data["keys"])
+            x.data = {**x.data, "heads": heads, "commits": heads}
         if not e.writable(w.db, w.task, w.project, x, body.repo_keys):
             fail(422, "WRITE_GRANT_MISSING")
         r.attempt_fence_token += 1
@@ -152,7 +162,11 @@ def request_handover(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
             .filter_by(run_id=r.id, status="OPEN")
             .where(
                 m.DecisionRow.decision_type.in_(
-                    ["DELIVERY_CONFIRM_SIMULATION", "DELIVERY_CONFIRM_REAL", "NOOP_CLOSE_CONFIRM"]
+                    [
+                        "DELIVERY_CONFIRM_SIMULATION",
+                        "DELIVERY_CONFIRM_REAL",
+                        "NOOP_CLOSE_CONFIRM",
+                    ]
                 )
             )
             .values(status="SUPERSEDED")
@@ -247,6 +261,13 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
             return response(w)
         r = db.get(m.TaskRunRow, t.active_run_id, with_for_update=True)
         x = db.get(m.Execution, r.id)
+        from ..ai import ledger
+
+        if t.stage_label in (*ledger.BLOCKS.values(), ledger.RETRY) and (
+            a == "RETRY" or (not x and a == "CLOSE_FAILED")
+        ):
+            ledger.recover(w, r, x, a)
+            return response(w)
         if not x and a == "CANCEL" and r.node_id == "CONTROL_ONLY" and not r.workflow_exec_id:
             from .tasks import stop_local
 
@@ -307,7 +328,13 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
             e.transition(db, t, x, "TEST")
         elif (
             a == "CLOSE_FAILED"
-            and x.phase in ("FIX_ROUNDS_EXHAUSTED", "ENV_INTERRUPTED", "CHANGES_REQUESTED")
+            and x.phase
+            in (
+                "FIX_ROUNDS_EXHAUSTED",
+                "ENV_INTERRUPTED",
+                "CHANGES_REQUESTED",
+                "AI_BUDGET_HARD_LIMIT_BLOCKED",
+            )
             and e.online(db, r)
         ):
             e.release_run(db, t, r, x, "failed:" + r.node_id)
@@ -341,7 +368,9 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
         return dict(
             data,
             action=body.action,
-            status="PENDING" if w.task.stage_label in ("STOP_UNKNOWN", "CANCELLING") else "SUCCEEDED",
+            status="PENDING"
+            if w.task.stage_label in ("STOP_UNKNOWN", "CANCELLING")
+            else "SUCCEEDED",
             retryable=False,
         )
 
@@ -392,7 +421,8 @@ def objections(task_id: i.Id, review_id: i.Id, body: Objection, w: Tx) -> wire.S
             x,
             "REVIEW",
             objections=[
-                dict(a.model_dump(), id=uid(), submitted_at=m.utcnow().isoformat()) for a in body.items
+                dict(a.model_dump(), id=uid(), submitted_at=m.utcnow().isoformat())
+                for a in body.items
             ],
         )
         return response(w, review_id=review_id, status="PENDING_RE_REVIEW")
