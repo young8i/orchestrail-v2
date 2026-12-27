@@ -38,14 +38,14 @@ export function AppTopbar({
         return (
           <>
             <strong>工作台</strong>
-            <span className="breadcrumb-prefix">/ {actor?.name ?? '本人'}的本人待办</span>
+            <span className="breadcrumb-prefix">/ {actor?.name ?? '本人'}的待办与任务</span>
           </>
         );
       case 'create':
         return (
           <>
             <span className="breadcrumb-prefix">工作台 /</span>
-            <strong>新建任务与准入草稿</strong>
+            <strong>新建研发任务</strong>
           </>
         );
       case 'task':
@@ -59,7 +59,7 @@ export function AppTopbar({
         return (
           <>
             <strong>交付中心</strong>
-            <span className="breadcrumb-prefix">/ 本人逐仓结果</span>
+            <span className="breadcrumb-prefix">/ 逐仓交付台账</span>
           </>
         );
       case 'project':
@@ -73,7 +73,7 @@ export function AppTopbar({
         return (
           <>
             <strong>管理中心</strong>
-            <span className="breadcrumb-prefix">/ 受控治理与审计</span>
+            <span className="breadcrumb-prefix">/ 治理与审计</span>
           </>
         );
     }
@@ -98,7 +98,7 @@ export function AppTopbar({
         {actor ? (
           <button
             type="button"
-            className="badge badge-accent"
+            className="topbar-inbox-btn"
             data-testid="topbar-inbox-pill"
             onClick={onNavigateWorkbench}
             title="当前本人待办数量，跨入口实时同步"
@@ -114,7 +114,7 @@ export function AppTopbar({
         ) : null}
 
         {authSession.mode === 'sandbox_header' ? (
-          <div className="sandbox-pill" role="group" aria-label="切换 V2-1 联调账号">
+          <div className="sandbox-pill" role="group" aria-label="切换联调账号">
             <span className="sandbox-label">联调账号</span>
             {knownSandboxActors.map((item) => (
               <button
@@ -129,13 +129,13 @@ export function AppTopbar({
             ))}
           </div>
         ) : actor ? (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <span className="badge badge-neutral" data-testid="cookie-session-badge">
+          <div className="topbar-session-group">
+            <span className="badge badge-neutral topbar-session-badge" data-testid="cookie-session-badge">
               Cookie 会话 · {actor.name}
             </span>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-text-quiet btn-sm topbar-logout-btn"
               disabled={authBusy}
               data-testid="logout-btn"
               onClick={() => void onLogout()}

@@ -160,21 +160,23 @@ export function DeliveryPreflightPanel({
   };
 
   return (
-    <div className="stack-16" data-testid="delivery-preflight-panel">
+    <div className="delivery-unified-panel" data-testid="delivery-preflight-panel">
       {isSimulationMode ? (
         <GuardBanner
           variant="simulation"
           title="模拟交付 · 物理零远端写入 · 不产生真实 MR · 不进入正式验收"
-          description="当前任务运行于模拟交付隔离态（DryRunDeliveryAdapter）：确认执行后物理远端写入恒为 0，不会向代码托管平台推送分支或创建真实 MR，也不会计入正式成功交付。"
+          description="当前任务运行于模拟交付隔离态：确认执行后物理远端写入恒为 0，不会推送分支或创建真实 MR，也不会计入正式成功交付。"
           testId="simulation-isolation-banner"
         />
       ) : (
-        <GuardBanner
-          variant="real_delivery"
-          title="真实受控交付 · 将写入内部 GitLab 并生成 MR（本平台绝不自动合并 V2-019）"
-          description="本任务采用真实交付主路径（工程钴蓝态）：仅向获准内部 GitLab 推送冻结受测提交并创建/更新 MR，批准 24h 内有效，平台绝不执行自动合并或生产发布。"
-          testId="real-delivery-mode-banner"
-        />
+        <div
+          className="delivery-mode-caption"
+          role="status"
+          data-testid="real-delivery-mode-banner"
+        >
+          <span className="delivery-mode-dot" aria-hidden="true" />
+          <span>真实受控交付 · 仅向内部 GitLab 推送受测提交并创建或更新 MR</span>
+        </div>
       )}
 
       {!isSimulationMode ? (
@@ -246,9 +248,9 @@ export function DeliveryPreflightPanel({
       >
         <div className="section-bar" style={{ marginBottom: 0 }}>
           <div>
-            <h2 className="section-title">整单交付只读预检与绑定指纹核验</h2>
+            <h2 className="section-title">整单交付只读预检与绑定核验</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              POST /v2/tasks/{task.id}/delivery-preflight（读取传 {'{}'}，过期/重建传 expected_state_version）
+              核对必过门禁、逐仓交付权限、原 MR 状态与绑定摘要；过期后可重建预检绑定
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -268,7 +270,7 @@ export function DeliveryPreflightPanel({
               disabled={disabled}
               onClick={() => void handleRebuildPreflight()}
             >
-              重建预检绑定（v{task.state_version}）
+              重建预检绑定
             </button>
           </div>
         </div>
@@ -339,8 +341,7 @@ export function DeliveryPreflightPanel({
           </>
         ) : (
           <div className="empty-state">
-            点击上方「执行整单交付只读预检」核对必过门禁、逐仓交付权限、原 MR 状态与{' '}
-            <span className="mono">binding_hash</span> 绑定指纹；过期后点击「重建预检绑定」。
+            点击上方「执行整单交付只读预检」核对必过门禁、逐仓交付权限、原 MR 状态与绑定指纹；过期后可点击「重建预检绑定」。
           </div>
         )}
       </section>

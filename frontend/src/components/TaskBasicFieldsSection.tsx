@@ -103,17 +103,17 @@ export function TaskBasicFieldsSection({
       </div>
 
       <div className="stack-8">
-        <span className="field-label">交付模式（V2-2 默认模拟交付）</span>
+        <span className="field-label">交付模式</span>
         <div className="filter-chips" role="radiogroup" aria-label="交付模式选择">
           <button
             type="button"
             role="radio"
             aria-checked={deliveryMode === 'SIMULATION'}
-            className={`chip-btn ${deliveryMode === 'SIMULATION' ? 'active' : ''}`}
+            className={`chip-btn ${deliveryMode === 'SIMULATION' ? 'active-sim' : ''}`}
             data-testid="delivery-mode-sim-btn"
             onClick={() => onChangeDeliveryMode('SIMULATION')}
           >
-            模拟交付（SIMULATION · 零远端写入）
+            模拟交付 · 零远端写入
           </button>
           <button
             type="button"
@@ -123,7 +123,7 @@ export function TaskBasicFieldsSection({
             data-testid="delivery-mode-real-btn"
             onClick={() => onChangeDeliveryMode('REAL')}
           >
-            正式交付（REAL · V2-3 启用）
+            正式交付 · 真实建 MR
           </button>
         </div>
       </div>

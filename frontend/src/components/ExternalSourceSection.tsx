@@ -51,36 +51,60 @@ export function ExternalSourceSection({
       </div>
 
       <div className="form-row-4">
-        <input
-          className="input mono"
-          aria-label="主来源系统"
-          value={primarySource.system}
-          onChange={(e) => onChangePrimary({ ...primarySource, system: e.target.value })}
-          placeholder="系统 (JIRA)"
-        />
-        <input
-          className="input mono"
-          aria-label="主来源空间"
-          value={primarySource.space}
-          onChange={(e) => onChangePrimary({ ...primarySource, space: e.target.value })}
-          placeholder="空间 (MALL)"
-        />
-        <input
-          className="input mono"
-          aria-label="主来源类型"
-          value={primarySource.kind}
-          onChange={(e) => onChangePrimary({ ...primarySource, kind: e.target.value })}
-          placeholder="类型 (STORY)"
-        />
-        <input
-          className="input mono"
-          aria-label="主来源编号"
-          data-testid="primary-source-id-input"
-          value={primarySource.external_id}
-          onChange={(e) => onChangePrimary({ ...primarySource, external_id: e.target.value })}
-          onBlur={() => void onCheckDuplicates()}
-          placeholder="编号，如 JIRA-4812"
-        />
+        <div className="stack-4">
+          <label htmlFor="primary-source-system" className="field-label">
+            来源系统
+          </label>
+          <input
+            id="primary-source-system"
+            className="input mono"
+            aria-label="主来源系统"
+            value={primarySource.system}
+            onChange={(e) => onChangePrimary({ ...primarySource, system: e.target.value })}
+            placeholder="如 JIRA"
+          />
+        </div>
+        <div className="stack-4">
+          <label htmlFor="primary-source-space" className="field-label">
+            项目空间
+          </label>
+          <input
+            id="primary-source-space"
+            className="input mono"
+            aria-label="主来源空间"
+            value={primarySource.space}
+            onChange={(e) => onChangePrimary({ ...primarySource, space: e.target.value })}
+            placeholder="如 MALL"
+          />
+        </div>
+        <div className="stack-4">
+          <label htmlFor="primary-source-kind" className="field-label">
+            单据类型
+          </label>
+          <input
+            id="primary-source-kind"
+            className="input mono"
+            aria-label="主来源类型"
+            value={primarySource.kind}
+            onChange={(e) => onChangePrimary({ ...primarySource, kind: e.target.value })}
+            placeholder="如 STORY"
+          />
+        </div>
+        <div className="stack-4">
+          <label htmlFor="primary-source-id" className="field-label">
+            外部编号
+          </label>
+          <input
+            id="primary-source-id"
+            className="input mono"
+            aria-label="主来源编号"
+            data-testid="primary-source-id-input"
+            value={primarySource.external_id}
+            onChange={(e) => onChangePrimary({ ...primarySource, external_id: e.target.value })}
+            onBlur={() => void onCheckDuplicates()}
+            placeholder="如 JIRA-4812"
+          />
+        </div>
       </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

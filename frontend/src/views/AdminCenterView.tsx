@@ -199,8 +199,8 @@ export function AdminCenterView() {
           <section className="flat-section stack-12">
             <div className="section-bar" style={{ marginBottom: 0 }}>
               <h2 className="section-title">控制面与交付内核态（只读）</h2>
-              <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                /v2/health
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                服务与交付内核运行态
               </span>
             </div>
             <div className="focus-panel stack-12">
@@ -231,7 +231,7 @@ export function AdminCenterView() {
 
           <section className="flat-section stack-12" data-testid="capabilities-table">
             <div className="section-bar" style={{ marginBottom: 0 }}>
-              <h2 className="section-title">当前会话角色与 6 项能力声明（/v2/me）</h2>
+              <h2 className="section-title">当前会话角色与 6 项能力声明</h2>
               <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 {authSession.actor ? `${authSession.actor.name} (${authSession.actor.id})` : '未登录'}
               </span>

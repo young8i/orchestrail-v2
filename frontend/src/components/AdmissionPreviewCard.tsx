@@ -10,6 +10,12 @@ export interface AdmissionPreviewCardProps {
   deliveryMode: 'SIMULATION' | 'REAL';
   serverMissingItems: string[];
   hasDuplicateUnconfirmed: boolean;
+  formId?: string;
+  writeDisabled?: boolean;
+  writeBusy?: boolean;
+  canResumeAdmission?: boolean;
+  onSaveDraft?: () => void;
+  onResumeAdmission?: () => void;
 }
 
 export function AdmissionPreviewCard({
@@ -20,6 +26,12 @@ export function AdmissionPreviewCard({
   deliveryMode,
   serverMissingItems,
   hasDuplicateUnconfirmed,
+  formId,
+  writeDisabled = false,
+  writeBusy = false,
+  canResumeAdmission = false,
+  onSaveDraft,
+  onResumeAdmission,
 }: AdmissionPreviewCardProps) {
   const validCriteriaCount = criteria.filter((c) => c.title.trim() && c.expected.trim()).length;
   const mandatoryChecks = (projectReadiness?.checks ?? []).filter((c) => c.kind === 'MANDATORY');
@@ -35,7 +47,7 @@ export function AdmissionPreviewCard({
 
   return (
     <aside className="decision-col" aria-label="准入预检与规则预览" data-testid="admission-preview-card">
-      <section className="focus-panel bar-accent stack-12">
+      <section className={`focus-panel ${deliveryMode === 'SIMULATION' ? 'bar-sim-accent' : 'bar-accent'} stack-12`}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <h2 className="section-title">准入预检与规则预览</h2>
           <span className="code-chip">{projectReadiness?.policy_version ?? 'policy-v2.4'}</span>
@@ -75,10 +87,10 @@ export function AdmissionPreviewCard({
           <div className="callout-strip">
             {deliveryMode === 'SIMULATION' ? (
               <span className="st-sim">
-                模拟交付模式（V2-2 默认 · 真实远端写入为 0，无真实 MR）
+                模拟交付模式 · 真实远端写入为 0，不创建真实 MR
               </span>
             ) : (
-              <span>正式交付模式（真实写入能力将于 V2-3 启用）</span>
+              <span className="st-accent">正式受控交付 · 仅向获准仓库创建或更新 MR</span>
             )}
           </div>
         </div>
@@ -103,6 +115,45 @@ export function AdmissionPreviewCard({
             </ul>
           ) : null}
         </div>
+
+        {formId ? (
+          <div className="composer-preview-actions">
+            <button
+              type="submit"
+              form={formId}
+              className={`btn ${deliveryMode === 'SIMULATION' ? 'btn-sim' : 'btn-primary'}`}
+              style={{ width: '100%' }}
+              disabled={writeDisabled}
+              data-testid="submit-initial-revision-btn"
+            >
+              {writeBusy ? '正在提交准入...' : '提交并进入只读规划'}
+            </button>
+            {onSaveDraft ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: '100%' }}
+                disabled={writeDisabled}
+                data-testid="save-draft-btn"
+                onClick={onSaveDraft}
+              >
+                {writeBusy ? '保存中...' : '保存草稿'}
+              </button>
+            ) : null}
+            {canResumeAdmission && onResumeAdmission ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
+                disabled={writeDisabled}
+                data-testid="composer-resume-admission-btn"
+                onClick={onResumeAdmission}
+              >
+                确认条件已就绪，进入规划
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </section>
     </aside>
   );

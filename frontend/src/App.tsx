@@ -82,6 +82,8 @@ function WorkspaceShell() {
   };
 
   const actor = authSession.actor;
+  const isTaskMasterDetail =
+    authReady && authSession.authenticated && Boolean(actor) && activeView === 'task';
 
   const renderActiveRoute = () => {
     switch (activeView) {
@@ -144,7 +146,10 @@ function WorkspaceShell() {
           inboxCount={inbox.length}
           tasksCount={tasks.length}
           deliveriesCount={deliveries.length}
+          authMode={authSession.mode}
+          authBusy={authBusy}
           onNavigate={handleNav}
+          onLogout={logout}
         />
 
         <div className="main-col">
@@ -163,51 +168,58 @@ function WorkspaceShell() {
             onLogout={logout}
           />
 
-          <main className="content" tabIndex={-1}>
+          <main
+            className={isTaskMasterDetail ? 'content content-bleed' : 'content'}
+            tabIndex={-1}
+          >
             {isConnectionLocked ? (
-              <GuardBanner
-                variant="disconnected"
-                title="连接已断开 · 待同步"
-                description={
-                  sseState === 'connected' && needsAuthoritativeSync
-                    ? '实时事件流已重连，正在重新拉取服务端权威状态；同步确认完成前所有决策/提交按钮保持禁用。'
-                    : `与服务端实时事件流已断开（第 ${sseMeta.attempt} 次重连${sseMeta.nextRetryMs ? ` · 约 ${Math.max(1, Math.round(sseMeta.nextRetryMs / 1000))}s 后重试` : ''}）。已全局禁用所有决策与提交按钮，仅当重连且重新拉取服务端权威状态成功后解除。`
-                }
-                action={
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={reconnectSse}>
-                    立即重连并同步
-                  </button>
-                }
-                testId="sse-disconnect-banner"
-              />
+              <div className={isTaskMasterDetail ? 'global-banner-pad' : ''}>
+                <GuardBanner
+                  variant="disconnected"
+                  title="连接已断开 · 待同步"
+                  description={
+                    sseState === 'connected' && needsAuthoritativeSync
+                      ? '实时事件流已重连，正在重新拉取服务端权威状态；同步确认完成前所有决策/提交按钮保持禁用。'
+                      : `与服务端实时事件流已断开（第 ${sseMeta.attempt} 次重连${sseMeta.nextRetryMs ? ` · 约 ${Math.max(1, Math.round(sseMeta.nextRetryMs / 1000))}s 后重试` : ''}）。已全局禁用所有决策与提交按钮，仅当重连且重新拉取服务端权威状态成功后解除。`
+                  }
+                  action={
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={reconnectSse}>
+                      立即重连并同步
+                    </button>
+                  }
+                  testId="sse-disconnect-banner"
+                />
+              </div>
             ) : null}
 
             {globalError ? (
-              <GuardBanner
-                variant={globalError.isReadOnlyBlocked ? 'readonly' : 'error'}
-                code={`${globalError.status || 'NET'} · ${globalError.code}${globalError.operationId ? ` · ${globalError.operationId}` : ''}`}
-                title={globalError.userMessage}
-                description={
-                  globalError.details?.missing_items && globalError.details.missing_items.length > 0
-                    ? `${globalError.guidance} 缺失项：${globalError.details.missing_items.join('、')}`
-                    : globalError.guidance
-                }
-                action={
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => void refreshAll()}
-                    >
-                      重试刷新
-                    </button>
-                    <button type="button" className="btn btn-subtle btn-sm" onClick={dismissError}>
-                      忽略提示
-                    </button>
-                  </>
-                }
-                testId="global-error-banner"
-              />
+              <div className={isTaskMasterDetail ? 'global-banner-pad' : ''}>
+                <GuardBanner
+                  variant={globalError.isReadOnlyBlocked ? 'readonly' : 'error'}
+                  code={`${globalError.status || 'NET'} · ${globalError.code}${globalError.operationId ? ` · ${globalError.operationId}` : ''}`}
+                  title={globalError.userMessage}
+                  description={
+                    globalError.details?.missing_items && globalError.details.missing_items.length > 0
+                      ? `${globalError.guidance} 缺失项：${globalError.details.missing_items.join('、')}`
+                      : globalError.guidance
+                  }
+                  action={
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => void refreshAll()}
+                      >
+                        重试刷新
+                      </button>
+                      <button type="button" className="btn btn-subtle btn-sm" onClick={dismissError}>
+                        忽略提示
+                      </button>
+                    </>
+                  }
+                  testId="global-error-banner"
+                />
+              </div>
             ) : null}
 
             {renderView()}

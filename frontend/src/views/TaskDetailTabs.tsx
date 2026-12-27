@@ -57,6 +57,7 @@ export interface TaskDetailTabsProps {
   isConnectionLocked: boolean;
   isViewingHistory: boolean;
   writeActions: WorkspaceWriteActions;
+  hideTabs?: boolean;
   onSelectTab: (tab: TaskSubTab) => void;
   onRefreshActiveTask: () => Promise<void>;
 }
@@ -65,7 +66,7 @@ export function TaskDetailTabs({
   task, activeRevision, runs, primaryDecision, artifacts, deliveryRepositories, availableActions,
   planVersions, handover, executionControl, execution, testReports, reviews, acceptanceWorkspace,
   taskRetention, timeline, taskSubTab, hasFailedRun, isConnectionLocked, isViewingHistory,
-  writeActions, onSelectTab, onRefreshActiveTask,
+  writeActions, hideTabs = false, onSelectTab, onRefreshActiveTask,
 }: TaskDetailTabsProps) {
   const tabs: Array<{ key: TaskSubTab; label: string }> = [
     { key: 'overview', label: '概览' },
@@ -131,24 +132,26 @@ export function TaskDetailTabs({
 
   return (
     <div>
-      <div className="sub-tabs" role="tablist" aria-label="任务详情视图切换">
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={taskSubTab === tab.key}
-            className={`sub-tab ${taskSubTab === tab.key ? 'active' : ''}`}
-            data-task-tab={tab.key}
-            onClick={() => onSelectTab(tab.key)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {!hideTabs ? (
+        <div className="sub-tabs" role="tablist" aria-label="任务详情视图切换">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={taskSubTab === tab.key}
+              className={`sub-tab ${taskSubTab === tab.key ? 'active' : ''}`}
+              data-task-tab={tab.key}
+              onClick={() => onSelectTab(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {taskSubTab === 'overview' ? (
-        <div className="stack-24">
+        <div className="stack-16">
           {taskRetention ? <RetentionNoticeCard retention={taskRetention} /> : null}
           {execution &&
           (execution.confirmed_repos ?? []).some(
@@ -158,6 +161,13 @@ export function TaskDetailTabs({
               {renderRepoGrantsPanel()}
             </Suspense>
           ) : null}
+          <DeliveryLedger
+            repositories={deliveryRepositories}
+            title="本次交付仓库与提交核对"
+            actionDisabled={writeDisabled}
+            onReconcileRepo={handleReconcileRepo}
+            onRefreshMergeStatus={handleRefreshRepoMerge}
+          />
           {taskRetention?.user_access_expired ? null : activeRevision ? (
             <ACMatrix
               revisionNo={activeRevision.revision_no}
@@ -170,13 +180,6 @@ export function TaskDetailTabs({
               showEvidenceCards
             />
           ) : null}
-          <DeliveryLedger
-            repositories={deliveryRepositories}
-            title="涉及仓库与当前交付核对"
-            actionDisabled={writeDisabled}
-            onReconcileRepo={handleReconcileRepo}
-            onRefreshMergeStatus={handleRefreshRepoMerge}
-          />
         </div>
       ) : null}
 

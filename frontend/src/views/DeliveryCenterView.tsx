@@ -63,18 +63,28 @@ export function DeliveryCenterView() {
         <div>
           <h1 className="page-title">交付中心</h1>
           <div className="page-meta">
-            <span>
-              仅索引 {actorName} 本人可访问任务的逐仓交付台账（来自 <span className="mono">/v2/deliveries</span> · 绝不自动合并）
-            </span>
+            <span>仅索引 {actorName} 本人可访问任务的逐仓交付记录</span>
             {deliveriesSummary ? (
-              <span className="code-chip" data-testid="deliveries-summary-chip">
-                待确认 {deliveriesSummary.pending_confirm} · 已核实 MR {deliveriesSummary.verified_mr} · 待对账 {deliveriesSummary.unknown_reconcile} · 部分交付 {deliveriesSummary.partial} · 模拟 {deliveriesSummary.simulated}
+              <span className="delivery-summary-line mono" data-testid="deliveries-summary-chip">
+                <span className={`summary-metric ${deliveriesSummary.pending_confirm > 0 ? 'summary-metric-accent' : ''}`}>
+                  待确认 {deliveriesSummary.pending_confirm}
+                </span>
+                <span className="summary-sep">·</span>
+                <span className="summary-metric">已核实 MR {deliveriesSummary.verified_mr}</span>
+                <span className="summary-sep">·</span>
+                <span className={`summary-metric ${deliveriesSummary.unknown_reconcile > 0 ? 'summary-metric-warn' : ''}`}>
+                  待对账 {deliveriesSummary.unknown_reconcile}
+                </span>
+                <span className="summary-sep">·</span>
+                <span className="summary-metric">部分交付 {deliveriesSummary.partial}</span>
+                <span className="summary-sep">·</span>
+                <span className="summary-metric">模拟 {deliveriesSummary.simulated}</span>
               </span>
             ) : null}
           </div>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refreshAll()}>
-          只读刷新台账
+          刷新台账
         </button>
       </div>
 
@@ -84,7 +94,7 @@ export function DeliveryCenterView() {
           className={`chip-btn ${filter === 'all' ? 'active' : ''}`}
           onClick={() => setFilter('all')}
         >
-          全部（{deliveries.length}）
+          全部 ({deliveries.length})
         </button>
         <button
           type="button"
@@ -120,7 +130,7 @@ export function DeliveryCenterView() {
           className={`chip-btn ${filter === 'noop' ? 'active' : ''}`}
           onClick={() => setFilter('noop')}
         >
-          无需改动（PLANNED_NOOP）
+          无需改动
         </button>
       </div>
 

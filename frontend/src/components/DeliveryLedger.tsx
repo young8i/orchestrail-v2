@@ -14,11 +14,11 @@ export interface DeliveryLedgerProps {
 function formatActionRole(actionKind: string): { label: string; className: string } {
   switch (actionKind) {
     case 'CREATE_MR':
-      return { label: '拟修改 · 创建 MR', className: 'st-accent' };
+      return { label: '待建 MR', className: 'plan-pill plan-pill-active' };
     case 'UPDATE_MR':
-      return { label: '拟修改 · 更新 MR', className: 'st-accent' };
+      return { label: '更新 MR', className: 'plan-pill plan-pill-active' };
     case 'PLANNED_NOOP':
-      return { label: '无需改动 · 仅联调', className: 'st-muted' };
+      return { label: '仅联调 · 不建 MR', className: 'st-muted' };
     default:
       return { label: actionKind, className: 'st-muted' };
   }
@@ -27,7 +27,11 @@ function formatActionRole(actionKind: string): { label: string; className: strin
 function formatRepoStatus(
   repo: DeliveryRepoItem,
 ): { label: string; className: string; isBadge?: boolean; ariaLabel: string } {
-  if (repo.action_kind === 'PLANNED_NOOP' || repo.repo_status === 'NOOP' || repo.repo_status === 'PLANNED_NOOP') {
+  if (
+    repo.action_kind === 'PLANNED_NOOP' ||
+    repo.repo_status === 'NOOP' ||
+    repo.repo_status === 'PLANNED_NOOP'
+  ) {
     return {
       label: '无变更规划（只读联调）',
       className: 'st-muted',
@@ -52,7 +56,7 @@ function formatRepoStatus(
     case 'PUSHED':
       return { label: '↑ 已推送 · 建 MR 中', className: 'badge badge-accent', isBadge: true, ariaLabel: '已推送待建 MR' };
     case 'PENDING':
-      return { label: '○ 待写入', className: 'st-muted', ariaLabel: '待写入' };
+      return { label: '待写入', className: 'st-muted', ariaLabel: '待写入' };
     case 'WRITE_UNKNOWN':
     case 'UNKNOWN':
       return {
@@ -82,7 +86,7 @@ function formatRepoStatus(
 
 function formatMergeState(repo: DeliveryRepoItem): { label: string; className: string } {
   if (repo.action_kind === 'PLANNED_NOOP' || repo.merge_state === 'NOOP') {
-    return { label: '不适用（无改动）', className: 'st-muted' };
+    return { label: '无需改动', className: 'st-muted' };
   }
   if (repo.mode === 'SIMULATION') {
     return { label: '无真实 MR', className: 'st-muted' };
@@ -109,23 +113,28 @@ function shortTime(iso?: string | null): string {
   return match ? match[1]! : iso;
 }
 
-/**
- * 逐仓交付台账与只读合并跟踪（F-30/F-31/F-33/F-40、V2-019）：
- * - 真实态与模拟态角标强区隔（真实可点击 !83 ↗ vs SIMULATED · 零写入）；
- * - WRITE_UNKNOWN 琥珀锁止态仅展示「只读对账」按钮，严禁渲染任何重试/重复推送按钮；
- * - 全表绝不提供任何合并 MR 按钮，仅提供「刷新合并状态」只读操作。
- */
 export function DeliveryLedger({
   repositories,
   title = '逐仓交付台账',
-  subtitle = '无需改动仓库（PLANNED_NOOP）仅记录联调基线，不创建空 MR；平台绝不自动合并',
+  subtitle = '无需改动仓库仅作联调只读依赖，不创建空 MR',
   showTaskColumn = false,
   actionDisabled = false,
   onOpenTask,
   onReconcileRepo,
   onRefreshMergeStatus,
 }: DeliveryLedgerProps) {
-  const showActionsCol = Boolean(onReconcileRepo || onRefreshMergeStatus);
+  const showActionsCol = Boolean(
+    (onReconcileRepo || onRefreshMergeStatus) &&
+      repositories.some(
+        (repo) =>
+          repo.repo_status === 'WRITE_UNKNOWN' ||
+          repo.repo_status === 'UNKNOWN' ||
+          (repo.mode !== 'SIMULATION' &&
+            repo.action_kind !== 'PLANNED_NOOP' &&
+            repo.owner_can_access_mr !== false &&
+            (repo.repo_status === 'MR_VERIFIED' || repo.repo_status === 'REUSED_MR')),
+      ),
+  );
 
   return (
     <section className="flat-section stack-12" data-testid="delivery-ledger">
@@ -138,17 +147,15 @@ export function DeliveryLedger({
         <div className="empty-state">当前无可访问的逐仓交付记录。</div>
       ) : (
         <div className="table-wrap">
-          <table>
+          <table className="responsive-table">
             <thead>
               <tr>
                 {showTaskColumn ? <th>任务</th> : null}
-                <th>仓库</th>
-                <th>用途与动作</th>
+                <th>仓库与变更说明</th>
                 <th>受测提交</th>
-                <th>目标分支</th>
+                <th>规划</th>
                 <th>MR / 交付状态</th>
-                <th>只读合并状态</th>
-                <th>变更说明</th>
+                <th>合并进度</th>
                 {showActionsCol ? <th>受控操作</th> : null}
               </tr>
             </thead>
@@ -175,29 +182,49 @@ export function DeliveryLedger({
                     data-repo-status={repo.repo_status}
                   >
                     {showTaskColumn ? (
-                      <td className="mono">
+                      <td className="mono cell-task" data-label="任务">
                         {repo.task_id && onOpenTask ? (
                           <button
                             type="button"
-                            className="code-chip"
+                            className="code-chip code-chip-link"
                             onClick={() => onOpenTask(repo.task_id!)}
                           >
-                            {repo.task_id}
+                            {repo.task_id} →
                           </button>
                         ) : (
                           <span className="code-chip">{repo.task_id ?? '—'}</span>
                         )}
                       </td>
                     ) : null}
-                    <td className="mono">
-                      <strong>{repo.repo_key}</strong>
+                    <td className="cell-primary" data-label="仓库与变更说明">
+                      <div
+                        className="mono"
+                        style={{
+                          fontWeight: 500,
+                          color: isNoop ? 'var(--text-muted)' : 'var(--text-primary)',
+                        }}
+                      >
+                        {repo.repo_key}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: isNoop ? 'var(--text-muted)' : 'var(--text-secondary)',
+                          marginTop: 2,
+                        }}
+                      >
+                        {repo.summary}
+                      </div>
                     </td>
-                    <td>
+                    <td className="mono" style={{ whiteSpace: 'nowrap' }} data-label="受测提交">
+                      <span className="code-chip">
+                        {isNoop ? repo.tested_commit : `${repo.tested_commit} → ${repo.target_branch}`}
+                      </span>
+                    </td>
+                    <td data-label="规划">
                       <span className={role.className}>{role.label}</span>
                     </td>
-                    <td className="mono">{repo.tested_commit}</td>
-                    <td className="mono">{repo.target_branch}</td>
-                    <td>
+                    <td data-label="MR / 交付状态">
                       {isNoop ? (
                         <span className="st-muted" data-testid={`noop-state-${repo.repo_key}`}>
                           {repoStatus.label}
@@ -245,7 +272,7 @@ export function DeliveryLedger({
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="合并进度">
                       <div className="stack-8" style={{ gap: 2 }}>
                         <span
                           className={mergeState.className}
@@ -272,9 +299,8 @@ export function DeliveryLedger({
                         ) : null}
                       </div>
                     </td>
-                    <td>{repo.summary}</td>
                     {showActionsCol ? (
-                      <td>
+                      <td data-label="受控操作">
                         {isWriteUnknown && onReconcileRepo ? (
                           <button
                             type="button"
@@ -286,7 +312,11 @@ export function DeliveryLedger({
                           >
                             只读对账
                           </button>
-                        ) : !isSim && !isNoop && !mrAccessMissing && isVerified && onRefreshMergeStatus ? (
+                        ) : !isSim &&
+                          !isNoop &&
+                          !mrAccessMissing &&
+                          isVerified &&
+                          onRefreshMergeStatus ? (
                           <button
                             type="button"
                             className="btn btn-subtle btn-sm"

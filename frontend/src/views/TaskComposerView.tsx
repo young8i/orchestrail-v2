@@ -85,7 +85,7 @@ export function TaskComposerView() {
       ) : null}
 
       <div className="composer-grid">
-        <form className="stack-24" onSubmit={(e) => void form.handleSubmitInitial(e)} noValidate>
+        <form id="task-composer-form" className="composer-sheet" onSubmit={(e) => void form.handleSubmitInitial(e)} noValidate>
           <TaskBasicFieldsSection
             projectId={form.projectId}
             taskType={form.taskType}
@@ -147,36 +147,6 @@ export function TaskComposerView() {
             onOpenRelatedTask={(id) => form.openTask(id)}
           />
 
-          <div className="composer-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={writeDisabled}
-              data-testid="save-draft-btn"
-              onClick={() => void form.handleSaveDraft()}
-            >
-              {form.writeBusy ? '保存中...' : '保存草稿'}
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={writeDisabled}
-              data-testid="submit-initial-revision-btn"
-            >
-              {form.writeBusy ? '正在提交准入...' : '提交并进入只读规划'}
-            </button>
-            {form.admissionReadyToResume && form.savedTaskId ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={writeDisabled}
-                data-testid="composer-resume-admission-btn"
-                onClick={() => void form.handleResumeAdmission()}
-              >
-                确认条件已就绪，进入规划
-              </button>
-            ) : null}
-          </div>
         </form>
 
         <AdmissionPreviewCard
@@ -187,6 +157,12 @@ export function TaskComposerView() {
           deliveryMode={form.deliveryMode}
           serverMissingItems={form.missingItems}
           hasDuplicateUnconfirmed={hasDuplicateUnconfirmed}
+          formId="task-composer-form"
+          writeDisabled={writeDisabled}
+          writeBusy={form.writeBusy}
+          canResumeAdmission={Boolean(form.admissionReadyToResume && form.savedTaskId)}
+          onSaveDraft={() => void form.handleSaveDraft()}
+          onResumeAdmission={() => void form.handleResumeAdmission()}
         />
       </div>
     </div>

@@ -71,8 +71,8 @@ export function ProjectSpaceView() {
           <section className="flat-section stack-12">
             <div className="section-bar" style={{ marginBottom: 0 }}>
               <h2 className="section-title">逐仓环境与基线就绪度</h2>
-              <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                /v2/projects/{projectReadiness.project_id}/readiness
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                受控执行节点与目标分支就绪状态
               </span>
             </div>
             <div className="table-wrap">

@@ -204,7 +204,7 @@ export function RealDeliveryConfirmPanel({
       <div className="section-bar" style={{ marginBottom: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span className="badge badge-accent" data-testid="real-mode-badge">
-            REAL · 真实受控交付
+            真实受控交付
           </span>
           <CountdownClock kind="approval" expiresAt={approvalExpiresAt} testId="approval-24h-clock" />
         </div>
@@ -216,18 +216,12 @@ export function RealDeliveryConfirmPanel({
       </div>
 
       <div
-        className="callout-strip"
+        className="delivery-safety-note"
         data-testid="no-auto-merge-commitment"
-        style={{
-          background: 'var(--accent-soft)',
-          border: '1px solid var(--accent-border)',
-          color: 'var(--accent)',
-          fontWeight: 500,
-        }}
       >
-        本平台绝不自动合并（V2-019）：
+        本平台绝不自动合并：
         {preflight?.no_auto_merge_notice ??
-          '仅向获准内部 GitLab 推送受测分支并创建或更新 MR，绝不执行代码合并（Merge）与生产发布。'}
+          '仅向获准内部 GitLab 推送受测分支并创建或更新 MR，绝不执行代码合并与生产发布。'}
       </div>
 
       {isRealNotEnabledErr ? (
