@@ -83,8 +83,19 @@ class LiveGitLab:
     def secret(self, key):
         return "oauth2", os.environ["ORCHESTRAIL_GITLAB_TOKEN_" + key.upper().replace("-", "_")]
 
+    def observer(self, key):
+        prefix = "ORCHESTRAIL_GITLAB_OBSERVER"
+        require(key in self.projects)
+        slots = {k: prefix + "_" + k.upper().replace("-", "_") for k in lab.FILES}
+        if not any(name in os.environ for name in slots.values()):
+            return os.environ[prefix]
+        require(prefix not in os.environ and set(self.projects) == set(slots))
+        values = {k: os.environ[name] for k, name in slots.items()}
+        require(all(values.values()) and len(set(values.values())) == len(slots))
+        return values[key]
+
     def get(self, key, path, observer=False):
-        token = os.environ["ORCHESTRAIL_GITLAB_OBSERVER"] if observer else self.secret(key)[1]
+        token = self.observer(key) if observer else self.secret(key)[1]
         require(
             bool(token)
             and token.isascii()
@@ -127,6 +138,19 @@ class LiveGitLab:
             and not observer.get("granular_scopes")
             and observer["user_id"] != p["bot"]
         )
+        if "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ:
+            # Scope alone cannot establish that this bot belongs to this project.
+            own = read("/access_tokens/" + str(observer["id"]))
+            require(
+                own["id"] == observer["id"]
+                and own["user_id"] == observer["user_id"]
+                and own["access_level"] == 40
+                and own["scopes"] == ["read_api"]
+                and own["active"] is True
+                and own["revoked"] is False
+                and not own.get("granular_scopes")
+                and own["user_id"] not in self.users.values()
+            )
         me = self.get(key, "personal_access_tokens/self")
         bound = read("/access_tokens/" + str(p["token_id"]))
         for token in (me, bound):
@@ -182,9 +206,17 @@ class LiveGitLab:
         require(branch["protected"] is True and branch["can_push"] is False)
         rules = read("/protected_branches?per_page=100")
         require(any(r["name"] == "main" for r in rules))
+        from orchestrail_v2.api.drill190 import scope
+
+        drill = scope(self)
+        if drill:
+            require(pilot and "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ)
+            target = self.get(key, root + "/repository/branches/" + drill.target)
+            require(target["protected"] is True and target["can_push"] is False)
+            require(sum(r["name"] == drill.target for r in rules) == 1)
         for rule in rules:
             require("*" not in rule["name"] and not rule["name"].startswith("orchestrail/"))
-            if rule["name"] == "main":
+            if rule["name"] == "main" or (drill and rule["name"] == drill.target):
                 if pilot:
                     require(rule.get("allow_force_push") is False)
                 for kind in ("push_access_levels", "merge_access_levels"):
@@ -230,18 +262,24 @@ class LiveGitLab:
         require(key in self.projects)
 
     def prepare(self, run, key, user):
+        from orchestrail_v2.api.drill190 import scope, target
+
+        drill = scope(self)
+        if drill:
+            require(run == drill.run and user == "wang" and key in lab.FILES)
+        destination = target(self)
         self.credentials(key, user)
         path = lab.tree(run, key)
         if not path.exists():
             base = path.with_name(key + ".base")
             base.mkdir(parents=True, exist_ok=True)
             lab.git(base, "init", "-b", "bootstrap")
-            self.service.fetch_main(base, key)
+            self.service.fetch_main(base, key, target=destination)
             require(
-                lab.git(base, "ls-tree", "main").startswith("100644 blob ")
-                and lab.git(base, "ls-tree", "--name-only", "main") == lab.FILES[key]
+                lab.git(base, "ls-tree", destination).startswith("100644 blob ")
+                and lab.git(base, "ls-tree", "--name-only", destination) == lab.FILES[key]
             )
-            lab.git(base, "worktree", "add", "--detach", str(path), "main")
+            lab.git(base, "worktree", "add", "--detach", str(path), destination)
         return path
 
     def head(self, run, key, branch):
@@ -253,7 +291,12 @@ class LiveGitLab:
         )
 
     def request(self, run, row, branch):
+        from orchestrail_v2.api.drill190 import target
+
         k = row.repo_key
+        destination = target(self)
+        if row.target_branch != destination:
+            raise ValueError("target mismatch")
         path = self.projects[k]["path"]
         return RepoDeliveryRequest(
             row.delivery_id,
@@ -264,13 +307,17 @@ class LiveGitLab:
             self.base + "/" + path + ".git",
             path,
             branch,
-            "main",
+            destination,
             row.tested_commit,
             "Pilot " + k,
             "Tested " + row.tested_commit + " previous " + (row.previous_mr_ref or ""),
+            frozen_target_head=row.target_head if destination != "main" else None,
         )
 
     def perform(self, req, kind, previous):
+        from orchestrail_v2.api.drill190 import check_request
+
+        check_request(self, req, kind, previous)
         if kind == "PUSH":
             return self.service.push_branch(req)
         return self.service.upsert_mr(req, previous=previous)

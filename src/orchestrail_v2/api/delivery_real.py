@@ -129,6 +129,16 @@ def execute(task_id: i.Id, body: types.Execute, w: Tx) -> types.ExecutionResult:
             invalid()
         d = l.delivery(w, key)
         l.unlocked(db, d)
+        from .drill190 import scope
+        from .receipt190 import ReceiptGuard
+
+        git = remote(w)
+        drill = scope(git)
+        if drill and drill.target == "g3-190-2471-receipt" and (
+            not isinstance(git.perform, ReceiptGuard)
+            or git.perform.ids != (drill.task, drill.revision, d.id)
+        ):
+            invalid()
         state(w.task, body.expected_state_version)
         rows = l.rows(db, d)
         if not rows or {a.repo_key for a in rows} != set(d.context["plan"]):
@@ -256,6 +266,17 @@ def reconcile(
         git = remote(w)
         req = l.request(git, d, a)
         at = l.attempt(db, a, "MR") or l.attempt(db, a, "PUSH")
+        from .drill190 import scope
+
+        if scope(git):
+            if getattr(git, "live", False):
+                git.credentials(repo_key, w.actor["id"])
+            if not at or at.effect_key != (
+                req.effect_keys.mr_key if at.effect_type == "MR" else req.effect_keys.push_key
+            ):
+                invalid()
+            if git.head(d.run_id, repo_key, a.target_branch) != a.target_head:
+                invalid()
         outcome = "UNKNOWN_BLOCKED"
         head = None
         try:
@@ -266,6 +287,7 @@ def reconcile(
                 head == a.tested_commit
                 and len(items) == 1
                 and l.exact(items[0], a)
+                and (not scope(git) or items[0]["iid"] > 1)
                 and (
                     not getattr(git, "live", False)
                     or (

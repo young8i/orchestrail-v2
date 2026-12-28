@@ -81,12 +81,17 @@ class BuiltinGitLabDeliveryService:
             )
         return actual_sha
 
-    def fetch_main(self, path, key):
+    def fetch_main(self, path, key, *, target="main"):
+        if target != "main":
+            from orchestrail_v2.api.drill190 import TARGETS
+
+            if target not in TARGETS:
+                raise DeliverySafetyError("invalid isolated target")
         self._run_controlled_git_push(
             worktree_path=str(path),
             remote_url=self._gitlab_base_url + "/" + self.projects[key] + ".git",
             commit_sha="",
-            source_branch="main",
+            source_branch=target,
             repo_key=key,
             fetch=True,
         )
@@ -194,7 +199,7 @@ class BuiltinGitLabDeliveryService:
                             "fetch",
                             "--no-tags",
                             remote_url,
-                            "refs/heads/main:refs/heads/main",
+                            f"refs/heads/{source_branch}:refs/heads/{source_branch}",
                         ]
                         if fetch
                         else ["push", "--porcelain", remote_url, refspec]

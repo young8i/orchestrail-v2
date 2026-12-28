@@ -25,7 +25,7 @@ from orchestrail_v2.persistence.models import (
 )
 
 
-def seed_v2_1_demo_data(session: Session) -> None:
+def seed_v2_1_demo_data(session: Session, *, projects_only=False) -> None:
     """幂等写入两张示例任务，完整覆盖 V2-1 退出条件：
     - 两人各自仅见本人任务与待办；
     - 如实展示多次执行、失败与复测、未改动/仅联调仓库及缺失/隔离证据。
@@ -107,6 +107,9 @@ def seed_v2_1_demo_data(session: Session) -> None:
         for role in names:
             session.add(ProjectRoleRow(user_id=user, project_id="mall-core", role=role))
     session.flush()
+    if projects_only:
+        session.commit()
+        return
     # 王工 TASK-1024（含两次执行：RUN-01 失败重做，RUN-02 首次 A3 失败→自动修复 1/3 复测通过，含隔离证据与仅联调仓库）
     session.add(
         TaskRow(

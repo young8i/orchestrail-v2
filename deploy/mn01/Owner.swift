@@ -11,6 +11,9 @@ final class Owner: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     let view: WKWebView = {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        #if DRILL190
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        #endif
         return WKWebView(frame: .zero, configuration: config)
     }()
 
@@ -21,7 +24,12 @@ final class Owner: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         view.navigationDelegate = self
+        #if DRILL190
+        window.title = "事项 190 · 仅新建草稿"
+        view.load(URLRequest(url: URL(string: "https://127.0.0.1:19444/v2/auth/oidc/start")!))
+        #else
         view.load(URLRequest(url: URL(string: "https://127.0.0.1:19444/")!))
+        #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -47,6 +55,20 @@ final class Owner: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         guard let url = action.request.url, url.scheme == "https", url.host == "127.0.0.1",
               url.user == nil, url.password == nil, [19444,19445].contains(url.port ?? 0),
               action.targetFrame?.isMainFrame == true else { decisionHandler(.cancel); return }
+        #if DRILL190
+        if url.port == 19444 {
+            if url.path == "/" {
+                decisionHandler(.cancel)
+                if url.query == nil {
+                    webView.load(URLRequest(url: URL(string: "https://127.0.0.1:19444/v2/health")!))
+                } else { NSApp.terminate(nil) }
+                return
+            }
+            guard action.request.httpMethod == "GET",
+                  ["/v2/auth/oidc/start", "/v2/auth/oidc/callback", "/v2/health"].contains(url.path)
+            else { decisionHandler(.cancel); return }
+        }
+        #endif
         if url.port == 19445 && url.path.hasPrefix("/presence/") && action.request.httpMethod == "GET" {
             decisionHandler(.cancel)
             let origin = action.sourceFrame.securityOrigin

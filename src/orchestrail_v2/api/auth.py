@@ -365,6 +365,12 @@ def install_auth(app, get_db, oidc=None):
         )
         if not user:
             return denied()
+        if getattr(app.state,"oidc_user190",None) is not None and (
+            user.id!=app.state.oidc_user190 or claims["sub"]!=os.environ["OT190_SUBJECT"]
+            or claims.get("roles")!=["DEVELOPER" if user.id=="wang" else "INDEPENDENT_SECURITY"]
+            or roles(db,dict(id=user.id,org_id=user.org_id),"mall-core")!=claims["roles"]
+        ):
+            return denied()
         if enterprise and not identity.permits(
             claims, user.org_id, roles(db, dict(id=user.id, org_id=user.org_id))
         ):

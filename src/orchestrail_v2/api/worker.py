@@ -50,6 +50,9 @@ async def serve(factory, target):
     from temporalio.exceptions import WorkflowAlreadyStartedError
     from .engine import NODE
 
+    from .drill190 import isolated
+
+    isolated(factory)
     client = await Client.connect(
         target, namespace=os.getenv("ORCHESTRAIL_TEMPORAL_NAMESPACE", "default")
     )

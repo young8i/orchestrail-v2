@@ -60,7 +60,7 @@ def gitlab():
 
     git = LiveGitLab()
     for key in git.projects:
-        if not git.secret(key)[1]:
+        if not git.secret(key)[1] or not git.observer(key):
             raise KeyError("missing injection")
     with git.http:
         try:
@@ -101,7 +101,7 @@ PROBES = {
     "postgres": ("PG16", "DATABASE_URL", postgres),
     "gitlab": (
         "GITLAB_V4",
-        "GITLAB_BASE_URL GITLAB_PROJECTS GITLAB_USERS GITLAB_OBSERVER",
+        "GITLAB_BASE_URL GITLAB_PROJECTS GITLAB_USERS",
         gitlab,
     ),
     "docker": ("DOCKER", "DOCKER_IMAGE", docker),

@@ -60,7 +60,8 @@ def inspect(w, r, x, confirm=False):
         invalid()
     try:
         if lab.snapshot(r.id, d["keys"]) != commits or any(
-            lab.git(lab.tree(r.id, k), "rev-parse", "main") != sha for k, sha in d["heads"].items()
+            lab.git(lab.tree(r.id, k), "rev-parse", e.tracking(d)) != sha
+            for k, sha in d["heads"].items()
         ):
             invalid()
     except (CalledProcessError, OSError, ValueError):
@@ -82,7 +83,9 @@ def inspect(w, r, x, confirm=False):
         or review["refs"][-2:] != [fingerprint(report), fingerprint(d["manual"])]
     ):
         block("INDEPENDENT_REVIEW_INCOMPLETE")
-    if db.scalar(select(m.ArtifactRow.id).filter_by(run_id=r.id, sanitization_status="QUARANTINED")):
+    if db.scalar(
+        select(m.ArtifactRow.id).filter_by(run_id=r.id, sanitization_status="QUARANTINED")
+    ):
         block("QUARANTINE_EVIDENCE_BLOCKED")
     deadlines = [m.utcnow() + timedelta(hours=24)]
     for ac in report["ac_results"]:
@@ -116,14 +119,31 @@ def inspect(w, r, x, confirm=False):
     for g in db.scalars(select(m.RepoWriteGrantRow).filter_by(revision_id=v.id, revoked_at=None)):
         if g.repo_key in changed and not expired(g.expires_at):
             deadlines.append(g.expires_at)
-    if any(a["target_branch"] != "main" for a in json.loads(p.repos_json) if a["repo_key"] in commits):
+    from .drill190 import scope
+
+    drill = scope(db.info.get("pilot"))
+    target = "main"
+    if drill:
+        drill.check(t, r, commits)
+        if v.delivery_mode != "REAL" or d.get("drill_target") != drill.target:
+            invalid()
+        target = drill.target
+        if set(d["heads"]) != set(commits):
+            invalid()
+    elif "drill_target" in d:
+        invalid()
+    configured = [a for a in json.loads(p.repos_json) if a["repo_key"] in commits]
+    if (
+        drill
+        and (len(configured) != len(commits) or {a["repo_key"] for a in configured} != set(commits))
+    ) or any(a.get("target_branch") != target for a in configured):
         invalid()
     rows = [
         dict(
             repo_key=k,
             action_kind="CREATE_MR" if k in changed else "PLANNED_NOOP",
             tested_commit=sha,
-            target_branch="main",
+            target_branch=target,
             frozen_target_head=d["heads"][k],
             has_delivery_permission=True,
         )
@@ -181,7 +201,11 @@ def ensure_decision(db, t, r, data):
     existing = db.scalar(
         select(m.DecisionRow).filter_by(run_id=r.id, decision_type=kind, status="OPEN")
     )
-    if existing and existing.binding_hash == data["binding_hash"] and not expired(existing.expires_at):
+    if (
+        existing
+        and existing.binding_hash == data["binding_hash"]
+        and not expired(existing.expires_at)
+    ):
         data.update(
             preflight_id=existing.target_ref,
             decision_id=existing.id,
@@ -214,7 +238,10 @@ def ensure_decision(db, t, r, data):
 def approve_ready(db, t, p, r, x):
     try:
         worker = SimpleNamespace(db=db, task=t, project=p, actor={"id": t.owner_user_id})
-        if db.info.get("pilot") and db.get(m.TaskRevisionRow, r.revision_id).delivery_mode == "REAL":
+        if (
+            db.info.get("pilot")
+            and db.get(m.TaskRevisionRow, r.revision_id).delivery_mode == "REAL"
+        ):
             from .pilot import prepare
 
             for key, head in x.data["heads"].items():

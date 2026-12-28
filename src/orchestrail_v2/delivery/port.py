@@ -23,6 +23,7 @@ class RepoDeliveryRequest:
     mr_title: str
     mr_description: str
     mode: DeliveryMode = DeliveryMode.REAL
+    frozen_target_head: str | None = None
 
     @property
     def effect_keys(self) -> DeliveryEffectKeys:

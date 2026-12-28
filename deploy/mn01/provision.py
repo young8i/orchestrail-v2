@@ -29,10 +29,10 @@ def save(name, value):
         stream.write(value)
 
 
-def certificates():
+def certificates(label="mn01 isolated pilot 188"):
     now = dt.datetime.now(dt.UTC)
     ca, leaf = (rsa.generate_private_key(public_exponent=65537, key_size=3072) for _ in range(2))
-    authority = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mn01 isolated pilot 188")])
+    authority = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, label)])
     pem = serialization.Encoding.PEM
     for key, root in ((ca, True), (leaf, False)):
         subject = (

@@ -61,9 +61,12 @@ def configure(role):
         ORCHESTRAIL_GITLAB_CA_BUNDLE=str(PILOT / "gitlab/config/ssl/127.0.0.1.crt"),
         ORCHESTRAIL_MN01_ADMIN_CHECK="statistics-403",
     )
-    for name in ("PROJECTS", "USERS", "OBSERVER", "TOKEN_ORDER_API", "TOKEN_SHOP_WEB"):
+    for name in ("PROJECTS", "USERS", "TOKEN_ORDER_API", "TOKEN_SHOP_WEB"):
         key = "ORCHESTRAIL_GITLAB_" + name
         env[key] = read(PILOT / "gitlab/inject" / key)
+    for suffix in ("ORDER_API", "SHOP_WEB"):
+        key = "ORCHESTRAIL_GITLAB_OBSERVER_" + suffix
+        env[key] = read(PILOT / "gitlab/observe-190" / key)
     if role == "api":
         env.update(
             ORCHESTRAIL_OIDC_ISSUER=ISSUER,

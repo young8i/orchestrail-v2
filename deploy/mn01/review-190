@@ -1,0 +1,17 @@
+#!/bin/sh
+# Only an approved review-role supervisor may supply service settings.
+set -eu
+umask 077
+ulimit -c 0
+cd "$(dirname "$0")/../.."
+test "${OT190_ENABLE:-}" = approved
+test "${ORCHESTRAIL_STORAGE_ROLE:-}" = review
+test "${ORCHESTRAIL_ENV:-}" = production
+test "${ORCHESTRAIL_MINIO:-}" = 127.0.0.1:19000
+test -n "${OT190_TASK:-}" && test -n "${OT190_SAMPLE:-}" && test -n "${OT190_REVIEWER:-}"
+test -z "${CLEAN_SECRET_KEY:-}" && test -z "${CLEAN_ACCESS_KEY:-}"
+dir="$PWD/review-190-private"
+mkdir -m 700 "$dir"
+trap 'if [ -S "$dir/review.sock" ]; then unlink "$dir/review.sock"; fi; rmdir "$dir"' EXIT
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/src"
+../release/.venv/bin/python -m uvicorn orchestrail_v2.infra.review190:create --factory --uds "$dir/review.sock" --no-access-log --no-proxy-headers --log-level critical >/dev/null 2>&1
