@@ -2,7 +2,7 @@
 
 [实施状态](../../IMPLEMENTATION_STATE.md) · [产品决策](architecture-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V2-3 API 契约](../architecture/api-contract-v2-3-pilot.md) · [V2-3 实施计划](../plans/v2-3-pilot-delivery-plan.md) · [演练与里程碑](../architecture/verification-plan.md)
 
-**2026-12-27 主人已授权将通过隔离集成验收的 V2-3 Wave 3B 第一步（基线 `61a674f`，按序保留后端 `663f48d` → 前端 `fc9bab8` 合并历史）合入本地 `main`，当前暂停待命等待主人提供内网靶标环境后启动 Wave 3B 第二步真实内网联调与门禁 G3 终审。** 后端锁定 **PostgreSQL 16 + Temporal + MinIO + Docker 沙箱**，前端锁定 **React + TypeScript + Vite**；其中真实 **PostgreSQL 16**（含 Alembic `0001_wave0`~`0004_v2_3_pilot_delivery`）已完成实联验证，`V2-006`、`V2-010`（24h 原版本重启闭环）、`V2-012` 已在 Wave 3A 完成本地真实 bare Git + 进程内 Fake GitLab REST API 协议桩与合并态浏览器复验（`V2-038` 四红线均为 `0`），Wave 3B 第一步已完成受控 GitLab / Docker / MinIO / Temporal / OIDC 代码级适配器、`deploy/` 试点编排栈与一键预检 CLI；**最终技术签核（`V2-006`/`V2-010`/`V2-012` 及真实内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 双桶、独立 Temporal 服务端与企业 OIDC 实联复验）待内网环境接入后在 Wave 3B 第二步完成**。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口、阶段实测留证边界与 Wave 3B 待补证据。
+**2026-12-28 主人已授权将 `mn01` 实联适配与并发修复分支 `young8i/mn01-executor-env`（最终提交 `c16b30e`）通过 `--no-ff` 合入本地 `main`（合并基线 `3ab5dc7`，全量后端测试 185/185 含 SQLite 与 PG 16.16）。** 在 `mn01` 真环境中，七项 `infra.preflight` 全部达到 `READY`（退出码 `0`：PG 16.16 `0001`→`0005`、真实 GitLab CE 19.7.0 `2.77/4 GiB` 无 OOM + 四组实时 D2 权限通过、Docker、RustFS 1.1.0 物理双桶跨桶 `AccessDenied`、Temporal 1.27.2、同机试点 OIDC、离线 AI；`engineer` 企业推理因共享认证文件已按主人决定暂缓），首单真实双仓交付 `order-api !1` / `shop-web !1` 达 `ALL_VERIFIED`（4 次操作 4 个唯一回执、双 `main` 未变、`mall-gateway` 零写入）。**当前暂未签署全范围门禁 G3 通过**，最终技术签核（`V2-006`/`V2-010`/`V2-012`）待立即在 `mn01` 补齐剩余 6 项真环境演练（真实隔离样本、完整审计/日志与 SSE、故障重试与对账、真实 GitLab 原 MR 四分支含他人提交阻塞、观察令牌收窄至项目级只读、`24h` 停服原版重启）后入档。[议题清单](#技术评审议题)列出各项依据、RFC 设计入口、阶段实测留证边界与 Wave 3B 待补证据。
 
 ## 首轮技术架构评审结论
 
@@ -66,8 +66,8 @@
 | 测试修复与独立审查 | [V2-008 独立审查与交付确认的有效性](#v2-008) | [独立审查与交付依据](../architecture/technical-proposal.md#修复计数与独立审查) · [RFC §3.5](../architecture/rfc-core-design.md#35-v2-008-独立审查隔离与交付确认强绑定) | **V2-2/Wave 3A 逻辑/契约实测留证（G2/G3A 签核）**：只读独立审查、人工改动覆盖核验、异议复审、`binding_hash` 强绑定及真实交付 24h 批准过期/目标分支漂移复核均已本地协议桩复验通过；真实内网 GitLab 复验随 Wave 3B 闭环 |
 | 测试服务与证据 | [V2-010 测试服务与原版本重启](#v2-010) | [测试服务与证据](../architecture/technical-proposal.md#测试服务与证据) · [RFC §3.6](../architecture/rfc-core-design.md#36-v2-010-测试服务隔离与原版本重启) | **Wave 3A 本地协议桩复验通过（G3A 签核）· 待 Wave 3B 最终签核**：已完成本地隔离回环服务、`/preview/{lease_id}/*` 本人鉴权反代、24h 停服保留证据、按 `snapshot_manifest_ref` 原版本重启与不可还原 `422 SNAPSHOT_RESTORE_UNAVAILABLE` 阻塞合并态浏览器复验；**边界**：真实 **Docker 守护进程**容器隔离与原版重启留待 Wave 3B 真实内网环境实联后完成最终签核 |
 | 测试服务与证据 | [V2-011 跨轮证据与脱敏](#v2-011) | [证据访问与隔离](../architecture/technical-proposal.md#证据访问与隔离) · [RFC §3.7](../architecture/rfc-core-design.md#37-v2-011-跨轮证据链自动脱敏与隔离原件复查) | **V2-2/Wave 3A 逻辑/契约实测留证（G2/G3A 签核）**：脱敏扫描隔离、普通入口禁显、独立安全员 `no-store`/CSP 复查、替换清理与 90d/365d 留存控制实测通过；**边界**：当前以隔离双目录验证，真实 MinIO 服务端留待 V2-3 Wave 3B 实联 |
-| 真实交付与再交付 | [V2-006 代码托管与远端核对](#v2-006) | [多仓交付如何避免重复写入](../architecture/technical-proposal.md#多仓交付如何避免重复写入) · [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核) | **Wave 3A 本地协议桩复验通过（G3A 签核）· 待 Wave 3B 最终签核**：已完成本地真实 bare Git 非强推 + 进程内 Fake GitLab REST API 逐仓交付、`WRITE_UNKNOWN` 琥珀锁止与只读对账、部分交付补缺/终止、只读合并状态刷新及合并态浏览器全链路复验（`V2-038` 四红线为 `0`）；**边界**：获准试点真实内部 GitLab 靶标仓演练留待 Wave 3B 真实内网环境实联后完成最终签核 |
-| 真实交付与再交付 | [V2-012 再交付与 MR 关联](#v2-012) | [再交付与原 MR](../architecture/technical-proposal.md#再交付与原-mr) · [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机) | **Wave 3A 本地协议桩复验通过（G3A 签核）· 待 Wave 3B 最终签核**：已完成验收退回原版修复与原 MR 四分支（开放更新 / 已合并另建 / 关闭另建不重开 / 含他人提交深红阻塞零覆盖）本地 bare Git + Fake GitLab 与合并态浏览器复验；**边界**：真实内部 GitLab 靶标仓四分支演练留待 Wave 3B 真实内网环境实联后完成最终签核 |
+| 真实交付与再交付 | [V2-006 代码托管与远端核对](#v2-006) | [多仓交付如何避免重复写入](../architecture/technical-proposal.md#多仓交付如何避免重复写入) · [RFC §3.8](../architecture/rfc-core-design.md#38-v2-006-内置受控-git-推送内部-gitlab-适配与远端对账2026-12-25-方向已签核) | **Wave 3A G3A 通过 + `mn01` 首单真实双仓交付 `ALL_VERIFIED` · 待补齐剩余 G3 演练终审**：2026-12-28 已在 `mn01` 真实 GitLab CE 19.7.0 完成四组实时 D2 权限校核与首单真实双仓交付 `order-api !1` / `shop-web !1`（4 次操作 4 个唯一回执、双 `main` 未变、`mall-gateway` 零写入）；**待补**：真实故障重试与对账、观察令牌收窄至项目级只读及完整审计/日志核验后最终签核 |
+| 真实交付与再交付 | [V2-012 再交付与 MR 关联](#v2-012) | [再交付与原 MR](../architecture/technical-proposal.md#再交付与原-mr) · [RFC §3.9](../architecture/rfc-core-design.md#39-v2-012-验收退回再交付与原-mr-关联状态机) | **Wave 3A 本地协议桩复验通过（G3A 签核）· 待 `mn01` 真环境四分支演练终审**：已完成本地 bare Git + Fake GitLab 与合并态浏览器四分支复验；**待补**：在 `mn01` 真实 GitLab CE 19.7.0 补齐原 MR 四分支（含他人提交深红阻塞）实联演练后完成最终签核 |
 
 S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输入和预期。重启、丢失回执、乱序、模板发布等技术实验需另记实际观察。试点初值见[产品决策](architecture-decisions.md#试点默认值)。
 
@@ -310,6 +310,35 @@ S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输�
 - **评审对象与基线**：2026-12-27 · Wave 3B 第一步代码级实联适配器、`deploy/` 试点 Compose + Nginx 编排栈、`python -m orchestrail_v2.infra.preflight` 一键预检 CLI 与前端路由级代码分割优化，合并基线 `61a674f`（按序保留后端 `663f48d` → 前端 `fc9bab8` 合并历史），已按主人授权快进合入本地 `main`。
 - **隔离集成复验结果**：后端 **135/135 passed**（含真实 PostgreSQL 16.16、`deploy/` 静态展开与预检/适配器测试）；前端 **92/92 Vitest passed**（路由级代码分割消除 >500 kB 构建告警，主入口 20.78 kB / 最大包 142.79 kB）、**16/16 契约 E2E + 5/5 合并态真实后端 E2E 全绿**，`V2-038` 四条止损红线维持 `0`。
 - **签核边界与下一步**：本次合入仅代表代码级实联适配器、编排栈与预检入口就绪；**`V2-006`、`V2-010`、`V2-012` 的最终技术签核及真实基础设施（内部 GitLab 靶标仓、Docker 守护进程、真实 MinIO 双桶、独立 Temporal 服务端、企业 OIDC）实联复验均尚未签核**，当前暂停待命，待主人提供内网靶标环境接入后在 **Wave 3B 第二步**完成终审与门禁 G3 入档。
+
+### 2026-12-28 · mn01 七项基础设施实联与首单真实双仓交付留证记录
+
+- **评审对象与基线**：2026-12-28 · Wave 3B 第二步 `mn01` 真环境阶段里程碑，涉及 `V2-002`、`V2-003`、`V2-004`、`V2-005`、`V2-006`、`V2-010`、`V2-011`、`V2-012` 的基础设施实联预检与首单真实双仓交付验证；分支 `young8i/mn01-executor-env`（终提交 `c16b30e5fb84b06bf5e1d7da6df5561158cddc59`）已获主人授权 `--no-ff` 合入本地 `main`（合并基线 `3ab5dc7`）。
+- **验证过程与实测证据**：
+  1. **七项 `infra.preflight` 全部 `READY`（退出码 `0`）**：
+     - **PostgreSQL 16.16**：Alembic 迁移 `0001` → `0005` 全链就绪；
+     - **真实 GitLab CE 19.7.0**：容器稳定运行于 `2.77/4 GiB`（无 OOM），`403` 非管理员能力校核收口生效，四组实时 D2 权限校核全部通过；
+     - **Docker**：真实 Docker 守护进程隔离运行就绪；
+     - **RustFS 1.1.0 物理双桶**（S3 兼容）：合格桶与隔离桶物理分离，实测跨桶读取返回 `AccessDenied`；
+     - **Temporal 1.27.2**：独立 Temporal 服务端与非 root 启动脚本就绪；
+     - **同机试点 OIDC**：`mn01` 环回 HTTPS 仅限本人试点 OIDC 签发服务就绪；
+     - **离线 AI**：默认离线确定性执行器探针 `READY`（`engineer` 企业推理因共享认证文件已按主人决定暂缓）。
+  2. **首单真实双仓交付达 `ALL_VERIFIED`**：
+     - 在 `mn01` 真实 GitLab CE 19.7.0 靶标仓跑通首单双仓交付，成功生成并核实 **`order-api !1`** 与 **`shop-web !1`**，状态达 **`ALL_VERIFIED`**；
+     - 全程共执行 **4 次操作、落账 4 个唯一回执**（逐仓推送与 MR 建/核无重复写入）；
+     - 核对远端分支：**双仓 `main` 均未发生任何变更**（严格遵守 `V2-019` 禁自动合并），仅联调仓 **`mall-gateway` 保持零写入**。
+  3. **全量后端测试全绿**：
+     - 合并基线 `3ab5dc7`（对应分支终提交 `c16b30e`）全量后端测试 **185/185 passed**（覆盖 SQLite 与 PostgreSQL 16.16，含 SQLite 并发初始准入冲突修复及 `mn01` 实联单测）。
+- **如实标注的签核边界（重要 · 暂未签署全范围 G3 通过）**：
+  - 本次留证标志着 `mn01` 七项基础设施实联预检与首单真实双仓正向交付闭环达成阶段里程碑，但**明确暂未签署全范围门禁 G3 通过，亦未对 `V2-006`、`V2-010`、`V2-012` 作出最终技术签核**。
+  - **待立即在 `mn01` 补齐的剩余门禁 G3 真环境演练清单**：
+    1. **真实隔离样本**：在 RustFS 1.1.0 物理双桶上实测敏感样本自动入隔离桶、普通入口禁显、独立安全员 `no-store` 复查替换与物理清理；
+    2. **完整审计/日志与 SSE**：核验全链路 `control_audit`、凭据零泄露脱敏日志及跨进程 SSE 撤权实时遮蔽；
+    3. **故障重试与对账**：在真实靶标仓注入推送/建 MR 响应丢失与中断，实测 `WRITE_UNKNOWN` 琥珀锁止、只读对账与部分交付补缺/终止；
+    4. **真实 GitLab 原 MR 四分支（含他人提交阻塞）**：在真实 GitLab CE 19.7.0 靶标仓逐一演练开放更新、已合并另建、关闭另建不重开及**开放含他人提交深红阻塞且零强推覆盖**；
+    5. **观察令牌收窄至项目级只读**：将只读观察/合并状态刷新所用令牌权限进一步收窄至项目级最小只读权限并复验；
+    6. **`24h` 停服原版重启**：在真实 Docker 守护进程下完成验收服务 `24h` 停服保留证据、按 `snapshot_manifest_ref` 原版本重启与不可还原 `422 SNAPSHOT_RESTORE_UNAVAILABLE` 阻塞演练。
+- **结论与下一步**：2026-12-28 主人已授权将 `c16b30e` 合入本地 `main`（`3ab5dc7`）作为新基线；下一步立即基于 `3ab5dc7` 在 `mn01` 派发并补齐上述 6 项剩余门禁 G3 真环境演练，全部留证且确认 `V2-038` 四条止损红线维持 `0` 后再行签署全范围门禁 G3 与最终技术签核。
 
 ### 建议评审安排
 
