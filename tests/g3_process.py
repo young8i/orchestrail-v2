@@ -62,6 +62,7 @@ def test_disposable():
             """umask 077
           for i in $(seq 100); do [ -f /tmp/start ] && break; sleep .1; done
           initdb -D /tmp/db -U g3 --auth-host=scram-sha-256 --auth-local=peer --pwfile=/tmp/start
+          echo "host postgres g3 samenet scram-sha-256" >> /tmp/db/pg_hba.conf
           rm /tmp/start
           exec postgres -D /tmp/db -h '*' -k /tmp -c shared_buffers=16MB -c max_connections=24""",
         )
