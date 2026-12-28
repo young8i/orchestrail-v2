@@ -496,3 +496,67 @@ def test_discovery(monkeypatch):
     assert pf.check("oidc").status == "READY"
     metadata["issuer"] += "--invalid"
     assert pf.check("oidc").status == "DEGRADED"
+
+
+def test_mn01_denial_is_live_and_scoped(wire, monkeypatch):
+    git = live(wire)
+    principal, observed = wire.routes["user"], wire.routes["users/2"]
+    del principal["is_admin"], observed["is_admin"]
+    with pytest.raises(ValueError, match="unverified GitLab policy"):
+        git.verify("order-api", "wang")
+    configure(monkeypatch, MN01_ADMIN_CHECK="statistics-403")
+    with pytest.raises(ValueError):
+        gitlab.LiveGitLab()
+    git.admin_check = "statistics-403"
+    wire.rules["allow_force_push"] = False
+    calls = []
+    headers = {"x-request-id": "abc", "x-gitlab-meta": '{"correlation_id":"abc"}'}
+    forbidden = {"message": "403 Forbidden"}
+    reply = [403, forbidden, headers]
+
+    def statistics(request):
+        calls.append(request.method)
+        assert request.url.path == "/api/v4/application/statistics"
+        assert request.headers["PRIVATE-TOKEN"] == wire.secret
+        return httpx.Response(reply[0], json=reply[1], headers=reply[2])
+
+    def denied():
+        with pytest.raises(HTTPException) as err:
+            git.credentials("order-api", "wang")
+        assert err.value.status_code == 422
+        assert err.value.detail["code"] == "REAL_DELIVERY_NOT_ENABLED"
+        assert wire.secret not in str(err.value)
+        assert not wire.items and set(calls) <= {"GET"}
+
+    with httpx.Client(transport=httpx.MockTransport(statistics)) as git.http:
+        assert git.credentials("order-api", "wang")
+        for status in (200, 302, 401, 404, 429, 503):
+            reply[0] = status
+            denied()
+        reply[0] = 403
+        for reply[1], reply[2] in (
+            ({"message": "denied by proxy"}, headers),
+            (forbidden, {}),
+            (forbidden, dict(headers, **{"x-request-id": "unrelated"})),
+        ):
+            denied()
+        reply[:] = [403, forbidden, headers]
+        assert git.credentials("order-api", "wang")
+        count = len(calls)
+        for account in (principal, observed):
+            for value in (None, True, 0, "false"):
+                account["is_admin"] = value
+                denied()
+            del account["is_admin"]
+        for target, field, value in (
+            (observed, "id", 7),
+            (wire.rules, "allow_force_push", True),
+            (wire.routes["projects/1/members/all/3"], "access_level", 20),
+            (wire.routes["projects/1/members/all/2"], "access_level", 40),
+            (wire.routes["projects/1/access_tokens/9"], "user_id", 3),
+        ):
+            old = target[field]
+            target[field] = value
+            denied()
+            target[field] = old
+        assert len(calls) == count

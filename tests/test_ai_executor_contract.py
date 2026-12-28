@@ -94,6 +94,7 @@ def gateway(monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         calls = []
         status = 200
+        usage = dict(prompt_tokens=120, completion_tokens=30)
         answer = staticmethod(proposal)
 
         def log_message(self, *args):
@@ -124,7 +125,7 @@ def gateway(monkeypatch):
             self.respond(
                 dict(
                     choices=[dict(message=dict(content=json.dumps(result) if result else "{"))],
-                    usage=dict(prompt_tokens=120, completion_tokens=30),
+                    usage=self.usage,
                 )
             )
 
@@ -441,3 +442,25 @@ def test_manual_review(api, gateway, monkeypatch):
     a.post("operations", action="RETRY")
     a.tick()
     assert detail(api, a.path + "/reviews")[0]["covers_manual_changes"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_unbilled_requires_usage(api, gateway, monkeypatch, missing):
+    monkeypatch.setenv("ORCHESTRAIL_AI_EXECUTOR", "openai_compat")
+    monkeypatch.setenv("ORCHESTRAIL_AI_PRICES", '{"local":[0,0]}')
+    if missing:
+        gateway.usage = None
+        path, _, factory = start(api)
+        outbox.drain(factory)
+        assert len(gateway.calls) == 1
+        with factory() as db:
+            row = db.scalar(select(m.Usage).where(m.Usage.task_id == path.split("/")[-1]))
+            assert row.error_code == port.INVALID and row.status == "PAUSED"
+        return
+    run = Run(api)
+    run.tick(2)
+    run.confirm()
+    view = run.view()
+    assert view["cost_usd"] == "0"
+    assert view["token_usage"]["total_tokens"] == 450
+    assert not view["ai_budget"]["cost_estimated"]

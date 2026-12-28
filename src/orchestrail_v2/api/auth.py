@@ -261,7 +261,7 @@ def install_auth(app, get_db, oidc=None):
             server_metadata_url=identity.settings(),
             client_id=os.environ["ORCHESTRAIL_OIDC_CLIENT_ID"],
             client_secret=os.environ["ORCHESTRAIL_OIDC_CLIENT_SECRET"],
-            client_kwargs={"scope": "openid", "code_challenge_method": "S256"},
+            client_kwargs={"scope": "openid", "code_challenge_method": "S256", **identity.transport()},
         )
     app.state.auth_policy = dict(
         auth_mode="sandbox" if app.state.sandbox else "oidc" if oidc is not None else "oidc_only",

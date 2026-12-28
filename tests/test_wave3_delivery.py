@@ -214,7 +214,7 @@ def advance(p, branch):
     )
 
 
-def test_concurrent(api):
+def concurrent_calls(api):
     a = Pilot(api)
     a.approve()
     body = dict(expected_state_version=a.version(), decision_id=a.decision, **a.binding)
@@ -226,8 +226,65 @@ def test_concurrent(api):
             headers={"X-Actor-Id": "wang", "Idempotency-Key": key},
         )
 
+    return a, call
+
+
+def test_concurrent(api):
+    a, call = concurrent_calls(api)
     with ThreadPoolExecutor(2) as pool:
         responses = list(pool.map(call, ["execute1", "execute2"]))
+    assert_concurrent_result(a, call, responses)
+
+
+@pytest.mark.parametrize("api", ["sqlite"], indirect=True)
+def test_execute_busy_before_authorization(api, monkeypatch):
+    from threading import Event
+    from sqlalchemy import event
+    from orchestrail_v2.api.delivery_real import execute_locks
+
+    a, call = concurrent_calls(api)
+    holding, release = Event(), Event()
+    perform = a.git.perform
+    engine = a.factory.kw["bind"]
+    errors = []
+
+    def pause(*args):
+        if not holding.is_set():
+            holding.set()
+            assert release.wait(30)
+        return perform(*args)
+
+    @event.listens_for(engine, "checkout")
+    def timeout(connection, *_):
+        if holding.is_set() and not release.is_set():
+            connection.execute("PRAGMA busy_timeout=0")
+
+    @event.listens_for(engine, "handle_error")
+    def record(context):
+        errors.append((context.statement, context.original_exception.sqlite_errorname))
+
+    monkeypatch.setattr(a.git, "perform", pause)
+    # Distinct lock stripes let the contender reach SQLite even with randomized hashes.
+    stripes = len(execute_locks)
+    contender = next(
+        key for i in range(256)
+        if hash(key := f"contender-{i}") % stripes != hash("winner") % stripes
+    )
+    with ThreadPoolExecutor(1) as pool:
+        winner = pool.submit(call, "winner")
+        try:
+            assert holding.wait(30)
+            loser = call(contender)
+        finally:
+            release.set()
+        response = winner.result()
+    assert errors == [("BEGIN IMMEDIATE", "SQLITE_BUSY")]
+    assert loser.json()["error"]["code"] == "ACTIVE_RUN_CONFLICT"
+    assert loser.status_code == 409
+    assert_concurrent_result(a, call, [response, loser])
+
+
+def assert_concurrent_result(a, call, responses):
     assert sorted(r.status_code for r in responses) == [200, 409]
     winner = next(r for r in responses if r.status_code == 200)
     key = winner.request.headers["Idempotency-Key"]

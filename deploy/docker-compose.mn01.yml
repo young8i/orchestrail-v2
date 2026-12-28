@@ -1,0 +1,81 @@
+# Independent Desktop rehearsal. Supply service-readable private file mounts.
+name: ot-mn01-9e8760afe0c2
+x-limits: &limits
+  platform: linux/arm64
+  pull_policy: never
+  restart: "no"
+  cpus: 1.0
+  pids_limit: 192
+  security_opt: [no-new-privileges:true]
+  logging: {driver: none}
+  ulimits:
+    core: {soft: 0, hard: 0}
+services:
+  pg:
+    <<: *limits
+    image: postgres:16@sha256:3adddbb168971a92f5e43d7ad6e2f9e3d0e3586788993eae967c653844628537
+    mem_limit: 512m
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/db/password
+      POSTGRES_DB: orchestrail
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - type: bind
+        source: ${INJECT:?}/pg
+        target: /run/db
+        read_only: true
+        bind: {create_host_path: false}
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, orchestrail]
+      interval: 5s
+      retries: 24
+  temporal:
+    <<: *limits
+    image: ot-mn01-temporal:1.27.2-9e8760afe0c2
+    build: {context: ., dockerfile: Temporal.mn01.Dockerfile}
+    mem_limit: 1024m
+    depends_on:
+      pg: {condition: service_healthy}
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_SEEDS: pg
+      GOMEMLIMIT: 700MiB
+    volumes:
+      - type: bind
+        source: ${INJECT:?}/pg
+        target: /run/db
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: [/tmp, /etc/temporal/config:mode=1777]
+    entrypoint: ["/bin/sh", "/temporal-start"]
+    ports: ["127.0.0.1:17233:7233"]
+  minio:
+    <<: *limits
+    image: rustfs/rustfs:1.1.0@sha256:502109e401e377cb4bfb3fd3e2980aebaadbe21fd9db859deb967030107e6af7
+    mem_limit: 768m
+    environment:
+      RUSTFS_CONSOLE_ENABLE: "false"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        export RUSTFS_ACCESS_KEY="$$(cat /run/root/MINIO_ROOT_USER)"
+        export RUSTFS_SECRET_KEY="$$(cat /run/root/MINIO_ROOT_PASSWORD)"
+        test -n "$$RUSTFS_ACCESS_KEY" && test -n "$$RUSTFS_SECRET_KEY" || exit 1
+        exec /etc/rustfs/entrypoint.sh rustfs
+    volumes:
+      - objects:/data
+      - type: bind
+        source: ${INJECT:?}/root
+        target: /run/root
+        read_only: true
+        bind: {create_host_path: false}
+    ports: ["127.0.0.1:19000:9000"]
+networks:
+  default: {driver: bridge}
+volumes:
+  pg:
+  objects:

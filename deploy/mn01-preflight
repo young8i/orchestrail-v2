@@ -1,0 +1,86 @@
+#!/bin/sh
+# Run from the versioned release directory on the isolated mn01 pilot.
+set -eu
+umask 077
+ulimit -c 0
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+pilot=$(cd "$root/../pilot-9e8760afe0c2" && pwd -P)
+exec /usr/bin/env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin \
+    /bin/sh -s "$root" "$pilot" <<'PREFLIGHT'
+set -eu
+root=$1
+pilot=$2
+cd "$root"
+python="$root/../release/.venv/bin/python"
+export PYTHONPATH="$root/src" PYTHONDONTWRITEBYTECODE=1
+export ORCHESTRAIL_MINIO=127.0.0.1:19000 ORCHESTRAIL_MINIO_TLS=false
+export ORCHESTRAIL_TEMPORAL=127.0.0.1:17233 ORCHESTRAIL_TEMPORAL_NAMESPACE=default
+export ORCHESTRAIL_TEMPORAL_TASK_QUEUE=pilot
+export ORCHESTRAIL_DOCKER_IMAGE=sha256:413bab3bc2e1bc14f71d29c71d145ea22d68feec25963f766508908417faec71
+export ORCHESTRAIL_GITLAB_BASE_URL=https://127.0.0.1:19443
+export ORCHESTRAIL_GITLAB_CA_BUNDLE="$pilot/gitlab/config/ssl/127.0.0.1.crt"
+export ORCHESTRAIL_MN01_ADMIN_CHECK=statistics-403
+socket_dir=$(mktemp -d /private/tmp/ot-review.XXXXXXXX)
+export ORCHESTRAIL_REVIEW_SOCKET="$socket_dir/review.sock"
+cleanup() {
+    if [ -n "${pid:-}" ]; then
+        kill "$pid" 2>/dev/null || :
+        wait "$pid" 2>/dev/null || :
+    fi
+    rm -f "$ORCHESTRAIL_REVIEW_SOCKET"
+    rmdir "$socket_dir"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+inject() {
+    file=$1
+    [ ! -L "$file" ] && [ -f "$file" ] && [ "$(stat -f '%u:%Lp' "$file")" = "$(id -u):600" ] || exit 1
+    value=$(cat "$file")
+    [ -n "$value" ] || exit 1
+    if [ "$2" = db_password ]; then
+        db_password=$value
+    else
+        export "$2=$value"
+    fi
+    unset value
+}
+database() {
+    inject "$pilot/inject/$1" db_password
+    export ORCHESTRAIL_DATABASE_URL="postgresql+psycopg://$1:$db_password@127.0.0.1:15432/orchestrail"
+    unset db_password
+}
+(
+    database review
+    export ORCHESTRAIL_STORAGE_ROLE=review
+    for name in QUARANTINE_ACCESS_KEY QUARANTINE_SECRET_KEY; do
+        inject "$pilot/inject/quarantine/$name" "$name"
+    done
+    exec "$python" -m uvicorn orchestrail_v2.infra.review:create --factory --uds "$ORCHESTRAIL_REVIEW_SOCKET"
+) >/dev/null 2>&1 &
+pid=$!
+i=0
+while [ ! -S "$ORCHESTRAIL_REVIEW_SOCKET" ]; do
+    kill -0 "$pid" && [ "$i" -lt 100 ] || exit 1
+    sleep 0.1
+    i=$((i + 1))
+done
+(
+    database probe
+    auth="$pilot/owner-188/private"
+    if [ -d "$auth" ]; then
+        export ORCHESTRAIL_OIDC_ISSUER=https://127.0.0.1:19445
+        export ORCHESTRAIL_OIDC_CLIENT_ID=mn01-control
+        export ORCHESTRAIL_OIDC_CALLBACK_URL=https://127.0.0.1:19444/v2/auth/oidc/callback
+        export ORCHESTRAIL_OIDC_CA_BUNDLE="$auth/ca.pem"
+        inject "$auth/client" ORCHESTRAIL_OIDC_CLIENT_SECRET
+        inject "$auth/state" ORCHESTRAIL_OIDC_STATE_SECRET
+    fi
+    for name in CLEAN_ACCESS_KEY CLEAN_SECRET_KEY; do
+        inject "$pilot/inject/clean/$name" "$name"
+    done
+    for suffix in PROJECTS USERS OBSERVER TOKEN_ORDER_API TOKEN_SHOP_WEB; do
+        inject "$pilot/gitlab/inject/ORCHESTRAIL_GITLAB_$suffix" "ORCHESTRAIL_GITLAB_$suffix"
+    done
+    exec "$python" -m orchestrail_v2.infra.preflight --json
+)
+PREFLIGHT

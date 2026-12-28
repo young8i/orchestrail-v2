@@ -1,6 +1,7 @@
 """Transaction boundary shared by the Wave 1 HTTP handlers and the local consumer."""
 
 import json
+import sqlite3
 from datetime import UTC
 from typing import Annotated
 from uuid import uuid4
@@ -8,6 +9,7 @@ from uuid import uuid4
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 
 from orchestrail_v2.persistence import models as m
 
@@ -168,7 +170,18 @@ class Write:
     def authorize(self, action, task_id, project_id, decision_id):
         db = self.db
         if db.bind.dialect.name == "sqlite":
-            db.execute(text("BEGIN IMMEDIATE"))
+            try:
+                db.execute(text("BEGIN IMMEDIATE"))
+            except OperationalError as exc:
+                # Only the initial execute can lose admission without a durable attempt.
+                # Reauthorization after IN_FLIGHT must retain its original failure semantics.
+                if (
+                    action == "execute"
+                    and self.task is None
+                    and getattr(exc.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY
+                ):
+                    fail(409, "ACTIVE_RUN_CONFLICT")
+                raise
         gate(db, self.org, action == "halt")
         lock_operation(db, self.org, self.key)
         if decision_id:
