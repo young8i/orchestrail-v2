@@ -75,7 +75,7 @@ services:
         bind: {create_host_path: false}
     ports: ["127.0.0.1:19000:9000"]
 networks:
-  default: {internal: true}
+  default: {driver: bridge}
 volumes:
   pg:
   objects:
