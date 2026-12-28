@@ -43,6 +43,9 @@ def portal(binding=None):
             or task == FIRST
             or not user
             or user == "wang"
+            or not re.fullmatch(
+                "ot190-review-[a-f0-9]{32}", os.environ["OT190_SUBJECT"]
+            )
             or os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"] != ORIGIN + RETURN
             or os.environ["ORCHESTRAIL_OIDC_ISSUER"] == "https://127.0.0.1:19445"
         ):
@@ -53,6 +56,10 @@ def portal(binding=None):
             with factory() as db:
                 yield db
 
+        from orchestrail_v2.infra.identity import loopback190
+
+        loopback190("review", ROOT)
+        app.state.oidc_user190 = user
         auth.install_auth(app, get_db)
         if app.state.auth_policy["auth_mode"] != "oidc":
             raise ValueError("independent OIDC required")
@@ -120,7 +127,16 @@ def portal(binding=None):
         token = request.cookies.get(auth.COOKIE)
         with factory() as db:
             actor = auth.authenticate(db, token, sandbox=False)
-            if actor["id"] != user:
+            from orchestrail_v2.persistence import models as m
+
+            u = db.get(m.UserRow, user)
+            if (
+                actor["id"] != user
+                or not u
+                or u.oidc_subject != os.environ["OT190_SUBJECT"]
+                or u.oidc_issuer != os.environ["ORCHESTRAIL_OIDC_ISSUER"]
+                or auth.roles(db, actor, "mall-core") != ["INDEPENDENT_SECURITY"]
+            ):
                 return denied(403)
         with httpx.Client(
             transport=httpx.HTTPTransport(
@@ -168,7 +184,9 @@ def configured():
     from sqlalchemy.engine import make_url
     from orchestrail_v2.api.drill190 import endpoint
 
-    if not endpoint(make_url(os.environ["ORCHESTRAIL_DATABASE_URL"]), "g3-190-2471-receipt"):
+    if not endpoint(
+        make_url(os.environ["ORCHESTRAIL_DATABASE_URL"]), "g3-190-2471-receipt"
+    ):
         raise ValueError("wrong review database")
     factory = sessionmaker(
         create_engine(os.environ["ORCHESTRAIL_DATABASE_URL"], pool_pre_ping=True)
@@ -194,7 +212,8 @@ def configured():
             and a.sanitization_status == "QUARANTINED"
             and a.storage_bucket == "evidence-quarantine"
             and u.oidc_subject
-            and u.oidc_subject != "mn01-pilot-wang"
+            and u.oidc_subject == os.environ["OT190_SUBJECT"]
+            and u.oidc_subject.startswith("ot190-review-")
             and u.oidc_issuer == os.environ["ORCHESTRAIL_OIDC_ISSUER"]
             and auth.roles(db, dict(id=user, org_id=u.org_id), "mall-core")
             == ["INDEPENDENT_SECURITY"]

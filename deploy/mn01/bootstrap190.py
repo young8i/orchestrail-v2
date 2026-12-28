@@ -269,13 +269,23 @@ def configured():
     from urllib.parse import urlsplit
 
     issuer = urlsplit(os.environ["ORCHESTRAIL_OIDC_ISSUER"])
-    host = (PRIVATE / "issuer-host").read_text()
+    local = issuer.hostname == "127.0.0.1"
+    if local:
+        from orchestrail_v2.infra.identity import loopback190
+
+        loopback190("owner", ROOT)
+    host = "" if local else (PRIVATE / "issuer-host").read_text()
     url = os.environ["ORCHESTRAIL_DATABASE_URL"]
     if (
-        not re.fullmatch("[a-z0-9][a-z0-9.-]+[.][a-z]+", host)
-        or ".." in host
-        or issuer.hostname != host
-        or (issuer.port or 443) != 443
+        (
+            not local
+            and (
+                not re.fullmatch("[a-z0-9][a-z0-9.-]+[.][a-z]+", host)
+                or ".." in host
+                or issuer.hostname != host
+                or (issuer.port or 443) != 443
+            )
+        )
         or make_url(url).username != "ot190_api"
         or not drill190.endpoint(make_url(url), TARGET)
         or os.environ["ORCHESTRAIL_ENV"] != "production"
@@ -297,6 +307,10 @@ def configured():
     from orchestrail_v2.api.app import create_app
 
     api = create_app(url, env="production", allow_sandbox_auth=False)
+    if local:
+        if not re.fullmatch("ot190-owner-[a-f0-9]{32}", os.environ["OT190_SUBJECT"]):
+            raise ValueError("owner registration required")
+        api.state.oidc_user190 = "wang"
     if api.state.execution:
         from orchestrail_v2.ai.port import mode
 

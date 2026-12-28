@@ -28,9 +28,20 @@ def check(value):
         raise HTTPException(400, "invalid_request")
 
 
-def create(client_secret, device_key):
+def create(client_secret, device_key, *, registration=None):
+    issuer, client, callback, subject, org, role = registration or (
+        ISSUER,
+        CLIENT,
+        CALLBACK,
+        SUBJECT,
+        "org-mn01",
+        "DEVELOPER",
+    )
+    label = "独立安全员" if role == "INDEPENDENT_SECURITY" else "wang（开发者）"
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    signing = RSAKey.generate_key(2048, parameters={"kid": secrets.token_hex(16), "use": "sig"})
+    signing = RSAKey.generate_key(
+        2048, parameters={"kid": secrets.token_hex(16), "use": "sig"}
+    )
     waiting, codes = {}, {}
 
     def store(entries, value, ttl):
@@ -50,8 +61,17 @@ def create(client_secret, device_key):
 
     @app.middleware("http")
     async def protect(request, call_next):
-        if request.headers.get("host") != "127.0.0.1:19445" or request.url.scheme != "https":
-            return HTMLResponse("", status_code=400)
+        if (
+            request.headers.getlist("host") != [issuer.removeprefix("https://")]
+            or request.url.scheme != "https"
+            or request.scope["raw_path"] != request.url.path.encode()
+            or (request.url.query and request.url.path != "/authorize")
+            or len(request.headers.getlist("authorization")) > 1
+            or len(request.headers.getlist("x-mn01-presence")) > 1
+        ):
+            return HTMLResponse(
+                "", status_code=400, headers={"Cache-Control": "no-store"}
+            )
         result = await call_next(request)
         result.headers.update(
             {
@@ -65,10 +85,10 @@ def create(client_secret, device_key):
     @app.get("/.well-known/openid-configuration")
     async def discovery():
         return dict(
-            issuer=ISSUER,
-            authorization_endpoint=ISSUER + "/authorize",
-            token_endpoint=ISSUER + "/token",
-            jwks_uri=ISSUER + "/keys",
+            issuer=issuer,
+            authorization_endpoint=issuer + "/authorize",
+            token_endpoint=issuer + "/token",
+            jwks_uri=issuer + "/keys",
             response_types_supported=["code"],
             subject_types_supported=["public"],
             id_token_signing_alg_values_supported=["RS256"],
@@ -76,7 +96,16 @@ def create(client_secret, device_key):
             grant_types_supported=["authorization_code"],
             code_challenge_methods_supported=["S256"],
             token_endpoint_auth_methods_supported=["client_secret_basic"],
-            claims_supported=["iss", "sub", "aud", "iat", "exp", "nonce", "org_id", "roles"],
+            claims_supported=[
+                "iss",
+                "sub",
+                "aud",
+                "iat",
+                "exp",
+                "nonce",
+                "org_id",
+                "roles",
+            ],
         )
 
     @app.get("/keys")
@@ -87,8 +116,8 @@ def create(client_secret, device_key):
     async def authorize(request: Request):
         q = request.query_params
         expected = dict(
-            client_id=CLIENT,
-            redirect_uri=CALLBACK,
+            client_id=client,
+            redirect_uri=callback,
             scope="openid",
             response_type="code",
             code_challenge_method="S256",
@@ -96,11 +125,16 @@ def create(client_secret, device_key):
         check(len(q.multi_items()) == len(q))
         check(set(q) == set(expected) | {"state", "nonce", "code_challenge"})
         check(all(q[k] == v for k, v in expected.items()))
-        check(all(re.fullmatch(r"[A-Za-z0-9._~-]{16,128}", q[k]) for k in ("state", "nonce")))
+        check(
+            all(
+                re.fullmatch(r"[A-Za-z0-9._~-]{16,128}", q[k])
+                for k in ("state", "nonce")
+            )
+        )
         check(re.fullmatch(r"[A-Za-z0-9_-]{43}", q["code_challenge"]))
         challenge = store(waiting, dict(q), 180)
         return HTMLResponse(f"""<!doctype html><meta charset=utf-8><title>mn01 试点登记</title>
-        <h2>本人登记与登录</h2><p>仅限本机负责人 · mall-core · wang（开发者）</p>
+        <h2>本人登记与登录</h2><p>仅限本机 · mall-core · {label}</p>
         <p>请核对身份。继续将使用 macOS 本机身份验证，不会批准交付。</p>
         <a href="/presence/{challenge}">验证本人并登录</a><p>此请求 3 分钟有效。过期后请重新打开试点窗口。</p>""")
 
@@ -121,11 +155,15 @@ def create(client_secret, device_key):
             raise HTTPException(403, "owner_required") from None
         q = consume(waiting, challenge)
         code = store(codes, q, 60)
-        return RedirectResponse(CALLBACK + "?" + urlencode(dict(code=code, state=q["state"])), 303)
+        return RedirectResponse(
+            callback + "?" + urlencode(dict(code=code, state=q["state"])), 303
+        )
 
     @app.post("/token")
     async def token(request: Request):
-        auth = "Basic " + base64.b64encode(f"{CLIENT}:{client_secret}".encode()).decode()
+        auth = (
+            "Basic " + base64.b64encode(f"{client}:{client_secret}".encode()).decode()
+        )
         supplied = request.headers.get("authorization", "")
         if not supplied.isascii() or not hmac.compare_digest(supplied, auth):
             raise HTTPException(401, "invalid_client")
@@ -141,21 +179,23 @@ def create(client_secret, device_key):
             len(pairs) == len(f)
             and set(f) == {"grant_type", "code", "code_verifier", "redirect_uri"}
         )
-        check(f["grant_type"] == "authorization_code" and f["redirect_uri"] == CALLBACK)
+        check(f["grant_type"] == "authorization_code" and f["redirect_uri"] == callback)
         check(re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", f["code_verifier"]))
         q = consume(codes, f["code"])
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(f["code_verifier"].encode()).digest())
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(f["code_verifier"].encode()).digest()
+        )
         check(hmac.compare_digest(challenge.rstrip(b"=").decode(), q["code_challenge"]))
         now = int(time.time())
         claims = dict(
-            iss=ISSUER,
-            aud=CLIENT,
-            sub=SUBJECT,
+            iss=issuer,
+            aud=client,
+            sub=subject,
             nonce=q["nonce"],
             iat=now,
             exp=now + 120,
-            org_id="org-mn01",
-            roles=["DEVELOPER"],
+            org_id=org,
+            roles=[role],
         )
         signed = jwt.encode({"alg": "RS256", "kid": signing.kid}, claims, signing)
         return dict(
