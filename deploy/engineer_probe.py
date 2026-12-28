@@ -10,6 +10,18 @@ import time
 import httpx
 
 
+POLICY = {
+    "plugin": [],
+    "mcp": {},
+    "memory": {"enabled": False},
+    "hooks": {"enabled": False},
+    "chromeDefaultEnabled": False,
+    "browserDefaultEnabled": False,
+    "permission": {"*": "deny"},
+    "tools": {"*": False},
+}
+
+
 def require(ok):
     if not ok:
         raise ValueError("unverified engineer policy")
@@ -28,6 +40,8 @@ def inspect(client, root):
     def get(path):
         return client.get(path).raise_for_status().json()
 
+    config = get("/config")
+    require(all(config.get(k) == v for k, v in POLICY.items()))
     require(get("/session") == [] and get("/mcp") == {})
     require(get("/plugin/installed") == {"plugins": []})
     (agent,) = [a for a in get("/agent") if a["name"] == "ot-review"]
@@ -37,17 +51,27 @@ def inspect(client, root):
     sid = session["id"]
     require(re.fullmatch(r"ses_[a-zA-Z0-9]+", sid) and "parentID" not in session)
     require(session["directory"] == str(root) and session["permission"] == deny)
+    current = get(f"/session/{sid}")
+    require(current["id"] == sid and current["permission"] == deny)
+    require(current["directory"] == str(root) and not current.get("parentID"))
     require(get(f"/session/{sid}/message") == [])
     tools = get("/experimental/tool?provider=engineer_local_h200&model=DeepSeek-Flash")
     require(isinstance(tools, list))
     # This endpoint lists model tools. It cannot attest the session's callable set.
-    return {"fresh_session": True, "deny_tail": True, "model_tools": len(tools)}
+    return {
+        "fresh_session": True,
+        "deny_tail": True,
+        "global_tools_disabled": True,
+        "model_tools": len(tools),
+        "provider_connected": "engineer_local_h200" in get("/provider")["connected"],
+    }
 
 
 def probe():
     binary = Path.home() / ".engineer/bin/engineer"
     with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve(), prefix="ot-engineer-") as tmp:
         root = Path(tmp)
+        (root / "engineer.json").write_text(json.dumps(POLICY))
         agents = root / ".engineer/agents"
         agents.mkdir(parents=True)
         (agents / "ot-review.md").write_text(f"""---

@@ -27,6 +27,9 @@ def test_probe_rejects_merged_policy_and_reused_state(tmp_path):
     )
     session = dict(id="ses_123", directory=str(tmp_path), permission=deny)
     routes = {
+        "/config": probe["POLICY"].copy(),
+        "/provider": {"connected": []},
+        "/session/ses_123": session.copy(),
         "/agent": [agent],
         "/session": [],
         "/session/ses_123/message": [],
@@ -44,9 +47,15 @@ def test_probe_rejects_merged_policy_and_reused_state(tmp_path):
     with httpx.Client(
         base_url="http://127.0.0.1", transport=httpx.MockTransport(respond)
     ) as client:
-        assert probe["inspect"](client, tmp_path)["model_tools"] == 1
+        result = probe["inspect"](client, tmp_path)
+        assert result["model_tools"] == 1 and result["global_tools_disabled"]
+        assert not result["provider_connected"]
         for obj, key, value in (
             (agent, "permission", deny + [dict(deny[-1], action="allow")]),
+            (routes["/config"], "hooks", {"enabled": True}),
+            (routes["/config"], "memory", {"enabled": True}),
+            (routes["/config"], "tools", {"*": False, "read": True}),
+            (routes["/session/ses_123"], "permission", []),
             (routes, "/session", [session]),
             (routes, "/mcp", {"shell": {}}),
             (routes, "/plugin/installed", {"plugins": ["custom"]}),
