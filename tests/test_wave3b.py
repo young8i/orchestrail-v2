@@ -560,3 +560,23 @@ def test_mn01_denial_is_live_and_scoped(wire, monkeypatch):
             denied()
             target[field] = old
         assert len(calls) == count
+
+
+def test_project_observer_pair(wire, monkeypatch):
+    client = gitlab.LiveGitLab()
+    client.projects["shop-web"] = {}
+    prefix = "ORCHESTRAIL_GITLAB_OBSERVER"
+    first, second = secrets.token_hex(), secrets.token_hex()
+    monkeypatch.setenv(prefix + "_ORDER_API", first)
+    with pytest.raises(ValueError):
+        client.observer("order-api")
+    monkeypatch.delenv(prefix)
+    with pytest.raises(KeyError):
+        client.observer("order-api")
+    monkeypatch.setenv(prefix + "_SHOP_WEB", first)
+    with pytest.raises(ValueError):
+        client.observer("shop-web")
+    monkeypatch.setenv(prefix + "_SHOP_WEB", second)
+    assert client.observer("order-api") == first
+    assert client.observer("shop-web") == second
+    client.http.close()

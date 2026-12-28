@@ -83,8 +83,19 @@ class LiveGitLab:
     def secret(self, key):
         return "oauth2", os.environ["ORCHESTRAIL_GITLAB_TOKEN_" + key.upper().replace("-", "_")]
 
+    def observer(self, key):
+        prefix = "ORCHESTRAIL_GITLAB_OBSERVER"
+        require(key in self.projects)
+        slots = {k: prefix + "_" + k.upper().replace("-", "_") for k in lab.FILES}
+        if not any(name in os.environ for name in slots.values()):
+            return os.environ[prefix]
+        require(prefix not in os.environ and set(self.projects) == set(slots))
+        values = {k: os.environ[name] for k, name in slots.items()}
+        require(all(values.values()) and len(set(values.values())) == len(slots))
+        return values[key]
+
     def get(self, key, path, observer=False):
-        token = os.environ["ORCHESTRAIL_GITLAB_OBSERVER"] if observer else self.secret(key)[1]
+        token = self.observer(key) if observer else self.secret(key)[1]
         require(
             bool(token)
             and token.isascii()
@@ -127,6 +138,19 @@ class LiveGitLab:
             and not observer.get("granular_scopes")
             and observer["user_id"] != p["bot"]
         )
+        if "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ:
+            # Scope alone cannot establish that this bot belongs to this project.
+            own = read("/access_tokens/" + str(observer["id"]))
+            require(
+                own["id"] == observer["id"]
+                and own["user_id"] == observer["user_id"]
+                and own["access_level"] == 40
+                and own["scopes"] == ["read_api"]
+                and own["active"] is True
+                and own["revoked"] is False
+                and not own.get("granular_scopes")
+                and own["user_id"] not in self.users.values()
+            )
         me = self.get(key, "personal_access_tokens/self")
         bound = read("/access_tokens/" + str(p["token_id"]))
         for token in (me, bound):

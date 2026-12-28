@@ -78,8 +78,12 @@ done
     for name in CLEAN_ACCESS_KEY CLEAN_SECRET_KEY; do
         inject "$pilot/inject/clean/$name" "$name"
     done
-    for suffix in PROJECTS USERS OBSERVER TOKEN_ORDER_API TOKEN_SHOP_WEB; do
+    for suffix in PROJECTS USERS TOKEN_ORDER_API TOKEN_SHOP_WEB; do
         inject "$pilot/gitlab/inject/ORCHESTRAIL_GITLAB_$suffix" "ORCHESTRAIL_GITLAB_$suffix"
+    done
+    for suffix in ORDER_API SHOP_WEB; do
+        name="ORCHESTRAIL_GITLAB_OBSERVER_$suffix"
+        inject "$pilot/gitlab/observe-190/$name" "$name"
     done
     exec "$python" -m orchestrail_v2.infra.preflight --json
 )
