@@ -66,6 +66,12 @@ def bind(db, t, r, c, p):
             heads={},
         ),
     )
+    from .drill190 import scope
+
+    drill = scope(db.info.get("pilot"))
+    if drill:
+        drill.check(t, r, keys)
+        x.data["drill_target"] = drill.target
     db.add(x)
     if drift(r, x.data, p):
         baseline_block(db, t, r, x, p, "DEVELOP")
@@ -120,9 +126,19 @@ def actions(x):
     }.get(x.phase, [])
 
 
+def tracking(data):
+    from .drill190 import TARGETS
+
+    name = data.get("drill_target")
+    if "drill_target" in data and name not in TARGETS:
+        fail(409, "APPROVAL_BINDING_INVALIDATED")
+    return name or "main"
+
+
 def drift(r, d, p):
     return repos(p) != d["baselines"] or any(
-        lab.git(lab.tree(r.id, k), "rev-parse", "main") != head for k, head in d["heads"].items()
+        lab.git(lab.tree(r.id, k), "rev-parse", tracking(d)) != head
+        for k, head in d["heads"].items()
     )
 
 
@@ -136,7 +152,9 @@ def baseline_block(db, t, r, x, p, resume):
         assessment="目标变化，影响未知，请核对后确认或重新规划",
         old=old,
         new=new,
-        new_heads={k: lab.git(lab.tree(r.id, k), "rev-parse", "main") for k in x.data["heads"]},
+        new_heads={
+            k: lab.git(lab.tree(r.id, k), "rev-parse", tracking(x.data)) for k in x.data["heads"]
+        },
     )
     transition(db, t, x, "IMPACT_PENDING", impact=item, resume=resume)
 
@@ -215,9 +233,9 @@ def implement(db, t, p, r, x, v, token, patches):
         if fixing and d.get("repair_heads"):
             head = d["repair_heads"][key]
             if head != heads[key]:
-                lab.git(path, "update-ref", "refs/heads/main", head, heads[key])
+                lab.git(path, "update-ref", "refs/heads/" + tracking(d), head, heads[key])
                 heads[key] = head
-        heads.setdefault(key, lab.git(path, "rev-parse", "main"))
+        heads.setdefault(key, lab.git(path, "rev-parse", tracking(d)))
         file = path / lab.FILES[key]
         if key in patches:
             data = patches[key].encode()
@@ -437,6 +455,11 @@ def finish_review(db, t, p, r, x, v, review):
 
 
 def pending(factory):
+    from . import drill190
+
+    drill = drill190.isolated(factory)
+    if drill:
+        return drill190.pending(factory, drill)
     heartbeat(factory)
     with factory.begin() as db:
         from .evidence import purge_replaced
@@ -466,6 +489,11 @@ def pending(factory):
 
 def advance(factory, item):
     from .outbox import dispatch, LOCAL
+    from . import drill190
+
+    drill = drill190.isolated(factory)
+    if drill and item not in drill190.pending(factory, drill):
+        return
 
     try:
         if "command" in item:

@@ -98,7 +98,12 @@ class LocalGitLab:
             p.rename(path)
 
     def request(self, run, row, branch):
+        from orchestrail_v2.api.drill190 import target
+
         k = row.repo_key
+        destination = target(self)
+        if row.target_branch != destination:
+            raise ValueError("target mismatch")
         return RepoDeliveryRequest(
             row.delivery_id,
             row.task_id,
@@ -108,10 +113,11 @@ class LocalGitLab:
             str(self.bare(run, k)),
             run + "/" + k,
             branch,
-            "main",
+            destination,
             row.tested_commit,
             "Pilot " + k,
             "Tested " + row.tested_commit + " previous " + (row.previous_mr_ref or ""),
+            frozen_target_head=row.target_head if destination != "main" else None,
         )
 
     def head(self, run, key, branch):
@@ -138,7 +144,9 @@ class LocalGitLab:
                 return None
 
         if route == "members":
-            return httpx.Response(200, json={"can_push": (tail[-1], key, "write") not in self.denied})
+            return httpx.Response(
+                200, json={"can_push": (tail[-1], key, "write") not in self.denied}
+            )
         if route == "repository" and tail[0] == "compare":
             import re
 
@@ -165,7 +173,9 @@ class LocalGitLab:
         if req.method == "GET":
             if not tail:
                 return httpx.Response(200, json=selected)
-            return httpx.Response(200, json=selected[0]) if len(selected) == 1 else httpx.Response(404)
+            return (
+                httpx.Response(200, json=selected[0]) if len(selected) == 1 else httpx.Response(404)
+            )
         fault = self.faults.pop((key, "MR"), None)
         if fault == "before":
             raise httpx.ReadTimeout("timeout")
@@ -193,6 +203,9 @@ class LocalGitLab:
         return httpx.Response(200, json=item)
 
     def perform(self, req, kind, previous):
+        from orchestrail_v2.api.drill190 import check_request
+
+        check_request(self, req, kind, previous)
         if kind == "PUSH":
             fault = self.faults.pop((req.repo_key, kind), None)
             if fault == "before":

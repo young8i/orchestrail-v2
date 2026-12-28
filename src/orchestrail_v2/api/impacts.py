@@ -33,9 +33,7 @@ class Choice(i.Expected):
 @router.post("/tasks/{task_id}/impacts")
 def impact(task_id: i.Id, body: Impact, w: Tx) -> wire.StepResult:
     def apply():
-        r, x = current(
-            w, body, "DEVELOP", "TEST", "FIX", "REVIEW", "PREFLIGHT", "BASELINE_CHANGED"
-        )
+        r, x = current(w, body, "DEVELOP", "TEST", "FIX", "REVIEW", "PREFLIGHT", "BASELINE_CHANGED")
         if body.kind == "ADD_REPO" and (
             body.repo_key not in repos(w.project)
             or body.repo_key not in lab.FILES
@@ -71,16 +69,11 @@ def impact(task_id: i.Id, body: Impact, w: Tx) -> wire.StepResult:
 
 
 @router.post("/tasks/{task_id}/impacts/{impact_id}/resolve")
-def resolve_impact(
-    task_id: i.Id, impact_id: i.Id, body: Choice, w: Tx
-) -> wire.StepResult:
+def resolve_impact(task_id: i.Id, impact_id: i.Id, body: Choice, w: Tx) -> wire.StepResult:
     def apply():
         r, x = current(w, body, "IMPACT_PENDING")
         item = x.data["impact"]
-        if (
-            item["id"] != impact_id
-            or item["todo_version"] != body.expected_todo_version
-        ):
+        if item["id"] != impact_id or item["todo_version"] != body.expected_todo_version:
             fail(409, "STALE_TODO_VERSION")
         d = w.db.get(m.DecisionRow, impact_id, with_for_update=True)
         apply_choice(w, r, x, d, body.choice)
@@ -98,6 +91,8 @@ def apply_choice(w, r, x, d, choice):
         or d.run_id != r.id
         or d.binding_hash != fingerprint(item)
     ):
+        invalid()
+    if "drill_target" in x.data and item["kind"] in ("ADD_REPO", "BASELINE_CHANGED"):
         invalid()
     if item.get("new_heads") and any(
         lab.git(lab.tree(r.id, k), "rev-parse", "main") != sha
@@ -119,19 +114,14 @@ def apply_choice(w, r, x, d, choice):
             repos(w.project).get(k) != v for k, v in x.data["baselines"].items()
         ):
             invalid()
-        changes.update(
-            keys=[*x.data["keys"], item["repo_key"]], baselines=repos(w.project)
-        )
+        changes.update(keys=[*x.data["keys"], item["repo_key"]], baselines=repos(w.project))
         phase = "DEVELOP"
     elif item["kind"] == "BASELINE_CHANGED":
         if choice != "ACCEPT" or item.get("new", repos(w.project)) != repos(w.project):
             invalid()
         changes.update(
             baselines=repos(w.project),
-            heads={
-                k: lab.git(lab.tree(r.id, k), "rev-parse", "main")
-                for k in x.data["heads"]
-            },
+            heads={k: lab.git(lab.tree(r.id, k), "rev-parse", "main") for k in x.data["heads"]},
         )
         phase = "TEST" if x.data["commits"] else "DEVELOP"
     e.transition(
@@ -171,8 +161,7 @@ def resolve_blocked(w, r, d, body):
     elif item["kind"] == "BASELINE_CHANGED":
         if (
             payload.sync_strategy != body.action
-            or payload.confirmed_extra_tests
-            != ctx["baseline_impact"]["affected_testcases"]
+            or payload.confirmed_extra_tests != ctx["baseline_impact"]["affected_testcases"]
         ):
             invalid()
         choice = "ACCEPT" if body.action == "CONFIRM_ADJUSTMENT" else "REPLAN"

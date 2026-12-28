@@ -254,18 +254,24 @@ class LiveGitLab:
         require(key in self.projects)
 
     def prepare(self, run, key, user):
+        from orchestrail_v2.api.drill190 import scope, target
+
+        drill = scope(self)
+        if drill:
+            require(run == drill.run and user == "wang" and key in lab.FILES)
+        destination = target(self)
         self.credentials(key, user)
         path = lab.tree(run, key)
         if not path.exists():
             base = path.with_name(key + ".base")
             base.mkdir(parents=True, exist_ok=True)
             lab.git(base, "init", "-b", "bootstrap")
-            self.service.fetch_main(base, key)
+            self.service.fetch_main(base, key, target=destination)
             require(
-                lab.git(base, "ls-tree", "main").startswith("100644 blob ")
-                and lab.git(base, "ls-tree", "--name-only", "main") == lab.FILES[key]
+                lab.git(base, "ls-tree", destination).startswith("100644 blob ")
+                and lab.git(base, "ls-tree", "--name-only", destination) == lab.FILES[key]
             )
-            lab.git(base, "worktree", "add", "--detach", str(path), "main")
+            lab.git(base, "worktree", "add", "--detach", str(path), destination)
         return path
 
     def head(self, run, key, branch):
@@ -277,7 +283,12 @@ class LiveGitLab:
         )
 
     def request(self, run, row, branch):
+        from orchestrail_v2.api.drill190 import target
+
         k = row.repo_key
+        destination = target(self)
+        if row.target_branch != destination:
+            raise ValueError("target mismatch")
         path = self.projects[k]["path"]
         return RepoDeliveryRequest(
             row.delivery_id,
@@ -288,13 +299,17 @@ class LiveGitLab:
             self.base + "/" + path + ".git",
             path,
             branch,
-            "main",
+            destination,
             row.tested_commit,
             "Pilot " + k,
             "Tested " + row.tested_commit + " previous " + (row.previous_mr_ref or ""),
+            frozen_target_head=row.target_head if destination != "main" else None,
         )
 
     def perform(self, req, kind, previous):
+        from orchestrail_v2.api.drill190 import check_request
+
+        check_request(self, req, kind, previous)
         if kind == "PUSH":
             return self.service.push_branch(req)
         return self.service.upsert_mr(req, previous=previous)

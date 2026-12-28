@@ -169,6 +169,7 @@ def restart(task_id: i.Id, body: types.Restart, w: Tx) -> types.Restarted:
 def repair(db, t, r, x, d, git):
     heads = dict(x.data["heads"])
     if d:
+        l.check_scope(db, git, d)
         for a in l.rows(db, d):
             if not a.mr_ref:
                 continue
@@ -176,7 +177,19 @@ def repair(db, t, r, x, d, git):
                 observed = git.service.fetch_mr_observation(
                     r.id + "/" + a.repo_key, int(a.mr_ref[1:]), repo_key=a.repo_key
                 )
-                head = git.head(r.id, a.repo_key, "main")
+                if "drill_target" in x.data:
+                    from .pilot import candidates
+
+                    items = candidates(
+                        git, r.id, a.repo_key, d.context["plan"][a.repo_key]["source_branch"]
+                    )
+                    if (
+                        len(items) != 1
+                        or f"!{items[0]['iid']}" != a.mr_ref
+                        or items[0]["state"].upper() != observed["merge_state"]
+                    ):
+                        raise ValueError("MR drift")
+                head = git.head(r.id, a.repo_key, a.target_branch)
             except Exception:
                 fail(
                     409,

@@ -18,7 +18,7 @@ def rows(db, d):
 
 
 def delivery(w, key, live=True):
-    remote(w)
+    git = remote(w)
     d = w.db.get(m.DeliveryRow, key)
     if not d or d.mode != "REAL" or not d.context:
         fail(404)
@@ -31,7 +31,57 @@ def delivery(w, key, live=True):
         or w.db.get(m.Execution, run.id).data.get("delivery") != d.id
     ):
         invalid()
+    check_scope(w.db, git, d)
     return d
+
+
+def check_scope(db, git, d):
+    from .drill190 import scope, REPOS
+
+    drill = scope(git)
+    plan = (d.context or {}).get("plan")
+    if not isinstance(plan, dict) or not all(isinstance(item, dict) for item in plan.values()):
+        invalid()
+    if not drill:
+        if any(p.get("target_branch") != "main" for p in plan.values()):
+            invalid()
+        return
+    r = db.get(m.TaskRunRow, d.run_id)
+    if (
+        not r
+        or not d.context.get("base")
+        or not db.get(m.Execution, r.id)
+        or git is not db.info.get("pilot")
+    ):
+        invalid()
+    drill.check(db.get(m.TaskRow, r.task_id), r, plan)
+    bound = rows(db, d)
+    decision = db.get(m.DecisionRow, d.decision_id)
+    if (
+        db.get(m.Execution, r.id).data.get("drill_target") != drill.target
+        or len(bound) != 2
+        or {a.repo_key for a in bound} != REPOS
+        or not decision
+        or decision.task_id != drill.task
+        or decision.run_id != drill.run
+        or decision.revision_id != drill.revision
+        or decision.binding_hash != d.binding_hash
+        or decision.owner_user_id != "wang"
+        or decision.decision_type != "DELIVERY_CONFIRM_REAL"
+        or decision.status != "RESOLVED"
+        or not decision.resolution
+        or decision.resolution.get("delivery_id") != d.id
+        or decision.resolution.get("action") != "CONFIRM_REAL_DELIVERY"
+        or decision.resolution.get("actor_id") != "wang"
+    ):
+        invalid()
+    for a in bound:
+        drill.pair(d.run_id, a, plan.get(a.repo_key))
+        if "mr_ref" in plan[a.repo_key] and a.mr_ref != plan[a.repo_key]["mr_ref"]:
+            invalid()
+    frozen = [{k: v for k, v in plan[key].items() if k != "mr_ref"} for key in sorted(plan)]
+    if "sha256:" + fingerprint([d.context["base"], frozen]) != d.binding_hash:
+        invalid()
 
 
 def unlocked(db, d):
@@ -65,7 +115,25 @@ def notify(db, t, d, a):
 
 
 def request(git, d, a):
-    return git.request(d.run_id, a, d.context["plan"][a.repo_key]["source_branch"])
+    from .drill190 import scope
+
+    drill = scope(git)
+    plan = d.context["plan"][a.repo_key]
+    if drill:
+        drill.pair(d.run_id, a, plan)
+    req = git.request(d.run_id, a, plan["source_branch"])
+    if drill and (
+        req.target_branch != drill.target
+        or req.task_id != drill.task
+        or req.delivery_id != d.id
+        or req.revision_id != drill.revision
+        or req.source_branch != plan["source_branch"]
+        or req.repo_key != a.repo_key
+        or req.tested_commit_sha != a.tested_commit
+        or req.frozen_target_head != a.target_head
+    ):
+        invalid()
+    return req
 
 
 def attempt(db, a, kind):
@@ -117,6 +185,7 @@ def url(d, a, git=None):
 
 
 def verify_all(db, git, d):
+    check_scope(db, git, d)
     repos = rows(db, d)
     bad = list(set(d.context["plan"]) - {a.repo_key for a in repos})
     for a in repos:
@@ -183,14 +252,15 @@ def guard(w, d, b, a, kind):
         != d.binding_hash
     ):
         invalid()
+    check_scope(w.db, git, d)
     for k, p in plan.items():
-        head = git.head(r.id, k, "main")
+        head = git.head(r.id, k, p["target_branch"])
         if head != p["frozen_target_head"]:
             fail(
                 409,
                 "TARGET_BRANCH_ADVANCED",
                 repo_key=k,
-                target_branch="main",
+                target_branch=p["target_branch"],
                 frozen_target_head=p["frozen_target_head"],
                 current_target_head=head,
             )
@@ -198,7 +268,7 @@ def guard(w, d, b, a, kind):
     p = plan[k]
     if (
         a.tested_commit != p["tested_commit"]
-        or a.target_branch != "main"
+        or a.target_branch != p["target_branch"]
         or a.action_kind != p["action_kind"]
     ):
         invalid()
@@ -234,7 +304,7 @@ def guard(w, d, b, a, kind):
             len(found) != 1
             or f"!{found[0]['iid']}" != a.previous_mr_ref
             or found[0]["state"] != "opened"
-            or found[0]["target_branch"] != "main"
+            or found[0]["target_branch"] != a.target_branch
         )
     ):
         fail(

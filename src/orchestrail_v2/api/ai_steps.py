@@ -62,12 +62,26 @@ def prepare(db, t, p, r, x, v):
             path = git.prepare(r.id, key, t.owner_user_id)
         else:
             path = lab.prepare(r.id, key, key in (p.admission or {}).get("already_paid", []))
+        if "drill_target" in d:
+            from .drill190 import scope
+
+            drill = scope(git)
+            if not drill or e.tracking(d) != drill.target:
+                fail(409, "APPROVAL_BINDING_INVALIDATED")
+            drill.check(t, r, d["keys"])
+            if (
+                not getattr(git, "live", False)
+                and not d["commits"]
+                and not lab.git(path, "branch", "--list", drill.target)
+            ):
+                lab.git(path, "branch", drill.target, "HEAD")
         name = lab.FILES[key]
         files[key] = dict(path=name, content=(path / name).read_text())
     if not d["commits"]:
         originals = lab.snapshot(r.id, d["keys"])
         if any(
-            sha != lab.git(lab.tree(r.id, k), "rev-parse", "main") for k, sha in originals.items()
+            sha != lab.git(lab.tree(r.id, k), "rev-parse", e.tracking(d))
+            for k, sha in originals.items()
         ):
             return e.transition(db, t, x, "WORKSPACE_DRIFT")
     context.update(files=files, page=d.get("generation") if d.get("repair_heads") else None)
@@ -107,7 +121,8 @@ def apply(db, t, p, r, x, j, output, a):
                 or lab.git(path, "remote")
                 or (
                     not d["commits"]
-                    and lab.git(path, "rev-parse", "main") != lab.git(path, "rev-parse", "HEAD")
+                    and lab.git(path, "rev-parse", e.tracking(d))
+                    != lab.git(path, "rev-parse", "HEAD")
                 )
             ):
                 raise ValueError

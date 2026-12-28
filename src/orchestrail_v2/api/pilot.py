@@ -24,6 +24,14 @@ def remote(w):
             project_id=w.project.id,
             missing_items=["local_pilot"],
         )
+    from .drill190 import scope, isolated
+
+    if scope(git) and hasattr(w, "request"):
+        if (
+            isolated(w.request.app.state.session_factory) != scope(git)
+            or w.task.id != git.drill190.task
+        ):
+            invalid()
     return git
 
 
@@ -71,6 +79,8 @@ def base(w, r, x):
             granted = False
         if sha != x.data["heads"][k] and not granted:
             fail(422, "WRITE_GRANT_MISSING", repo_key=k)
+    if git is not w.db.info.get("pilot") and (hasattr(git, "drill190") or "drill_target" in x.data):
+        invalid()
     data = inspect(w, r, x)
     if data["delivery_mode"] != "REAL":
         invalid()
@@ -79,7 +89,25 @@ def base(w, r, x):
 
 
 def candidates(git, run, k, branch):
-    return git.service.inspect_previous_mr(run + "/" + k, branch, repo_key=k)
+    from .drill190 import scope
+    import re
+
+    drill = scope(git)
+    if drill and (
+        run != drill.run or not re.fullmatch("orchestrail/" + run + "-[1-9][0-9]*", branch)
+    ):
+        invalid()
+    items = git.service.inspect_previous_mr(run + "/" + k, branch, repo_key=k)
+    if drill and any(
+        type(item.get("iid")) is not int
+        or item["iid"] <= 1
+        or item.get("source_branch") != branch
+        or item.get("target_branch") != drill.target
+        or (getattr(git, "live", False) and item.get("target_project_id") != git.projects[k]["id"])
+        for item in items
+    ):
+        raise ValueError("foreign drill MR")
+    return items
 
 
 def prepare(w, r, x, issue):
@@ -88,6 +116,10 @@ def prepare(w, r, x, issue):
     previous = (
         w.db.get(m.DeliveryRow, x.data["prior_delivery"]) if x.data.get("prior_delivery") else None
     )
+    if previous and "drill_target" in x.data:
+        from .ledger import check_scope
+
+        check_scope(w.db, git, previous)
     blocks = []
     for a in data["repositories"]:
         k = a["repo_key"]
@@ -118,13 +150,13 @@ def prepare(w, r, x, issue):
             blocking_code=None,
         )
         try:
-            a["current_target_head"] = git.head(r.id, k, "main")
+            a["current_target_head"] = git.head(r.id, k, a["target_branch"])
             if ref:
                 items = candidates(git, r.id, k, old["source_branch"])
                 if (
                     len(items) != 1
                     or f"!{items[0]['iid']}" != ref
-                    or items[0]["target_branch"] != "main"
+                    or items[0]["target_branch"] != a["target_branch"]
                 ):
                     raise ValueError()
                 status = a["previous_mr_state"] = items[0]["state"].upper()
@@ -312,7 +344,7 @@ def resolve_pilot(w, r, d, b):
                     repo_key=k,
                     action_kind=a["action_kind"],
                     tested_commit=a["tested_commit"],
-                    target_branch="main",
+                    target_branch=a["target_branch"],
                     target_head=a["frozen_target_head"],
                     previous_mr_ref=a["previous_mr_ref"],
                     mr_ref=a["previous_mr_ref"] if status == "REUSED_MR" else None,
