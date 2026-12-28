@@ -1,0 +1,23 @@
+#!/bin/sh
+# Safe-only launcher, never inherits credentials or activation flags.
+set -eu
+umask 077
+ulimit -c 0
+cd "$(dirname "$0")/../.."
+test "$(id -un)" = mn01
+export PATH=/usr/local/bin:/usr/bin:/bin
+run_clean() {
+  env -i HOME="$HOME" PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/src" ../release/.venv/bin/python "$@"
+}
+case "$1" in
+  init)
+    test ! -e Bootstrap190
+    swiftc deploy/mn01/Bootstrap190.swift -o Bootstrap190
+    run_clean deploy/mn01/bootstrap190.py init
+    mkdir -m 700 isolated-190 isolated-190/g3-190-2471-receipt
+    ;;
+  serve) run_clean deploy/mn01/bootstrap190.py serve ;;
+  queue) run_clean deploy/mn01/queue190.py ;;
+  probe|prepare|start|stop) run_clean deploy/mn01/probe190.py "$1" ;;
+  *) exit 1 ;;
+esac

@@ -12,7 +12,7 @@ WITH bounds AS (
 ), scope AS (
   SELECT t.id, t.org_id, t.owner_user_id, b.lo, b.hi
   FROM public.tasks t JOIN bounds b ON b.task=t.id
-  WHERE t.project_id='mall-core' AND t.title='mn01 G3 190-2471'
+  WHERE current_user='ot190_audit' AND current_database()='ot190_2471_receipt' AND current_setting('is_superuser')='off' AND t.owner_user_id='wang' AND t.project_id='mall-core' AND t.title='mn01 G3 190-2471'
     AND t.id ~ '^[0-9a-f]{32}$' AND t.id<>'3b6fe38d4721446c9ca52461bca26929'
     AND b.lo>='2026-12-28T16:53:20+08:00' AND b.hi>b.lo
     AND b.hi<=now() AND b.hi-b.lo<=interval '7 days'

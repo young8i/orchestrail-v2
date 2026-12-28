@@ -165,6 +165,11 @@ def configured():
         or not (ROOT / "review-190-private/review.sock").is_socket()
     ):
         raise ValueError("invalid portal environment")
+    from sqlalchemy.engine import make_url
+    from orchestrail_v2.api.drill190 import endpoint
+
+    if not endpoint(make_url(os.environ["ORCHESTRAIL_DATABASE_URL"]), "g3-190-2471-receipt"):
+        raise ValueError("wrong review database")
     factory = sessionmaker(
         create_engine(os.environ["ORCHESTRAIL_DATABASE_URL"], pool_pre_ping=True)
     )

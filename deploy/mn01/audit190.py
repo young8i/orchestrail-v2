@@ -15,7 +15,7 @@ def main():
     if (
         not re.fullmatch("[a-f0-9]{32}", task)
         or task == "3b6fe38d4721446c9ca52461bca26929"
-        or not re.fullmatch("[a-zA-Z0-9_.-]+", os.getenv("PGSERVICE", ""))
+        or os.getenv("PGSERVICE") != "ot190_2471_receipt_audit"
         or not all(
             re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|\+08:00)", t)
             for t in (start, stop)
@@ -28,17 +28,36 @@ def main():
     sql = "WITH bounds AS (" + sql.split("WITH bounds AS (", 1)[1].split("ROLLBACK;")[0]
     for key in ("task", "start", "stop"):
         sql = sql.replace(":'" + key + "'", "%s")
-    with psycopg.connect(connect_timeout=4, autocommit=True) as db:
+    with psycopg.connect(
+        host="127.0.0.1",
+        hostaddr="127.0.0.1",
+        port=15433,
+        user="ot190_audit",
+        dbname="ot190_2471_receipt",
+        connect_timeout=4,
+        autocommit=True,
+    ) as db:
         db.execute("BEGIN READ ONLY")
         try:
             db.execute("SET LOCAL search_path = pg_catalog, public")
             db.execute("SET LOCAL statement_timeout = '4s'")
             db.execute("SET LOCAL lock_timeout = '500ms'")
             db.execute("SET LOCAL row_security = off")
+            if db.execute(
+                "SELECT current_database(), current_setting('transaction_read_only'), current_setting('is_superuser')"
+            ).fetchone() != ("ot190_2471_receipt", "on", "off"):
+                raise ValueError()
             result = db.execute(sql, (task, start, stop)).fetchone()[0]
         finally:
             db.execute("ROLLBACK")
-    keys = ("tasks", "samples", "audit_rows", "review_events", "reviewed_samples", "unmatched")
+    keys = (
+        "tasks",
+        "samples",
+        "audit_rows",
+        "review_events",
+        "reviewed_samples",
+        "unmatched",
+    )
     if (
         not all(type(result[k]) is int and result[k] >= 0 for k in keys)
         or result["audit_coverage"] not in ("COMPLETE", "INCOMPLETE", "UNVERIFIED")

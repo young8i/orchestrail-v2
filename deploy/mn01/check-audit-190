@@ -5,7 +5,7 @@ umask 077
 ulimit -c 0
 unverified() { echo '{"audit_coverage":"UNVERIFIED","hit_rows":null}'; exit 1; }
 [ "$#" = 3 ] || unverified
-[ -n "${PGSERVICE:-}" ] || unverified
+[ "${PGSERVICE:-}" = ot190_2471_receipt_audit ] || unverified
 [ "${#1}" = 32 ] || unverified
 case "$1" in *[!0-9a-f]*|3b6fe38d4721446c9ca52461bca26929) unverified;; esac
 for stamp in "$2" "$3"; do
@@ -13,5 +13,5 @@ for stamp in "$2" "$3"; do
 done
 unset PGPASSWORD PGOPTIONS
 export PGCONNECT_TIMEOUT=4
-result=$(psql -X -w -qAt -v task="$1" -v start="$2" -v stop="$3" -f "$(dirname "$0")/audit-190.sql" 2>/dev/null) || unverified
+result=$(PGHOSTADDR=127.0.0.1 psql -h 127.0.0.1 -p 15433 -d ot190_2471_receipt -U ot190_audit -X -w -qAt -v task="$1" -v start="$2" -v stop="$3" -f "$(dirname "$0")/audit-190.sql" 2>/dev/null) || unverified
 case "$result" in '{"tasks"'*) printf '%s\n' "$result";; *) unverified;; esac

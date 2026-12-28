@@ -38,7 +38,7 @@ class Scope:
 
     @property
     def node(self):
-        return "g3-190-" + self.run
+        return self.target
 
     def check(self, t, r, keys):
         if (
@@ -103,7 +103,10 @@ def check_request(git, req, kind, previous):
 
     drill = scope(git)
     if not drill:
-        if req.target_branch in TARGETS or getattr(req, "frozen_target_head", None) is not None:
+        if (
+            req.target_branch in TARGETS
+            or getattr(req, "frozen_target_head", None) is not None
+        ):
             invalid()
         return
     key = req.repo_key
@@ -115,11 +118,16 @@ def check_request(git, req, kind, previous):
         or not re.fullmatch("[0-9a-f]{32}", req.delivery_id or "")
         or req.target_branch != drill.target
         or kind not in ("PUSH", "MR")
-        or not re.fullmatch("orchestrail/" + drill.run + "-[1-9][0-9]*", req.source_branch)
+        or not re.fullmatch(
+            "orchestrail/" + drill.run + "-[1-9][0-9]*", req.source_branch
+        )
         or not re.fullmatch("[a-f0-9]{40}", req.frozen_target_head or "")
         or not re.fullmatch("[a-f0-9]{40}", req.tested_commit_sha or "")
         or req.worktree_path != str(lab.tree(drill.run, key))
-        or (previous is not None and not re.fullmatch("!(?:[2-9]|[1-9][0-9]+)", previous))
+        or (
+            previous is not None
+            and not re.fullmatch("!(?:[2-9]|[1-9][0-9]+)", previous)
+        )
     ):
         invalid()
     if getattr(git, "live", False):
@@ -152,7 +160,12 @@ def isolated(factory):
     git = getattr(factory, "kw", {}).get("info", {}).get("pilot")
     drill = scope(git)
     if not drill:
-        if engine.NODE.startswith("g3-190-"):
+        url = getattr(getattr(factory, "kw", {}).get("bind"), "url", None)
+        if (
+            engine.NODE.startswith("g3-190-")
+            or os.getenv("ORCHESTRAIL_TEMPORAL_TASK_QUEUE", "").startswith("g3-190-")
+            or (url and (url.database or "").startswith("ot190_2471_"))
+        ):
             invalid()
         return None
     url = factory.kw["bind"].url
@@ -166,7 +179,11 @@ def isolated(factory):
     ):
         invalid()
     if type(git) is LocalGitLab:
-        path = url.database if url.get_backend_name() == "sqlite" else url.query.get("host")
+        path = (
+            url.database
+            if url.get_backend_name() == "sqlite"
+            else url.query.get("host")
+        )
         if (
             url.host
             or not path
@@ -184,8 +201,7 @@ def isolated(factory):
             not getattr(git, "live", False)
             or url.get_backend_name() != "postgresql"
             or url.host != "127.0.0.1"
-            or url.port in (None, 15432)
-            or url.database != "ot190_" + drill.run
+            or not endpoint(url, drill.target)
             or root.parent.name != "isolated-190"
             or os.getenv("ORCHESTRAIL_ENV") != "production"
             or os.getenv("ORCHESTRAIL_ALLOW_SANDBOX_AUTH") == "true"
@@ -261,7 +277,8 @@ def bind(factory, drill):
                 len(configured) != 2
                 or {x["repo_key"] for x in configured} != REPOS
                 or any(
-                    x.get("node") != drill.node or x.get("target_branch") != drill.target
+                    x.get("node") != drill.node
+                    or x.get("target_branch") != drill.target
                     for x in configured
                 )
             ):
@@ -269,3 +286,39 @@ def bind(factory, drill):
     except BaseException:
         del git.drill190
         raise
+
+
+def database(target):
+    if target not in TARGETS:
+        raise ValueError("unknown deployment")
+    return "ot190_2471_" + target.split("-")[-1]
+
+
+def endpoint(url, target):
+    return (
+        url.drivername == "postgresql+psycopg"
+        and url.host == "127.0.0.1"
+        and url.port == 15433
+        and not url.query
+        and url.database == database(target)
+    )
+
+
+def submitted(factory, target):
+    """Derive identity from the only submitted task. Never accept IDs from a client."""
+    from sqlalchemy import select
+    from ..persistence import models as m
+
+    database(target)
+    with factory() as db:
+        tasks = db.scalars(select(m.TaskRow).limit(2)).all()
+        if not tasks:
+            return None
+        if len(tasks) != 1:
+            invalid()
+        task = tasks[0]
+        if not task.active_run_id:
+            return None
+        result = Scope(task.id, task.current_revision_id, task.active_run_id, target)
+    bind(factory, result)
+    return result
