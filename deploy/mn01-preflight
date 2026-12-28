@@ -66,6 +66,15 @@ while [ ! -S "$ORCHESTRAIL_REVIEW_SOCKET" ]; do
 done
 (
     database probe
+    auth="$pilot/owner-188/private"
+    if [ -d "$auth" ]; then
+        export ORCHESTRAIL_OIDC_ISSUER=https://127.0.0.1:19445
+        export ORCHESTRAIL_OIDC_CLIENT_ID=mn01-control
+        export ORCHESTRAIL_OIDC_CALLBACK_URL=https://127.0.0.1:19444/v2/auth/oidc/callback
+        export ORCHESTRAIL_OIDC_CA_BUNDLE="$auth/ca.pem"
+        inject "$auth/client" ORCHESTRAIL_OIDC_CLIENT_SECRET
+        inject "$auth/state" ORCHESTRAIL_OIDC_STATE_SECRET
+    fi
     for name in CLEAN_ACCESS_KEY CLEAN_SECRET_KEY; do
         inject "$pilot/inject/clean/$name" "$name"
     done

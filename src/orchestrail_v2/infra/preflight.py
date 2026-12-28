@@ -92,7 +92,7 @@ async def temporal():
 
 def oidc():
     return identity.validate(
-        httpx.get(identity.settings(), trust_env=False, timeout=3).raise_for_status().json()
+        httpx.get(identity.settings(), **identity.transport(), timeout=3).raise_for_status().json()
     )
 
 

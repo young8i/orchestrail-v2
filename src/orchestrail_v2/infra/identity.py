@@ -1,5 +1,6 @@
 import os
 import json
+import ssl
 from urllib.parse import urlsplit
 
 ROLES = {
@@ -26,6 +27,11 @@ def secure(url):
             or "@" in parsed.netloc
         )
     )
+
+
+def transport():
+    ca = os.getenv("ORCHESTRAIL_OIDC_CA_BUNDLE")
+    return dict(trust_env=False, verify=ssl.create_default_context(cafile=ca) if ca else True)
 
 
 def settings():
