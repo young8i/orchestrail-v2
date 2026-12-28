@@ -294,6 +294,9 @@ def execute(factory, j):
                         **a.sanitized_trace_steps,
                         "cached": cache["cached_tokens"],
                     }
+            elif j.driver != "deterministic" and j.rates == (0, 0, False) and called:
+                # Explicitly unbilled work still needs actual usage before applying output.
+                code = code or INVALID
             elif (
                 not called
                 or code == RATE

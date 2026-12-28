@@ -51,8 +51,23 @@ class LiveGitLab:
                 re.fullmatch(r"(?:[\w-][\w.-]*/)+[\w-][\w.-]*", p["path"])
                 and all(type(p[k]) is int and p[k] > 0 for k in ("id", "bot", "token_id"))
             )
-        self.protection = [self.base, self.projects, self.users]
         ca = os.getenv("ORCHESTRAIL_GITLAB_CA_BUNDLE") or None
+        self.admin_check = os.getenv("ORCHESTRAIL_MN01_ADMIN_CHECK")
+        if self.admin_check is not None:
+            require(
+                self.admin_check == "statistics-403"
+                and self.base == "https://127.0.0.1:19443"
+                and ca
+                and set(self.projects) == {"order-api", "shop-web"}
+                and all(p["path"] == "mall-core/" + k for k, p in self.projects.items())
+                and all(
+                    len({p[k] for p in self.projects.values()}) == 2
+                    for k in ("id", "bot", "token_id")
+                )
+            )
+        self.protection = [self.base, self.projects, self.users]
+        if self.admin_check:
+            self.protection.append(self.admin_check)
         self.http = httpx.Client(
             verify=ssl.create_default_context(cafile=ca), timeout=4, trust_env=False
         )
@@ -83,6 +98,20 @@ class LiveGitLab:
         )
         return res.json()
 
+    def verify_admin_denial(self, key):
+        # This proves a current capability denial, never an account attribute.
+        url = self.base + "/api/v4/application/statistics"
+        response = self.http.get(url, headers={"PRIVATE-TOKEN": self.secret(key)[1]})
+        require(
+            response.status_code == 403
+            and str(response.url) == url
+            and response.headers.get("content-type", "").split(";")[0] == "application/json"
+            and response.headers.get("x-request-id")
+            and json.loads(response.headers.get("x-gitlab-meta", "{}")).get("correlation_id")
+            == response.headers["x-request-id"]
+            and response.json() == {"message": "403 Forbidden"}
+        )
+
     def verify(self, key, user):
         p = self.projects[key]
         root = f"projects/{p['id']}"
@@ -105,18 +134,20 @@ class LiveGitLab:
             require(token["id"] == p["token_id"] and token["user_id"] == p["bot"])
         require(bound["access_level"] == 30 and bound.get("role", "Developer") == "Developer")
         principal = self.get(key, "user")
-        # Regular /user responses can omit is_admin. Never infer False from absence.
-        if "is_admin" not in principal:
-            identity = self.get(key, f"users/{p['bot']}", True)
-            require(identity["id"] == p["bot"] and identity["state"] == "active")
-            principal["is_admin"] = identity["is_admin"]
         require(
             principal["id"] == p["bot"]
             and principal["bot"] is True
-            and principal["is_admin"] is False
             and principal["state"] == "active"
             and principal.get("locked", False) is False
         )
+        pilot = self.admin_check is not None
+        if pilot or "is_admin" not in principal:
+            identity = self.get(key, f"users/{p['bot']}", True)
+            require(identity["id"] == p["bot"] and identity["state"] == "active")
+            if not pilot or "is_admin" in identity:
+                require(identity.get("is_admin") is False)
+        if "is_admin" in principal:
+            require(principal["is_admin"] is False)
         project = self.get(key, root)
         require(
             project["id"] == p["id"]
@@ -154,6 +185,8 @@ class LiveGitLab:
         for rule in rules:
             require("*" not in rule["name"] and not rule["name"].startswith("orchestrail/"))
             if rule["name"] == "main":
+                if pilot:
+                    require(rule.get("allow_force_push") is False)
                 for kind in ("push_access_levels", "merge_access_levels"):
                     require(rule[kind])
                     for level in rule[kind]:
@@ -161,9 +194,16 @@ class LiveGitLab:
                             level["access_level"] in (0, 40, 50)
                             and not any(
                                 level.get(f)
-                                for f in ("user_id", "group_id", "deploy_key_id", "member_role_id")
+                                for f in (
+                                    "user_id",
+                                    "group_id",
+                                    "deploy_key_id",
+                                    "member_role_id",
+                                )
                             )
                         )
+        if pilot:
+            self.verify_admin_denial(key)
         return True
 
     def credentials(self, key, user):
