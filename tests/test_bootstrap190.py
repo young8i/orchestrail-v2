@@ -43,8 +43,17 @@ def test_locked():
 
 
 @pytest.mark.parametrize("backend", ["sqlite", "postgres"])
-def test_personal(monkeypatch, backend, request):
-    url = "sqlite://"
+def test_personal(monkeypatch, backend, request, tmp_path):
+    from orchestrail_v2.api import engine as runner, lab
+    from orchestrail_v2.api.local_gitlab import LocalGitLab
+
+    monkeypatch.setenv("ORCHESTRAIL_EXECUTION", "true")
+    monkeypatch.setenv("ORCHESTRAIL_LAB", str(tmp_path / b["TARGET"]))
+    monkeypatch.setenv("ORCHESTRAIL_TEMPORAL_TASK_QUEUE", b["TARGET"])
+    monkeypatch.setattr(runner, "NODE", b["TARGET"])
+    for key in ("MINIO", "DOCKER_IMAGE", "GITLAB_BASE_URL"):
+        monkeypatch.delenv("ORCHESTRAIL_" + key, raising=False)
+    url = "sqlite:///" + str(tmp_path / "steps.db")
     if backend == "postgres":
         engine, env = request.getfixturevalue("cluster")
         url = env["ORCHESTRAIL_DATABASE_URL"]
@@ -75,6 +84,9 @@ def test_personal(monkeypatch, backend, request):
             )
 
     app = create_app(url, env="production", allow_sandbox_auth=False, oidc=Provider())
+    git = app.state.pilot = LocalGitLab()
+    factory = app.state.session_factory
+    factory.configure(info={"pilot": git})
     with TestClient(
         b["portal"](app), base_url=b["ORIGIN"], follow_redirects=False
     ) as c:
@@ -135,3 +147,81 @@ def test_personal(monkeypatch, backend, request):
         assert res.status_code == 202
         assert c.get("/v2/ready").json() == dict(task=task, run=res.json()["run_id"])
         assert post(path, b["SUBMIT"]).status_code == 403
+
+        run = res.json()["run_id"]
+
+        def current():
+            r = c.get("/v2/step")
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        def click(suffix, status=200):
+            step = current()
+            assert step["path"].endswith(suffix), step
+            assert post(step["path"], dict(step["body"], extra=True)).status_code == 403
+            response = post(step["path"], step["body"])
+            assert response.status_code == status, response.text
+            return response.json()
+
+        assert not current().get("path")
+        runner.tick(factory)
+        click("/resolve", 202)
+        runner.tick(factory)
+        runner.tick(factory)
+        click("/repo-write-grants")
+        runner.tick(factory)
+        with factory() as db:
+            heads = db.get(m.Execution, run).data["heads"]
+        for key, head in heads.items():
+            git.seed(run, key, head)
+            tree = git.bare(run, key)
+            lab.git(tree, "branch", b["TARGET"], head)
+            lab.git(tree, "branch", "reserved", head)
+            (tree / "mrs.json").write_text(
+                json.dumps(
+                    [
+                        dict(
+                            iid=1,
+                            state="opened",
+                            source_branch="reserved",
+                            target_branch="main",
+                            sha=head,
+                        )
+                    ]
+                )
+            )
+        runner.tick(factory)
+        runner.tick(factory)
+        assert click("/delivery-preflight")["ready"]
+        click("/resolve", 202)
+        initial = current()
+        assert click("/execute", 422)["error"]["code"] == "DELIVERY_RESULT_UNKNOWN"
+        assert post(initial["path"], initial["body"]).status_code == 403
+        assert git.perform.lost == 1 and len(git.pushes) == 2
+        cursor = len(git.requests)
+        assert click("/reconcile")["reconcile_outcome"] == "MR_VERIFIED"
+        assert [v for _, v, _ in git.requests[cursor:]] == ["GET"] * 5
+        click("/resolve", 202)
+        for _ in range(3):
+            runner.tick(factory)
+        plan = click("/delivery-preflight")
+        assert all(
+            r["re_delivery_branch"] == "UPDATE_OPEN_MR" for r in plan["repositories"]
+        )
+        click("/resolve", 202)
+        assert current()["facts"]["delivery"] != initial["facts"]["delivery"]
+        assert click("/execute")["can_enter_acceptance"]
+        assert not current().get("path")
+        assert len(git.pushes) == 4 and [
+            v for _, v, _ in git.requests if v != "GET"
+        ] == ["POST", "POST", "PUT", "PUT"]
+        for key, head in heads.items():
+            tree = git.bare(run, key)
+            assert lab.git(tree, "rev-parse", "main") == head
+            first, second = json.loads((tree / "mrs.json").read_text())
+            assert (
+                first["iid"] == 1
+                and first["sha"] == head
+                and first["state"] == "opened"
+            )
+            assert second["iid"] == 2 and second["target_branch"] == b["TARGET"]

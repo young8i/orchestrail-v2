@@ -76,6 +76,9 @@ def eligible(db, user):
 
 def portal(api=None):
     app = api or FastAPI()
+    from orchestrail_v2.api.steps190 import Steps
+
+    steps = Steps(api.state.session_factory) if api and api.state.execution else None
     lock = asyncio.Lock()
     enabled = (
         api is not None
@@ -109,7 +112,9 @@ def portal(api=None):
                     '<a href="'
                     + LOGIN
                     + '">本人登录</a><p>'
+                    + "mall-core · mn01 G3 190-2471 · REAL · "
                     + DRAFT["goal"]
+                    + " · A1 仅双仓一次性目标 · A2 锁止后只读对账"
                     + "</p><pre>"
                     + json.dumps(HEADS, indent=2)
                     + "</pre>"
@@ -128,7 +133,19 @@ const state=await fetch("/v2/ready");
 if(!state.ok){out.textContent="未登录或绑定未通过，请停止";return}
 const {task,run}=await state.json();
 out.textContent=JSON.stringify({task,run});
-if(run)return;
+if(run){
+ const current=await fetch("/v2/step");
+ if(!current.ok){out.textContent+=" 暂停，未绑定或无权限";return}
+ const step=await current.json();out.textContent=JSON.stringify(step,null,2);
+ const refresh=document.createElement("button");refresh.textContent="刷新核对";refresh.onclick=()=>location.reload();document.body.append(refresh);
+ if(!step.path){button.textContent="已暂停，请核对状态";return}
+ button.textContent=step.label;button.disabled=false;
+ button.onclick=async()=>{button.disabled=true;
+ const r=await fetch(step.path,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":crypto.randomUUID()},body:JSON.stringify(step.body)});
+ const data=await r.json().catch(()=>({}));
+ out.textContent=JSON.stringify({status:r.status,code:data.error?.code,delivery:data.delivery_id,blocked:data.blocking_items,result:data.reconcile_outcome},null,2)+" 请刷新核对状态，勿重复提交。";
+ };return;
+}
 button.textContent=task?"本人提交初始修订":"本人新建唯一草稿";button.disabled=false;
 button.onclick=async()=>{button.disabled=true;
 const res=await fetch(task?"/v2/tasks/"+task+"/revisions":"/v2/tasks",{method:"POST",
@@ -174,11 +191,43 @@ if(res.status===(task?202:201))location.reload();else out.textContent="停止 "+
                 )
             ):
                 return Response(status_code=403)
+            if t:
+                from orchestrail_v2.api.control import owner_access
+
+                owner_access(db, actor, t)
+                if (
+                    db.get(m.ProjectRow, t.project_id).admission.get(
+                        "read_allowed", True
+                    )
+                    is not True
+                ):
+                    return Response(status_code=403)
             if get and path == "/v2/ready":
                 return Response(
                     json.dumps(dict(task=t and t.id, run=t and t.active_run_id)),
                     media_type="application/json",
                 )
+            if steps and t and t.active_run_id:
+                if get and path == "/v2/step":
+                    if not drill190.scope(api.state.pilot):
+                        drill190.submitted(api.state.session_factory, TARGET)
+                    step = steps.current(db, t)
+                    return Response(json.dumps(step), media_type="application/json")
+                if (
+                    req.method == "POST"
+                    and req.headers.getlist("origin") == [ORIGIN]
+                    and req.headers.get("content-type") == "application/json"
+                    and 0 < int(req.headers.get("content-length", "0")) < 16384
+                    and len(req.headers.getlist("idempotency-key")) == 1
+                ):
+                    if not drill190.scope(api.state.pilot):
+                        return Response(status_code=403)
+                    step = steps.current(db, t)
+                    if path == step.get("path") and await req.json() == step["body"]:
+                        if path.endswith("/deliveries/execute"):
+                            steps.prepare_execution(step)
+                        return None
+                return Response(status_code=403)
             if (
                 req.method == "POST"
                 and req.headers.getlist("origin") == [ORIGIN]
@@ -198,6 +247,14 @@ if(res.status===(task?202:201))location.reload();else out.textContent="停止 "+
                 res = await route(req)
                 if res is None:
                     res = await call_next(req)
+                    if (
+                        steps
+                        and req.url.path.endswith("/delivery-preflight")
+                        and res.status_code == 200
+                    ):
+                        body = b"".join([chunk async for chunk in res.body_iterator])
+                        steps.remember(json.loads(body))
+                        res = Response(body, media_type="application/json")
             except Exception:
                 res = Response(status_code=403)
             res.headers.update(HEADERS)
@@ -223,7 +280,14 @@ def configured():
         or not drill190.endpoint(make_url(url), TARGET)
         or os.environ["ORCHESTRAIL_ENV"] != "production"
         or os.getenv("ORCHESTRAIL_ALLOW_SANDBOX_AUTH") == "true"
-        or os.getenv("ORCHESTRAIL_EXECUTION") == "true"
+        or (
+            os.getenv("ORCHESTRAIL_EXECUTION") == "true"
+            and (
+                os.getenv("OT190_DECISIONS") != "approved"
+                or Path(os.environ["ORCHESTRAIL_LAB"]).resolve()
+                != ROOT / "isolated-190" / TARGET
+            )
+        )
         or os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"] != ORIGIN + CALLBACK
         or os.environ["ORCHESTRAIL_OIDC_ISSUER"] == "https://127.0.0.1:19445"
         or os.environ["ORCHESTRAIL_NODE"] != TARGET
@@ -233,6 +297,11 @@ def configured():
     from orchestrail_v2.api.app import create_app
 
     api = create_app(url, env="production", allow_sandbox_auth=False)
+    if api.state.execution:
+        from orchestrail_v2.ai.port import mode
+
+        if mode() != "deterministic" or not getattr(api.state.pilot, "live", False):
+            raise ValueError("isolated execution required")
     with api.state.session_factory() as db:
         if db.execute(
             text(

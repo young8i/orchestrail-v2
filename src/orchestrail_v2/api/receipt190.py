@@ -26,6 +26,7 @@ class ReceiptGuard:
         self._perform = perform
         self._lock = Lock()
         self.attempts = set()
+        self.previous = {}
         self.lost = 0
         self.frozen = False
 
@@ -45,7 +46,7 @@ class ReceiptGuard:
                 or (req.task_id, req.revision_id, req.delivery_id) != self.ids
                 or req.source_branch != self.source
                 or req.target_branch != "g3-190-2471-receipt"
-                or previous is not None
+                or previous != self.previous.get(key)
                 or kind not in ("MR", "PUSH")
                 or not self.destination(req)
                 or key not in self.approved
@@ -56,7 +57,7 @@ class ReceiptGuard:
             self.attempts.add(effect)
             self.frozen = True
             result = self._perform(req, kind, previous)
-            if effect == ("shop-web", "MR"):
+            if not self.previous and effect == ("shop-web", "MR"):
                 if (
                     result.real_remote_writes != 1
                     or result.remote_head_sha != req.tested_commit_sha
@@ -102,16 +103,35 @@ def arm(factory, delivery_id):
             or delivery.run_id != drill.run
             or delivery.mode != "REAL"
             or delivery.status != "APPROVED_PENDING_EXEC"
-            or isinstance(git.perform, ReceiptGuard)
         ):
             raise ValueError("not a fresh approved delivery")
         ledger.check_scope(db, git, delivery)
         check_time(db.get(m.DecisionRow, delivery.decision_id))
         bound = ledger.rows(db, delivery)
+        prior = db.get(m.Execution, drill.run).data.get("prior_delivery")
+        previous = {}
+        perform = git.perform
+        if prior:
+            old = db.get(m.DeliveryRow, prior)
+            ledger.check_scope(db, git, old)
+            if old.status != "ALL_VERIFIED" or old.id == delivery.id:
+                raise ValueError("unverified prior")
+            previous = {a.repo_key: a.mr_ref for a in ledger.rows(db, old)}
+            if not all(previous.values()):
+                raise ValueError("missing MR")
+            if isinstance(perform, ReceiptGuard):
+                if (
+                    perform.ids != (drill.task, drill.revision, prior)
+                    or perform.lost != 1
+                ):
+                    raise ValueError("unexpected guard")
+                perform = perform._perform
+        elif isinstance(perform, ReceiptGuard):
+            raise ValueError("already armed")
         if any(
             a.repo_status != "PENDING"
-            or a.action_kind != "CREATE_MR"
-            or a.previous_mr_ref
+            or a.action_kind != ("UPDATE_MR" if prior else "CREATE_MR")
+            or a.previous_mr_ref != previous.get(a.repo_key)
             or ledger.attempt(db, a, "PUSH")
             or ledger.attempt(db, a, "MR")
             for a in bound
@@ -119,11 +139,12 @@ def arm(factory, delivery_id):
             raise ValueError("unexpected prior effects")
         guard = _LocalLoss if type(git) is LocalGitLab else ReceiptGuard
         git.perform = guard(
-            git.perform,
+            perform,
             task=drill.task,
             run=drill.run,
             revision=drill.revision,
             delivery=delivery.id,
             approved={a.repo_key: a.tested_commit for a in bound},
         )
+        git.perform.previous = previous
         return git.perform

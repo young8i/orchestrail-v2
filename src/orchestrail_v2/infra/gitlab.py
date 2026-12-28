@@ -206,9 +206,17 @@ class LiveGitLab:
         require(branch["protected"] is True and branch["can_push"] is False)
         rules = read("/protected_branches?per_page=100")
         require(any(r["name"] == "main" for r in rules))
+        from orchestrail_v2.api.drill190 import scope
+
+        drill = scope(self)
+        if drill:
+            require(pilot and "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ)
+            target = self.get(key, root + "/repository/branches/" + drill.target)
+            require(target["protected"] is True and target["can_push"] is False)
+            require(sum(r["name"] == drill.target for r in rules) == 1)
         for rule in rules:
             require("*" not in rule["name"] and not rule["name"].startswith("orchestrail/"))
-            if rule["name"] == "main":
+            if rule["name"] == "main" or (drill and rule["name"] == drill.target):
                 if pilot:
                     require(rule.get("allow_force_push") is False)
                 for kind in ("push_access_levels", "merge_access_levels"):

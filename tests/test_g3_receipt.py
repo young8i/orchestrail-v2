@@ -117,7 +117,10 @@ def test_live_adapter_fake_transport(monkeypatch, tmp_path):
         "projects/2": dict(
             id=2, path_with_namespace=path, default_branch="main", archived=False
         ),
-        "projects/2/protected_branches": [rules],
+        "projects/2/protected_branches": [rules, dict(rules, name=scope.target)],
+        "projects/2/repository/branches/" + scope.target: dict(
+            protected=True, can_push=False
+        ),
         "projects/2/repository/branches/main": dict(protected=True, can_push=False),
         "projects/" + path + "/repository/branches/" + scope.target: dict(
             commit=dict(id=head)
@@ -193,6 +196,21 @@ def test_live_adapter_fake_transport(monkeypatch, tmp_path):
             service.perform(req, "MR", None)
         assert error.value.status_code == 422 and not items
         rules["allow_force_push"] = False
+        protections = routes["projects/2/protected_branches"]
+        target_rule = protections.pop()
+        with pytest.raises(HTTPException):
+            service.perform(req, "MR", None)
+        protections.append(target_rule)
+        for name, value in [
+            ("allow_force_push", True),
+            ("merge_access_levels", [{"access_level": 30}]),
+            ("push_access_levels", [{"access_level": 30}]),
+        ]:
+            original = target_rule[name]
+            target_rule[name] = value
+            with pytest.raises(HTTPException):
+                service.perform(req, "MR", None)
+            target_rule[name] = original
         for bad in [
             replace(req, frozen_target_head="3" * 40),
             replace(req, target_branch="main"),
