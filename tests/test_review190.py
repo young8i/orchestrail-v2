@@ -76,3 +76,32 @@ def test_scoped_read(api, monkeypatch):
             assert len(logs) == 1 and logs[0].record == {"artifact_id": key}
             db.get(m.TaskRow, task).title = "not in scope"
         assert client.get(url, headers=headers).status_code == 403
+
+
+def test_portal_closed(capsys):
+    import runpy
+    from pathlib import Path
+
+    module = runpy.run_path(str(Path(__file__).parents[1] / "deploy/mn01/portal190.py"))
+    with TestClient(module["portal"](), base_url=module["ORIGIN"]) as c:
+        assert c.get("/").status_code == 200
+        assert c.get("/v2/review").status_code == 401
+        for r in (
+            c.get(module["LOGIN"]),
+            c.get("/v2/review", headers={"X-Actor-Id": "security"}),
+            c.get("/v2/quarantine/" + "a" * 32),
+            c.get("/v2/tasks/" + review190.FIRST),
+            c.post("/v2/review"),
+            c.get("/v2/review?copy=true"),
+        ):
+            assert (
+                r.status_code == 403
+                and not r.content
+                and r.headers["cache-control"] == "no-store"
+            )
+    output = capsys.readouterr().out
+    assert (
+        review190.FIRST not in output
+        and "security" not in output
+        and "copy" not in output
+    )
