@@ -1,4 +1,4 @@
-"""Explicit mn01-only demo binding. Never install implicitly or accept a user command."""
+"""Revocable mn01 bindings. The demo approval never authorizes full-stack prompts."""
 
 from contextlib import contextmanager
 import hashlib
@@ -26,6 +26,7 @@ ARGV = (
     "json",
 )
 LABEL = "mn01 试点直调 Engineer CLI 模式，未启用沙箱/出站代理隔离，仅限演示双仓模拟交付"
+FULL_LABEL = "mn01 双仓直调 Engineer CLI，未启用沙箱/出站代理隔离"
 OUTPUT_DIR = str(CLI.parents[2] / ".local/share/engineer/tool-output/*")
 
 
@@ -85,7 +86,7 @@ def project(deadline, valid, *, environment=None):
         cwd = Path(name)
         safe_dir(cwd)
         (cwd / "engineer.json").write_text(json.dumps(policy()))
-        # Inherit the native CLI environment. The runner sets only these opt-outs.
+        # The launcher supplies a dedicated environment with both opt-outs.
         require((environment or os.environ).get("ENGINEER_DISABLE_MEMORY") == "1")
         require((environment or os.environ).get("ENGINEER_DISABLE_AUTOUPDATE") == "1")
         env = environment
@@ -108,7 +109,7 @@ def project(deadline, valid, *, environment=None):
         yield cwd, env
 
 
-def direct_input(args, data):
+def direct_input(args, data, *, fullstack=False):
     role = native.check(args, data)
     payload = json.loads(data, object_pairs_hook=unique)
     context = json.loads(payload["messages"][1]["content"], object_pairs_hook=unique)
@@ -133,7 +134,11 @@ def direct_input(args, data):
             for result in context["report"].get("ac_results", [])
         ]
     require(payload["messages"][0] == {"role": "system", "content": instruction})
-    if profile.role == PLANNER:
+    if fullstack:
+        if profile.role == CODER:
+            require(all(f["path"] == native.REPOS[k] for k, f in context["files"].items()))
+        specific = "Use the supplied acceptance criteria and approved scope. No history."
+    elif profile.role == PLANNER:
         require(
             context["goal"] == native.GOAL
             and context["criteria"] == native.CRITERIA
@@ -177,7 +182,8 @@ def direct_input(args, data):
 
 
 class Direct:
-    def __init__(self, enabled, *, claim=None, environment=None):
+    def __init__(self, enabled, *, claim=None, environment=None, fullstack=False):
+        self.fullstack = fullstack
         self.environment = environment
         self.enabled = enabled
         self.claim = claim
@@ -206,7 +212,7 @@ class Direct:
                 and driver.model == engineer.MODEL
                 and not driver.sent
             )
-            prompt = direct_input(args, data)
+            prompt = direct_input(args, data, fullstack=self.fullstack)
         with project(deadline, allowed, environment=self.environment) as (cwd, env):
             with trace.stage("RUN"):
                 require(allowed())
@@ -214,7 +220,7 @@ class Direct:
                     self.claim(driver.profile.role)
                 driver.sent = True
                 driver.observe_session = self.observe
-                if driver.profile.role == CODER:
+                if driver.profile.role == CODER and not self.fullstack:
                     driver.check_proposal = check_proposal
                 return engineer._exchange(
                     [str(CLI), *ARGV], cwd, env, prompt, deadline, allowed
@@ -232,10 +238,11 @@ def check_proposal(context, result):
 
 FLAG = APP / "run/engineer-direct-197.enabled"
 APPROVAL = b"197 DIRECT SIMULATION mall-core/order-api mall-core/shop-web\n"
+FULL_APPROVAL = b"197 DIRECT FULLSTACK mall-core/order-api mall-core/shop-web\n"
 TITLE = "双仓合成验证"
 
 
-def enabled():
+def approval():
     import stat
 
     try:
@@ -244,18 +251,30 @@ def enabled():
             os.open(FLAG, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
         ) as f:
             st = os.fstat(f.fileno())
-            return (
+            if (
                 stat.S_ISREG(st.st_mode)
                 and st.st_uid == os.getuid()
                 and st.st_nlink == 1
                 and stat.S_IMODE(st.st_mode) == 0o600
-                and f.read(len(APPROVAL) + 1) == APPROVAL
-            )
+            ):
+                return f.read(max(len(APPROVAL), len(FULL_APPROVAL)) + 1)
     except (OSError, ValueError):
-        return False
+        pass
+
+
+def fullstack():
+    return approval() == FULL_APPROVAL
+
+
+def enabled():
+    return approval() in (APPROVAL, FULL_APPROVAL)
 
 
 def permitted(db, job, task, project, revision, execution, *, owner="developer196"):
+    if db.info.get("stage_gitlab") and fullstack():
+        return native.permitted(
+            db, job, task, project, revision, execution, owner=owner, fullstack=True
+        )
     return (
         enabled()
         and task.title == TITLE
@@ -265,7 +284,7 @@ def permitted(db, job, task, project, revision, execution, *, owner="developer19
     )
 
 
-def permitted_write(method, path, body):
+def permitted_write(method, path, body, *, fullstack=False):
     import re
 
     if not isinstance(body, dict) or method not in ("POST", "PATCH"):
@@ -273,6 +292,15 @@ def permitted_write(method, path, body):
     if path == "/v2/auth/logout":
         return method == "POST"
     prefix = r"/v2/tasks/[a-f0-9]{32}"
+    if fullstack:
+        # This filter never grants authority. The transactional handlers own
+        # session, project, revision, D2, policy and decision checks.
+        if path == "/v2/tasks":
+            return method == "POST" and body.get("project_id") == "mall-core"
+        return bool(
+            re.fullmatch(prefix + r"(/[-a-z0-9/]+)?", path)
+            or re.fullmatch(r"/v2/decisions/[a-f0-9]{32}/resolve", path)
+        )
     if (method == "POST" and path == "/v2/tasks") or (
         method == "PATCH" and re.fullmatch(prefix, path)
     ):

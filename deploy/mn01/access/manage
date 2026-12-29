@@ -1,8 +1,8 @@
 #!/bin/sh
-# Manage only this user's five 196 labels. No shared queues or system services.
+# Manage only this user's six 196 labels.
 set -eu
 umask 077
-PATH=/usr/bin:/bin
+PATH=/usr/bin:/bin:/usr/local/bin
 export PATH
 cd "$HOME/Orchestrail196"
 domain="gui/$(id -u)"
@@ -15,7 +15,7 @@ running() {
     launchctl print "$prefix.$1" 2>/dev/null | grep -q 'state = running'
 }
 stop196() {
-    for name in web api worker issuer db; do
+    for name in web worker api review issuer db; do
         if launchctl print "$prefix.$name" >/dev/null 2>&1; then
             launchctl bootout "$prefix.$name"
             count=0
@@ -28,22 +28,25 @@ stop196() {
     done
 }
 verify196() {
-    for name in db issuer api worker web; do
+    for name in db issuer review api worker web; do
         if running "$name"; then echo "$name running"; else echo "$name unavailable"; return 1; fi
     done
     check=$(service health) || return 1
     echo "$check"
-    echo "$check" | grep -q '^worker_recent True$' && echo "$check" | grep -q '^health 200$'
+    echo "$check" | grep -q '^review_socket True$' &&
+        echo "$check" | grep -q '^worker_recent True$' && echo "$check" | grep -q '^health 200$'
 }
 start196() {
     /opt/homebrew/bin/nginx -t -q -p "$PWD/" -c edge.conf -e /dev/null
-    for name in db issuer api worker web; do
+    for name in db issuer review api worker web; do
         if ! launchctl print "$prefix.$name" >/dev/null 2>&1; then
             launchctl bootstrap "$domain" "$PWD/$name.plist"
         fi
-        if [ "$name" = db ]; then
+        if [ "$name" = db ] || [ "$name" = review ]; then
             count=0
-            until [ -S run/.s.PGSQL.28446 ]; do
+            sock=run/.s.PGSQL.28446
+            if [ "$name" = review ]; then sock=run/review.sock; fi
+            until [ -S "$sock" ]; do
                 count=$((count+1))
                 [ "$count" -lt 30 ] || exit 1
                 sleep 1
@@ -63,15 +66,11 @@ case "${1:-}" in
     status) verify196 ;;
     stop) stop196 ;;
     restart) stop196; start196 ;;
-    preflight)
-        if [ -f run/engineer-direct-197.enabled ]; then
-            bin/python3.12 -IB deploy/mn01/access/service.py preflight 2>/dev/null
-        else
-            service preflight
-        fi ;;
+    preflight) service preflight ;;
+    tls-check) env -i PATH="$PATH" HOME="$PWD" bin/python3.12 -IB deploy/mn01/access/setup.py tls-check ;;
     disable-direct)
         if [ -f run/engineer-direct-197.enabled ]; then
             mv run/engineer-direct-197.enabled run/engineer-direct-197.disabled
         fi ;;
-    *) echo "usage: manage {start|status|stop|restart|preflight|disable-direct}" >&2; exit 2 ;;
+    *) echo "usage: manage {start|status|stop|restart|preflight|tls-check|disable-direct}" >&2; exit 2 ;;
 esac

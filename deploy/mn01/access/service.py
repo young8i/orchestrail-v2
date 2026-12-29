@@ -1,11 +1,11 @@
-"""Private 196 services. Use -IB. Only the opted-in trial worker needs the native user environment."""
+"""Private 196 services. Use -IB and an isolated launchd environment."""
 
 import json
 import logging
 import os
 from pathlib import Path
 import sys
-import time
+import asyncio
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -18,17 +18,11 @@ ORG = "demo-196"
 CLIENT = "ot196"
 CALLBACK = "/v2/auth/oidc/callback"
 sys.path[:0] = [str(HERE), str(HERE.parent), str(ROOT / "src")]
+import injection  # noqa: E402
 
 
 def secret(name):
-    path = PRIVATE / name
-    if (
-        path.is_symlink()
-        or path.stat().st_mode & 0o077
-        or path.stat().st_uid != os.getuid()
-    ):
-        raise ValueError
-    return path.read_text().strip()
+    return injection.read(PRIVATE / name)
 
 
 def database(role):
@@ -50,8 +44,11 @@ def project(db, uid, subject, issuer):
         ProjectRow(
             id="mall-core",
             org_id=ORG,
-            name="双仓演示 · 仅模拟交付",
-            admission={k: {uid: keys} for k in ("write", "deliver", "accept")},
+            name="双仓试点 · 默认模拟交付",
+            admission=dict(
+                {k: {uid: keys} for k in ("write", "deliver", "accept")},
+                real_delivery_allowed=False,
+            ),
             policy_version="policy-196",
             repos_json=json.dumps(
                 [
@@ -110,13 +107,31 @@ def provision():
             raise RuntimeError
         conn.execute("CREATE ROLE ot196_worker LOGIN")
         conn.execute("CREATE ROLE ot196_api LOGIN")
+        conn.execute("CREATE ROLE ot196_review LOGIN")
         conn.execute("CREATE DATABASE ot196")
         conn.execute("REVOKE ALL ON DATABASE ot196 FROM PUBLIC")
-        conn.execute("GRANT CONNECT ON DATABASE ot196 TO ot196_worker,ot196_api")
+        conn.execute("GRANT CONNECT ON DATABASE ot196 TO ot196_worker,ot196_api,ot196_review")
     os.environ["ORCHESTRAIL_DATABASE_URL"] = database("owner")
     command.upgrade(Config("alembic.ini"), "head")
     with Session(create_engine(database("owner"))) as db, db.begin():
+        from device import registered
+        from orchestrail_v2.persistence.models import ProjectRoleRow, UserRow
+
         project(db, "developer196", SUBJECT, ISSUER)
+        for user, role in registered(PRIVATE).values():
+            db.add(
+                UserRow(
+                    id=user,
+                    org_id=ORG,
+                    name=role,
+                    dept="试点",
+                    email=user + "@example.invalid",
+                    oidc_issuer=ISSUER,
+                    oidc_subject=user,
+                )
+            )
+            db.flush()
+            db.add(ProjectRoleRow(user_id=user, project_id="mall-core", role=role))
         db.flush()
         for statement in (
             "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ot196_worker,ot196_api",
@@ -129,57 +144,75 @@ def provision():
                FOR EACH ROW EXECUTE FUNCTION freeze_membership()""",
             "REVOKE DELETE,UPDATE ON control_audit FROM ot196_worker,ot196_api",
             "REVOKE ALL ON sessions FROM ot196_worker",
+            "CREATE UNIQUE INDEX one_role_196 ON project_roles (user_id,project_id)",
+            "GRANT SELECT ON sessions,users,projects,project_roles,tasks,artifacts TO ot196_review",
+            "GRANT INSERT ON control_audit TO ot196_review",
+            # FOR SHARE requires an UPDATE privilege. No actual update may succeed.
+            "GRANT UPDATE(id) ON artifacts TO ot196_review",
+            """CREATE TRIGGER readonly_review BEFORE UPDATE ON artifacts
+               FOR EACH ROW WHEN (current_user = 'ot196_review') EXECUTE FUNCTION freeze_membership()""",
         ):
             db.execute(text(statement))
 
 
 def configure(role):
-    # This identity belongs exclusively to the owner's isolated installation.
-    # An unrelated checkout, test stack or local shell must never inherit it.
-    import engineer197
-
-    if ROOT == engineer197.APP and Path.cwd() == ROOT:
-        import direct197
-        from orchestrail_v2.ai.drivers import engineer
-
-        if direct197.enabled():
-            # Capture the native user environment before configuring app secrets.
-            # Never give database settings, OIDC credentials or app flags to the CLI.
-            if role == "worker" and Path.home() != engineer197.ACCOUNT:
-                raise RuntimeError
-            environment = dict(
-                os.environ,
-                HOME=str(engineer197.ACCOUNT),
-                ENGINEER_DISABLE_MEMORY="1",
-                ENGINEER_DISABLE_AUTOUPDATE="1",
-            )
-            binding = direct197.Direct(direct197.enabled, environment=environment)
-            engineer.bind_native(binding.provider, direct197.permitted)
-            from orchestrail_v2.infra import preflight
-
-            preflight.ENGINEER_TRIAL = direct197.LABEL
-        else:
-            # Revoking the pilot must not silently select another authentication mode.
-            engineer.bind_native(lambda *_: None, lambda *_: False)
-    os.environ.update(
-        ORCHESTRAIL_ENV="production",
-        ORCHESTRAIL_EXECUTION="true",
-        ORCHESTRAIL_NODE=NODE,
-        ORCHESTRAIL_LAB=str(ROOT / "lab"),
-        ORCHESTRAIL_DATABASE_URL=database(role),
-        ORCHESTRAIL_AI_EXECUTOR="cli_agent",
-        ORCHESTRAIL_AI_MODEL="engineer/text-model",
+    injection.clean_environment()
+    injection.require(PRIVATE == ROOT / "private" and Path.cwd() == ROOT)
+    values = injection.settings(ROOT, role)
+    values.update(
+        PATH=injection.PATH, ORCHESTRAIL_ENV="production", ORCHESTRAIL_DATABASE_URL=database(role)
     )
+    if role == "review":
+        os.environ.update(values)
+        return
     if role == "api":
-        os.environ.update(
+        values.update(
             ORCHESTRAIL_OIDC_CLIENT_ID=CLIENT,
             ORCHESTRAIL_OIDC_ISSUER=ISSUER,
-            ORCHESTRAIL_OIDC_CA_BUNDLE=str(PRIVATE / "issuer-ca.pem"),
+            ORCHESTRAIL_OIDC_CA_BUNDLE=injection.read(PRIVATE / "issuer-ca.pem", pem=True),
             ORCHESTRAIL_OIDC_CALLBACK_URL=ORIGIN + CALLBACK,
             ORCHESTRAIL_OIDC_CALLBACK_ALLOWLIST=ORIGIN + CALLBACK,
             ORCHESTRAIL_OIDC_CLIENT_SECRET=secret("client"),
             ORCHESTRAIL_OIDC_STATE_SECRET=secret("state"),
         )
+        injection.require(len(values["ORCHESTRAIL_OIDC_STATE_SECRET"]) >= 32)
+    import engineer197
+
+    if ROOT == engineer197.APP:
+        import direct197
+        from orchestrail_v2.ai.drivers import engineer
+
+        if direct197.enabled():
+            # Never pass the parent's configuration, identity or proxy variables to the CLI.
+            environment = dict(
+                PATH="/usr/bin:/bin",
+                HOME=str(engineer197.ACCOUNT),
+                TMPDIR=str(ROOT / "tmp"),
+                LANG="en_US.UTF-8",
+                ENGINEER_DISABLE_MEMORY="1",
+                ENGINEER_DISABLE_AUTOUPDATE="1",
+            )
+            fullstack = direct197.fullstack()
+
+            def valid():
+                return direct197.enabled() and direct197.fullstack() == fullstack
+
+            binding = direct197.Direct(valid, environment=environment, fullstack=fullstack)
+            engineer.bind_native(binding.provider, direct197.permitted)
+            from orchestrail_v2.infra import preflight
+
+            preflight.ENGINEER_TRIAL = direct197.FULL_LABEL if fullstack else direct197.LABEL
+        else:
+            # Revoking the pilot must not silently select another authentication mode.
+            engineer.bind_native(lambda *_: None, lambda *_: False)
+    values.update(
+        ORCHESTRAIL_EXECUTION="true",
+        ORCHESTRAIL_NODE=NODE,
+        ORCHESTRAIL_LAB=str(ROOT / "lab"),
+        ORCHESTRAIL_AI_EXECUTOR="cli_agent",
+        ORCHESTRAIL_AI_MODEL="engineer/text-model",
+    )
+    os.environ.update(values)
 
 
 def issuer_app(origin, issuer, directory, client_secret, subject):
@@ -199,31 +232,30 @@ def protect(app, origin):
 
     if (
         app.state.sandbox
-        or app.state.pilot
         or app.state.auth_policy["auth_mode"] != "oidc"
     ):
         raise RuntimeError
 
     app.state.auth_policy["oidc_login_url"] = "/v2/auth/oidc/start?device=mn01"
+    wired = bool(
+        app.state.pilot or app.state.session_factory.kw.get("info", {}).get("stage_gitlab")
+    )
 
     @app.middleware("http")
     async def restricted(request, call_next):
         if (
             request.headers.getlist("host") != [origin.removeprefix("https://")]
             or request.url.scheme != "https"
-            or request.headers.get("x-actor-id")
-            or request.headers.get("sec-fetch-site") in ("cross-site", "same-site")
+            or "x-actor-id" in request.headers
+            or request.headers.getlist("sec-fetch-site") not in ([], ["none"], ["same-origin"])
+            or len(request.headers.getlist("cookie")) > 1
             or request.headers.getlist("origin") not in ([origin], [])
             or request.method not in ("GET", "HEAD")
             and request.headers.getlist("origin") != [origin]
         ):
             return Response(status_code=403)
         path = request.url.path
-        if (
-            path.startswith(("/v2/quarantine", "/v2/auth/login"))
-            or "/deliveries/" in path
-            and not path.endswith("/deliveries/simulate")
-        ):
+        if path.startswith("/v2/auth/login"):
             return Response(status_code=403)
         import direct197
 
@@ -231,24 +263,30 @@ def protect(app, origin):
             ROOT == direct197.APP
             and request.method not in ("GET", "HEAD")
             and path != "/v2/auth/logout"
+            and not path.startswith("/v2/quarantine/")
         ):
             try:
                 from orchestrail_v2.ai.drivers.live import unique
 
                 body = json.loads(await request.body(), object_pairs_hook=unique)
-                if not direct197.permitted_write(request.method, path, body):
+                if not direct197.permitted_write(request.method, path, body, fullstack=wired):
                     return Response(status_code=403)
-                if not direct197.enabled() and body.get("action") not in (
-                    "CANCEL",
-                    "PAUSE",
-                    "CLOSE_FAILED",
-                    "CLOSE_CANCELLED",
+                if (
+                    not wired
+                    and not direct197.enabled()
+                    and body.get("action")
+                    not in (
+                        "CANCEL",
+                        "PAUSE",
+                        "CLOSE_FAILED",
+                        "CLOSE_CANCELLED",
+                    )
                 ):
                     return Response(status_code=403)
             except (ValueError, RecursionError, TypeError):
                 return Response(status_code=403)
         response = await call_next(request)
-        if path == "/v2/health" and ROOT == direct197.APP and direct197.enabled():
+        if path == "/v2/health" and ROOT == direct197.APP and not wired and direct197.enabled():
             response.headers["X-Orchestrail-Demo"] = "mn01-direct-197"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
@@ -274,8 +312,15 @@ def main(role):
             log_config=None,
         )
         return
+    if role == "review":
+        configure(role)
+        from orchestrail_v2.infra import review
+
+        return review.serve(ORIGIN)
     if role not in ("api", "worker", "preflight", "health"):
         raise ValueError
+    if role == "health":
+        return health()
     configure("worker" if role == "worker" else "api")
     if role == "preflight":
         from orchestrail_v2.infra.preflight import main as check
@@ -284,41 +329,27 @@ def main(role):
         raise SystemExit(check())
     from orchestrail_v2.api.app import app
 
-    if app.state.pilot or app.state.sandbox or not app.state.execution:
+    if app.state.sandbox or not app.state.execution:
         raise RuntimeError
     from orchestrail_v2.api import engine
 
     factory = app.state.session_factory
+    factory.configure(info={"pilot": app.state.pilot, "stage_gitlab": True})
     if role == "worker":
-        # Dedicated local consumer only. No Temporal connection, no shared queue.
+        from orchestrail_v2.api.worker import serve
+        from orchestrail_v2.infra.storage import isolate_worker
+
         if (
             factory.kw["bind"].url.query.get("host") != str(ROOT / "run")
             or engine.NODE != NODE
+            or app.state.pilot is not None
         ):
             raise RuntimeError
-        while True:
-            engine.tick(factory)
-            time.sleep(2)
-    if role == "health":
-        import httpx
-        from orchestrail_v2.persistence import models as m
-
-        with factory() as db:
-            node = db.get(m.Node, NODE)
-            print(
-                "worker_recent",
-                bool(node and (m.utcnow() - node.heartbeat).total_seconds() < 15),
-            )
-        with httpx.Client(
-            transport=httpx.HTTPTransport(uds=str(ROOT / "run/api.sock")),
-            trust_env=False,
-        ) as c:
-            response = c.get(
-                ORIGIN.replace("https://", "http://") + "/v2/health",
-                headers={"X-Forwarded-Proto": "https"},
-            )
-            print("health", response.status_code)
-        return
+        # Reuse the existing single polling workflow, with a dedicated 196 queue.
+        isolate_worker()
+        return asyncio.run(serve(factory, os.environ["ORCHESTRAIL_TEMPORAL"]))
+    if not getattr(app.state.pilot, "live", False):
+        raise RuntimeError
     uvicorn.run(
         protect(app, ORIGIN),
         uds=str(ROOT / "run/api.sock"),
@@ -330,6 +361,29 @@ def main(role):
     )
 
 
+def health():
+    import httpx
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from orchestrail_v2.persistence import models as m
+    from orchestrail_v2.infra.storage import socket_path
+
+    os.environ["ORCHESTRAIL_REVIEW_SOCKET"] = str(ROOT / "run/review.sock")
+    print("review_socket", socket_path().is_socket())
+    with Session(create_engine(database("api"))) as db:
+        node = db.get(m.Node, NODE)
+        print("worker_recent", bool(node and (m.utcnow() - node.heartbeat).total_seconds() < 15))
+    with httpx.Client(
+        transport=httpx.HTTPTransport(uds=str(ROOT / "run/api.sock")),
+        trust_env=False,
+    ) as c:
+        response = c.get(
+            ORIGIN.replace("https://", "http://") + "/v2/health",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        print("health", response.status_code)
+
+
 if __name__ == "__main__":
     import resource
 
@@ -337,15 +391,10 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     os.umask(0o077)
     try:
-        if (
-            Path.cwd() != ROOT
-            or ROOT.stat().st_mode & 0o077
-            or any(
-                k.startswith(("ORCHESTRAIL_", "PG", "OT190_", "CLEAN_"))
-                for k in os.environ
-            )
-        ):
-            raise RuntimeError
+        injection.clean_environment()
+        injection.require(Path.cwd() == injection.directory(ROOT))
+        injection.directory(PRIVATE)
+        os.environ["PATH"] = injection.PATH
         main(sys.argv[1])
     except Exception as exc:
         import traceback

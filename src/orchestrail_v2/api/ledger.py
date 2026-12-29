@@ -232,10 +232,18 @@ def guard(w, d, b, a, kind):
         not dec
         or dec.id != d.decision_id
         or dec.owner_user_id != w.actor["id"]
+        or dec.task_id != w.task.id
+        or dec.revision_id != r.revision_id
         or dec.run_id != r.id
         or dec.decision_type != "DELIVERY_CONFIRM_REAL"
         or dec.status != "RESOLVED"
-        or dec.resolution["action"] != "CONFIRM_REAL_DELIVERY"
+        or (dec.resolution or {}).get("action") != "CONFIRM_REAL_DELIVERY"
+        or dec.resolution.get("actor_id") != w.actor["id"]
+        or dec.resolution.get("delivery_id") != d.id
+        or a.task_id != w.task.id
+        or a.revision_id != r.revision_id
+        or a.delivery_id != d.id
+        or a.mode != "REAL"
         or dec.target_ref != b.preflight_id
         or dec.binding_hash != d.binding_hash
         or b.binding_hash != d.binding_hash

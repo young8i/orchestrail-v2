@@ -312,8 +312,11 @@ class Write:
                 and op.response_json.get("delivery_mode") == "REAL"
             ):
                 from .pilot import require_access
+                from ..infra.gitlab import require_delivery
 
-                require_access(self, [row["repo_key"] for row in op.response_json["repositories"]])
+                keys = [row["repo_key"] for row in op.response_json["repositories"]]
+                require_delivery(self, keys)
+                require_access(self, keys)
             if action in ("execute", "reconcile") and op.http_status < 300:
                 from .pilot import require_access
 

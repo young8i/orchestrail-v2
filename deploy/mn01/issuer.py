@@ -1,4 +1,4 @@
-"""Single-client, single-subject loopback issuer for the mn01 rehearsal only."""
+"""Single-client loopback issuer. Optional enrolled devices bind a subject to each proof."""
 
 import base64
 import hashlib
@@ -143,18 +143,19 @@ def create(client_secret, device_key, *, registration=None, device=None):
     def verify(challenge, supplied):
         check(re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge))
         try:
-            public = ec.EllipticCurvePublicKey.from_encoded_point(
-                ec.SECP256R1(), device_key.read_bytes()
-            )
-            public.verify(
-                base64.b64decode(supplied, validate=True),
-                challenge.encode(),
-                ec.ECDSA(hashes.SHA256()),
-            )
+            signature = base64.b64decode(supplied, validate=True)
+            principal = (subject, role)
+            if device:
+                principal = device.principal(challenge.encode(), signature, principal)
+            else:
+                public = ec.EllipticCurvePublicKey.from_encoded_point(
+                    ec.SECP256R1(), device_key.read_bytes()
+                )
+                public.verify(signature, challenge.encode(), ec.ECDSA(hashes.SHA256()))
         except (ValueError, OSError, InvalidSignature):
             raise HTTPException(403, "owner_required") from None
         q = consume(waiting, challenge)
-        code = store(codes, q, 60)
+        code = store(codes, (q, principal), 60)
         return RedirectResponse(
             callback + "?" + urlencode(dict(code=code, state=q["state"])), 303
         )
@@ -188,7 +189,7 @@ def create(client_secret, device_key, *, registration=None, device=None):
         )
         check(f["grant_type"] == "authorization_code" and f["redirect_uri"] == callback)
         check(re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", f["code_verifier"]))
-        q = consume(codes, f["code"])
+        q, (user_subject, user_role) = consume(codes, f["code"])
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(f["code_verifier"].encode()).digest()
         )
@@ -197,12 +198,12 @@ def create(client_secret, device_key, *, registration=None, device=None):
         claims = dict(
             iss=issuer,
             aud=client,
-            sub=subject,
+            sub=user_subject,
             nonce=q["nonce"],
             iat=now,
             exp=now + 120,
             org_id=org,
-            roles=[role],
+            roles=[user_role],
         )
         signed = jwt.encode({"alg": "RS256", "kid": signing.kid}, claims, signing)
         return dict(

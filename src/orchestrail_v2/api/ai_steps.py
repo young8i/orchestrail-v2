@@ -56,8 +56,20 @@ def prepare(db, t, p, r, x, v):
     for key in d["keys"]:
         e.guard(db, t, p, r, x, r.attempt_fence_token, key)
         git = db.info.get("pilot")
-        if getattr(git, "live", False) and v.delivery_mode == "REAL":
-            if p.id != "mall-core":
+        if db.info.get("stage_gitlab") and v.delivery_mode == "REAL":
+            from ..infra.gitlab import enabled
+
+            if not enabled(p) or key not in d.get("gitlab_heads", {}):
+                return e.transition(db, t, x, "WRITE_GRANT_MISSING", resume=x.phase)
+            path = lab.tree(r.id, key)
+            if not path.exists() or (
+                not d["commits"] and lab.git(path, "rev-parse", "HEAD") != d["gitlab_heads"][key]
+            ):
+                return e.transition(db, t, x, "WORKSPACE_DRIFT")
+        elif getattr(git, "live", False) and v.delivery_mode == "REAL":
+            from ..infra.gitlab import enabled
+
+            if not enabled(p):
                 fail(422, "REAL_DELIVERY_NOT_ENABLED")
             path = git.prepare(r.id, key, t.owner_user_id)
         else:

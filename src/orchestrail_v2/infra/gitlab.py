@@ -7,6 +7,7 @@ import re
 import ssl
 
 import httpx
+from orchestrail_v2.ai.drivers.live import unique
 from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
 from orchestrail_v2.delivery.port import RepoDeliveryRequest
 from orchestrail_v2.api import lab
@@ -22,8 +23,15 @@ def check_token(data):
     require(
         data["active"] is True
         and data["revoked"] is False
+        and type(data["id"]) is int
+        and type(data["user_id"]) is int
+        and isinstance(data["scopes"], list)
         and sorted(data["scopes"]) == ["api", "write_repository"]
         and not data.get("granular_scopes")
+        and (
+            not data.get("expires_at")
+            or date.fromisoformat(data["expires_at"]) > datetime.now(UTC).date()
+        )
     )
 
 
@@ -43,13 +51,27 @@ class LiveGitLab:
     def __init__(self):
         self.base = os.environ["ORCHESTRAIL_GITLAB_BASE_URL"].rstrip("/")
         require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self.base))
-        self.projects = json.loads(os.environ["ORCHESTRAIL_GITLAB_PROJECTS"])
-        self.users = json.loads(os.environ["ORCHESTRAIL_GITLAB_USERS"])
-        require(self.projects and self.users and self.projects.keys() <= lab.FILES.keys())
+        self.projects = json.loads(
+            os.environ["ORCHESTRAIL_GITLAB_PROJECTS"], object_pairs_hook=unique
+        )
+        self.users = json.loads(os.environ["ORCHESTRAIL_GITLAB_USERS"], object_pairs_hook=unique)
+        require(
+            isinstance(self.projects, dict)
+            and self.projects
+            and self.projects.keys() <= lab.FILES.keys()
+            and isinstance(self.users, dict)
+            and self.users
+            and all(
+                name.strip() == name and name and type(uid) is int and uid > 0
+                for name, uid in self.users.items()
+            )
+            and len(set(self.users.values())) == len(self.users)
+        )
         for key, p in self.projects.items():
             require(
                 re.fullmatch(r"(?:[\w-][\w.-]*/)+[\w-][\w.-]*", p["path"])
                 and all(type(p[k]) is int and p[k] > 0 for k in ("id", "bot", "token_id"))
+                and p["bot"] not in self.users.values()
             )
         ca = os.getenv("ORCHESTRAIL_GITLAB_CA_BUNDLE") or None
         self.admin_check = os.getenv("ORCHESTRAIL_MN01_ADMIN_CHECK")
@@ -124,6 +146,7 @@ class LiveGitLab:
         )
 
     def verify(self, key, user):
+        require(user in self.users and key in self.projects)
         p = self.projects[key]
         root = f"projects/{p['id']}"
 
@@ -136,7 +159,9 @@ class LiveGitLab:
             and observer["revoked"] is False
             and observer["scopes"] == ["read_api"]
             and not observer.get("granular_scopes")
-            and observer["user_id"] != p["bot"]
+            and type(observer["user_id"]) is int
+            and observer["user_id"] not in self.users.values()
+            and all(observer["user_id"] != project["bot"] for project in self.projects.values())
         )
         if "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ:
             # Scope alone cannot establish that this bot belongs to this project.
@@ -156,7 +181,12 @@ class LiveGitLab:
         for token in (me, bound):
             check_token(token)
             require(token["id"] == p["token_id"] and token["user_id"] == p["bot"])
-        require(bound["access_level"] == 30 and bound.get("role", "Developer") == "Developer")
+        require(
+            type(bound["access_level"]) is int
+            and bound["access_level"] == 30
+            and bound.get("role", "Developer") == "Developer"
+            and not bound.get("member_role_id")
+        )
         principal = self.get(key, "user")
         require(
             principal["id"] == p["bot"]
@@ -184,6 +214,7 @@ class LiveGitLab:
             member = read(f"/members/all/{uid}")
             require(
                 member["id"] == uid
+                and type(member["access_level"]) is int
                 and member["state"] == "active"
                 and not member.get("member_role_id")
                 and (
@@ -240,7 +271,8 @@ class LiveGitLab:
 
     def credentials(self, key, user):
         try:
-            return self.verify(key, user)
+            if self.verify(key, user) is True:
+                return True
         except Exception:
             pass
         fail(
@@ -333,3 +365,46 @@ def configured(sandbox):
             return LiveGitLab()
         except Exception:
             return None
+
+
+def enabled(project):
+    return (
+        project is not None
+        and project.id == "mall-core"
+        and isinstance(project.admission, dict)
+        and project.admission.get("real_delivery_allowed") is True
+    )
+
+
+def allowed(project, user, git, keys):
+    """No cached authority. Evaluate only the logged-in human and the bound repositories."""
+    if not enabled(project) or not isinstance(git, LiveGitLab) or not keys:
+        return False
+    try:
+        return all(git.verify(key, user) is True for key in sorted(keys))
+    except Exception:
+        return False
+
+
+def require_delivery(w, keys, *, submitting=False):
+    from ..api.local_gitlab import LocalGitLab
+
+    git = w.request.app.state.pilot if hasattr(w, "request") else w.db.info.get("pilot")
+    # The isolated bare-repository fixture cannot address HTTPS remotes. Legacy
+    # offline tests may also plan an inert REAL revision without a transport.
+    admission = w.project.admission or {}
+    if (
+        isinstance(admission, dict)
+        and "real_delivery_allowed" not in admission
+        and (
+            type(git) is LocalGitLab or (submitting and git is None and w.request.app.state.sandbox)
+        )
+    ):
+        return
+    if git is not w.db.info.get("pilot") or not allowed(w.project, w.actor["id"], git, keys):
+        fail(
+            422,
+            "REAL_DELIVERY_NOT_ENABLED",
+            project_id=w.project.id,
+            missing_items=["gitlab_policy" if enabled(w.project) else "real_delivery_allowed"],
+        )

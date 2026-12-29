@@ -1,4 +1,4 @@
-"""Single-device authorization. The workstation gets a comparison number, never the signing challenge."""
+"""The workstation gets a comparison number, never the signing challenge."""
 
 import base64
 import hashlib
@@ -7,14 +7,57 @@ import time
 from fastapi.responses import HTMLResponse
 
 COOKIE = "__Secure-ot196-presence"
+ROLES = {"security196": "INDEPENDENT_SECURITY", "audit196": "AUDITOR", "ops196": "OPS"}
+
+
+def registered(directory):
+    """Deployment-owned public keys only. An identity can never share the developer key."""
+    import injection
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    path = directory / "infra/identities"
+    if not path.exists():
+        return {}
+    injection.directory(directory / "infra")
+    entries = injection.names(path)
+    injection.require(entries <= {user + ".pub" for user in ROLES})
+    result = {}
+    for name in sorted(entries):
+        data = injection.private_bytes(path / name)
+        injection.require(len(data) == 65 and data[0] == 4)
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), data)
+        injection.require(data not in result)
+        user = name.removesuffix(".pub")
+        result[data] = (user, ROLES[user])
+    return result
 
 
 class Device:
     def __init__(self, directory, origin):
         self.directory = directory
         self.origin = origin
+        self.registrations = registered(directory)
         self.active = None
         self.reset()
+
+    def principal(self, challenge, signature, default):
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        import injection
+
+        # Device enrollment is local and distinct. No role selector in the request.
+        owner = self.directory / "device.pub"
+        point = injection.private_bytes(owner) if self.registrations else owner.read_bytes()
+        injection.require(len(point) == 65 and point[0] == 4 and point not in self.registrations)
+        for key, principal in {point: default, **self.registrations}.items():
+            public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), key)
+            try:
+                public.verify(signature, challenge, ec.ECDSA(hashes.SHA256()))
+            except InvalidSignature:
+                continue
+            return principal
+        raise InvalidSignature
 
     def reset(self):
         self.active = None

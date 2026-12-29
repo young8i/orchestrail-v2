@@ -136,6 +136,7 @@ def create(body: i.Create, w: Tx) -> i.DraftResult:
             task_id=t.id,
             id=t.current_revision_id,
             revision_no=1,
+            delivery_mode="SIMULATION",
             goal=body.goal,
             acceptance_criteria_json=json.dumps(refs_ac(body)),
             source_refs_json=refs,
@@ -273,6 +274,10 @@ def stop_local(db, t):
 
 def start(w, r):
     db, t, p = w.db, w.task, w.project
+    if r.delivery_mode == "REAL":
+        from ..infra.gitlab import require_delivery
+
+        require_delivery(w, repos(p), submitting=True)
     items = missing(db, w.actor, t, r, p)
     if items:
         t.stage_label = "ADMISSION_BLOCKED"

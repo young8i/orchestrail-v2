@@ -2471,6 +2471,85 @@
         "title": "ExecutionControl",
         "type": "object"
       },
+      "ExecutionNodeSummary": {
+        "properties": {
+          "active_runs": {
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "browser_runners": {
+            "items": {
+              "enum": [
+                "playwright_chromium",
+                "ego_lite",
+                "deterministic_stub"
+              ],
+              "type": "string"
+            },
+            "title": "Browser Runners",
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "deployment_mode": {
+            "enum": [
+              "LOCAL_ISOLATED",
+              "REMOTE_NODE"
+            ],
+            "title": "Deployment Mode",
+            "type": "string"
+          },
+          "docker_ready": {
+            "title": "Docker Ready",
+            "type": "boolean"
+          },
+          "last_heartbeat_at": {
+            "format": "date-time",
+            "title": "Last Heartbeat At",
+            "type": "string"
+          },
+          "max_concurrency": {
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ONLINE",
+              "DRAINING",
+              "OFFLINE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "temporal_task_queue": {
+            "title": "Temporal Task Queue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "status",
+          "deployment_mode",
+          "temporal_task_queue",
+          "capabilities",
+          "browser_runners",
+          "max_concurrency",
+          "active_runs",
+          "docker_ready",
+          "last_heartbeat_at"
+        ],
+        "title": "ExecutionNodeSummary",
+        "type": "object"
+      },
       "ExecutionResult": {
         "properties": {
           "acceptance_decision_id": {
@@ -2995,6 +3074,47 @@
             "title": "Auth Mode",
             "type": "string"
           },
+          "available_browser_runners": {
+            "default": [],
+            "items": {
+              "enum": [
+                "playwright_chromium",
+                "ego_lite",
+                "deterministic_stub"
+              ],
+              "type": "string"
+            },
+            "title": "Available Browser Runners",
+            "type": "array"
+          },
+          "default_browser_runner": {
+            "default": "playwright_chromium",
+            "enum": [
+              "playwright_chromium",
+              "ego_lite",
+              "deterministic_stub"
+            ],
+            "title": "Default Browser Runner",
+            "type": "string"
+          },
+          "default_delivery_mode": {
+            "default": "SIMULATION",
+            "enum": [
+              "SIMULATION",
+              "REAL"
+            ],
+            "title": "Default Delivery Mode",
+            "type": "string"
+          },
+          "dispatch_mode": {
+            "default": "LOCAL_TICK",
+            "enum": [
+              "LOCAL_TICK",
+              "TEMPORAL"
+            ],
+            "title": "Dispatch Mode",
+            "type": "string"
+          },
           "external_mcp_required": {
             "const": false,
             "title": "External Mcp Required",
@@ -3297,8 +3417,28 @@
               }
             ]
           },
+          "browser_runner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InfraCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "docker": {
             "$ref": "#/components/schemas/InfraCheck"
+          },
+          "execution_node": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InfraCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "gitlab": {
             "$ref": "#/components/schemas/InfraCheck"
@@ -4977,6 +5117,21 @@
       },
       "Readiness": {
         "properties": {
+          "allowed_browser_runners": {
+            "default": [
+              "playwright_chromium"
+            ],
+            "items": {
+              "enum": [
+                "playwright_chromium",
+                "ego_lite",
+                "deterministic_stub"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Browser Runners",
+            "type": "array"
+          },
           "blocking_reasons": {
             "items": {
               "type": "string"
@@ -4991,11 +5146,38 @@
             "title": "Checks",
             "type": "array"
           },
+          "default_browser_runner": {
+            "default": "playwright_chromium",
+            "enum": [
+              "playwright_chromium",
+              "ego_lite",
+              "deterministic_stub"
+            ],
+            "title": "Default Browser Runner",
+            "type": "string"
+          },
+          "default_delivery_mode": {
+            "default": "SIMULATION",
+            "enum": [
+              "SIMULATION",
+              "REAL"
+            ],
+            "title": "Default Delivery Mode",
+            "type": "string"
+          },
           "emergency_halts": {
             "items": {
               "$ref": "#/components/schemas/Stop"
             },
             "title": "Emergency Halts",
+            "type": "array"
+          },
+          "execution_nodes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExecutionNodeSummary"
+            },
+            "title": "Execution Nodes",
             "type": "array"
           },
           "name": {
@@ -5029,6 +5211,11 @@
           "readiness_status": {
             "title": "Readiness Status",
             "type": "string"
+          },
+          "real_delivery_allowed": {
+            "default": false,
+            "title": "Real Delivery Allowed",
+            "type": "boolean"
           },
           "repositories": {
             "items": {

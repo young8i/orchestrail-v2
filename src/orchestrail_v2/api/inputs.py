@@ -8,6 +8,7 @@ from pydantic import (
     ConfigDict,
     Field,
     AwareDatetime,
+    model_validator,
     StrictBool,
     StringConstraints,
 )
@@ -77,6 +78,15 @@ class Submit(NextDraft):
     expected_state_version: Version
     mode: Literal["SUBMIT_INITIAL", "SWITCH_NEW_REVISION"]
     delivery_mode: Mode
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_mode(cls, data):
+        # Keep the existing explicit wire contract. Older clients omitting
+        # the selection can only request the zero-write mode.
+        if isinstance(data, dict) and "delivery_mode" not in data:
+            return dict(data, delivery_mode="SIMULATION")
+        return data
 
 
 class TodoExpected(Expected):
