@@ -118,13 +118,34 @@ def grant(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
                 )
             )
         w.db.flush()
+        staged = {}
+        if (
+            w.db.info.get("stage_gitlab")
+            and w.db.get(m.TaskRevisionRow, r.revision_id).delivery_mode == "REAL"
+        ):
+            from ..infra.gitlab import require_delivery
+
+            check_halt(w.db, w.project)
+            require_delivery(w, x.data["keys"])
+            if not x.data.get("gitlab_heads") and e.writable(
+                w.db, w.task, w.project, x, x.data["keys"]
+            ):
+                # Only the API holds delivery tokens. Fetch once under the task
+                # lock, after the owner's grants cover every approved repository.
+                git = w.db.info["pilot"]
+                try:
+                    for key in x.data["keys"]:
+                        git.prepare(r.id, key, w.actor["id"])
+                    staged["gitlab_heads"] = lab.snapshot(r.id, x.data["keys"])
+                except Exception:
+                    fail(422, "REAL_DELIVERY_NOT_ENABLED", missing_items=["gitlab_baseline"])
         phase = (
             x.data["resume"]
             if x.phase == "WRITE_GRANT_MISSING"
             and e.writable(w.db, w.task, w.project, x, x.data["keys"])
             else x.phase
         )
-        e.transition(w.db, w.task, x, phase)
+        e.transition(w.db, w.task, x, phase, **staged)
         return response(w)
 
     return w.run("grant", body, apply, task_id=task_id)

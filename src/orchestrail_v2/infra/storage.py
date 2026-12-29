@@ -1,6 +1,8 @@
 """One S3 identity per process. Restricted reads never cross the ingest API."""
 
 import os
+from pathlib import Path
+import stat
 from io import BytesIO
 import httpx
 from minio import Minio
@@ -9,32 +11,81 @@ import urllib3
 
 CLEAN = "evidence-clean"
 RESTRICTED = "evidence-quarantine"
+_worker_keys = None
+
+
+def isolate_worker():
+    """Keep the S3 pair out of subprocess environments, including the Playwright driver."""
+    global _worker_keys
+    if restricted() or _worker_keys is not None:
+        raise ValueError("invalid worker identity")
+    identity()
+    _worker_keys = {k: os.environ.pop(k) for k in ("CLEAN_ACCESS_KEY", "CLEAN_SECRET_KEY")}
 
 
 def restricted():
-    return os.getenv("ORCHESTRAIL_STORAGE_ROLE") == "review"
+    role = os.getenv("ORCHESTRAIL_STORAGE_ROLE", "normal")
+    if role not in ("normal", "review"):
+        raise ValueError("invalid storage role")
+    return role == "review"
+
+
+def identity():
+    prefix = "QUARANTINE_" if restricted() else "CLEAN_"
+    keys = {prefix + name for name in ("ACCESS_KEY", "SECRET_KEY")}
+    present = {k for k in os.environ if k.startswith(("CLEAN_", "QUARANTINE_", "MINIO_ROOT_"))}
+    if _worker_keys is not None:
+        if present or restricted():
+            raise ValueError("mixed worker identity")
+        return prefix
+    if present != keys or not all(os.environ[k].strip() for k in keys):
+        raise ValueError("invalid S3 identity")
+    if os.getenv("ORCHESTRAIL_MINIO_TLS", "true") not in ("true", "false"):
+        raise ValueError("invalid storage transport")
+    return prefix
 
 
 def client():
-    prefix = "QUARANTINE_" if restricted() else "CLEAN_"
-    other = "CLEAN_" if restricted() else "QUARANTINE_"
-    if any(os.getenv(other + k) for k in ("ACCESS_KEY", "SECRET_KEY")):
-        raise ValueError("mixed S3 identities")
+    prefix = identity()
+    credentials = _worker_keys or os.environ
     return Minio(
         os.environ["ORCHESTRAIL_MINIO"],
-        access_key=os.environ[prefix + "ACCESS_KEY"],
-        secret_key=os.environ[prefix + "SECRET_KEY"],
+        access_key=credentials[prefix + "ACCESS_KEY"],
+        secret_key=credentials[prefix + "SECRET_KEY"],
         region="us-east-1",
         secure=os.getenv("ORCHESTRAIL_MINIO_TLS", "true") == "true",
-        http_client=urllib3.PoolManager(
-            timeout=urllib3.Timeout(connect=2, read=3), retries=False
-        ),
+        http_client=urllib3.PoolManager(timeout=urllib3.Timeout(connect=2, read=3), retries=False),
     )
 
 
+def socket_path(*, binding=False):
+    path = Path(os.environ["ORCHESTRAIL_REVIEW_SOCKET"])
+    parent = path.parent.lstat()
+    if (
+        not path.is_absolute()
+        or path.name != "review.sock"
+        or path.parent.resolve() != path.parent
+        or parent.st_uid != os.getuid()
+        or stat.S_IMODE(parent.st_mode) != 0o700
+    ):
+        raise ValueError("invalid review directory")
+    if not binding:
+        info = path.lstat()
+        if (
+            not stat.S_ISSOCK(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+        ):
+            raise ValueError("invalid review socket")
+    return path
+
+
 def bridge(method, path, data=None):
+    if restricted():
+        raise PermissionError()
+    identity()
     with httpx.Client(
-        transport=httpx.HTTPTransport(uds=os.environ["ORCHESTRAIL_REVIEW_SOCKET"]),
+        transport=httpx.HTTPTransport(uds=str(socket_path())),
         timeout=5,
         trust_env=False,
     ) as session:
@@ -61,6 +112,7 @@ def check():
 
 def transfer(bucket, key, data, delete):
     try:
+        identity()
         if bucket == RESTRICTED and not restricted():
             if data is not None and not delete:
                 bridge("PUT", "/ingest/" + key, data)

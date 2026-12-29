@@ -12,20 +12,25 @@ SENSITIVE = re.compile(
 )
 
 
+def secrets():
+    for name, value in os.environ.items():
+        if len(value) >= 8 and (
+            name.startswith(("ORCHESTRAIL_GITLAB_TOKEN_", "ORCHESTRAIL_GITLAB_OBSERVER"))
+            or (
+                name.startswith(("ORCHESTRAIL_", "CLEAN_", "QUARANTINE_"))
+                and name.endswith(("KEY", "SECRET", "TOKEN", "PASSWORD"))
+            )
+        ):
+            yield value
+
+
 def contains_credentials(value):
     if isinstance(value, dict):
         return any(contains_credentials(k) or contains_credentials(v) for k, v in value.items())
     if isinstance(value, list):
         return any(map(contains_credentials, value))
     return isinstance(value, str) and (
-        bool(CREDENTIAL.search(value))
-        or any(
-            name.startswith("ORCHESTRAIL_")
-            and name.endswith(("KEY", "SECRET", "TOKEN", "PASSWORD"))
-            and len(key) >= 8
-            and key in value
-            for name, key in os.environ.items()
-        )
+        bool(CREDENTIAL.search(value)) or any(key in value for key in secrets())
     )
 
 
@@ -36,14 +41,8 @@ def clean(value):
         return [clean(v) for v in value]
     if not isinstance(value, str):
         return value
-    for name, key in os.environ.items():
-        if (
-            name.startswith("ORCHESTRAIL_")
-            and name.endswith(("KEY", "SECRET", "TOKEN", "PASSWORD"))
-            and len(key) >= 8
-            and key in value
-        ):
-            value = value.replace(key, "[hidden]")
+    for key in secrets():
+        value = value.replace(key, "[hidden]")
     if re.fullmatch("[a-f0-9]{32,64}", value):
         return value
     return re.sub(r"(?<![\da-f])\d{7,}(?![\da-f])", "[hidden]", CREDENTIAL.sub("[hidden]", value))

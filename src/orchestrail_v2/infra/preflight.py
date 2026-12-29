@@ -23,6 +23,8 @@ class InfraCheck(BaseModel):
 
 
 class InfraComponents(BaseModel):
+    execution_node: InfraCheck | None = None
+    browser_runner: InfraCheck | None = None
     ai_executor: InfraCheck | None = None
     gitlab: InfraCheck
     docker: InfraCheck
@@ -59,12 +61,12 @@ def gitlab():
     from .gitlab import LiveGitLab
 
     git = LiveGitLab()
-    for key in git.projects:
-        if not git.secret(key)[1] or not git.observer(key):
-            raise KeyError("missing injection")
     with git.http:
+        for key in git.projects:
+            if not git.secret(key)[1] or not git.observer(key):
+                raise KeyError("missing injection")
         try:
-            return all(git.verify(k, user) for k in git.projects for user in git.users)
+            return all(git.verify(k, user) is True for k in git.projects for user in git.users)
         except KeyError:
             return False
 
@@ -186,8 +188,18 @@ def main():
     return int(any(row["status"] != "READY" for row in data.values()))
 
 
-def dashboard(sandbox):
+def dashboard(sandbox, *, execution=True):
     components = report(True, sandbox)
+    # Temporal's namespace and the bundled local probe don't prove that a
+    # managed node has registered or advertised a healthy browser runner.
+    if execution or not sandbox:
+        for key, mode, summary in (
+            ("execution_node", "LOCAL_TICK", "独立执行节点未注册，已核实槽位 0"),
+            ("browser_runner", "PLAYWRIGHT_DEFAULT", "尚无执行节点上报浏览器驱动健康状态"),
+        ):
+            components[key] = InfraCheck(
+                mode=mode, status="NOT_CONFIGURED", checked_at=datetime.now(UTC), summary=summary
+            ).model_dump(mode="json")
     statuses = {
         v["status"] for k, v in components.items() if k != "ai_executor" or v["status"] != "READY"
     }

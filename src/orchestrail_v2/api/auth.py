@@ -164,6 +164,7 @@ def install_auth(app, get_db, oidc=None):
     @app.get(
         "/v2/admin/infra-readiness",
         response_model=preflight.InfraReadiness,
+        response_model_exclude_unset=True,
         responses=responses(401, 403),
     )
     def readiness(actor=Depends(get_current_actor), db=Depends(get_db)):
@@ -171,20 +172,32 @@ def install_auth(app, get_db, oidc=None):
             roles(db, actor)
         ):
             fail(403, "ROLE_FORBIDDEN")
-        return preflight.dashboard(app.state.sandbox)
+        return preflight.dashboard(app.state.sandbox, execution=app.state.execution)
 
     @app.get("/v2/me", response_model=Me, responses=responses(401))
     def me(actor=Depends(get_current_actor), db=Depends(get_db)):
+        from ..infra.gitlab import enabled
+
         assigned = roles(db, actor)
+        git = app.state.pilot
+        pilot = (
+            git
+            and "DEVELOPER" in roles(db, actor, "mall-core")
+            and (
+                app.state.sandbox
+                or (
+                    enabled(db.get(ProjectRow, "mall-core"))
+                    and actor["id"] in getattr(git, "users", {})
+                )
+            )
+        )
         return dict(
             user=actor,
             roles=assigned,
             milestone="V2-3",
             server_time=utcnow(),
             capabilities=dict(
-                real_delivery_pilot_projects=["mall-core"]
-                if app.state.pilot and "DEVELOPER" in roles(db, actor, "mall-core")
-                else [],
+                real_delivery_pilot_projects=["mall-core"] if pilot else [],
                 can_create_task="DEVELOPER" in assigned,
                 can_manage_project_policy="PROJECT_POLICY_ADMIN" in assigned,
                 can_trigger_emergency_halt=bool(

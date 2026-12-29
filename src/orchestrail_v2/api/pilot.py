@@ -66,8 +66,9 @@ def base(w, r, x):
     if w.task.owner_user_id != w.actor["id"]:
         fail(403, "OWNER_ONLY_FORBIDDEN")
     if getattr(git, "live", False):
-        for k in x.data["keys"]:
-            git.credentials(k, w.actor["id"])
+        from ..infra.gitlab import require_delivery
+
+        require_delivery(w, x.data["keys"])
     require_access(w, x.data["keys"])
     for k, sha in x.data["commits"].items():
         if getattr(git, "live", False):

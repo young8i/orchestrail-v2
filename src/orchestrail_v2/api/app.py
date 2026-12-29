@@ -142,8 +142,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     app.state.broker = broker
     app.state.sandbox = sandbox
     from .local_gitlab import LocalGitLab
-
-    from ..infra.gitlab import configured
+    from ..infra.gitlab import configured, enabled as delivery_enabled
     app.state.pilot = (
         LocalGitLab()
         if sandbox
@@ -469,6 +468,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         return dict(
             **vars(p),
             project_id=p.id,
+            real_delivery_allowed=delivery_enabled(p),
             blocking_reasons=[] if p.readiness_status == "READY" else [p.readiness_status],
             repositories=json.loads(p.repos_json),
             checks=governance.checks(p),

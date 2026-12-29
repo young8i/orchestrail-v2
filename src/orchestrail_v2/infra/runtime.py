@@ -118,6 +118,8 @@ class DockerRuntimeAdapter:
             )
             docker(
                 "exec",
+                "--user",
+                "65534:65534",
                 "-i",
                 self.name,
                 "python",

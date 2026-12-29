@@ -39,7 +39,15 @@ class Me(BaseModel):
     server_time: Timestamp
 
 
+DispatchMode = Literal["LOCAL_TICK", "TEMPORAL"]
+BrowserRunnerMode = Literal["playwright_chromium", "ego_lite", "deterministic_stub"]
+
+
 class Health(BaseModel):
+    dispatch_mode: DispatchMode = "LOCAL_TICK"
+    default_browser_runner: BrowserRunnerMode = "playwright_chromium"
+    available_browser_runners: list[BrowserRunnerMode] = []
+    default_delivery_mode: i.Mode = "SIMULATION"
     ai_executor_mode: ai.ExecutorMode = "deterministic"
     auth_mode: Literal["sandbox", "oidc", "oidc_only"]
     allow_sandbox_auth: bool
@@ -282,7 +290,25 @@ class Check(BaseModel):
     enabled: bool
 
 
+class ExecutionNodeSummary(BaseModel):
+    node_id: str
+    status: Literal["ONLINE", "DRAINING", "OFFLINE"]
+    deployment_mode: Literal["LOCAL_ISOLATED", "REMOTE_NODE"]
+    temporal_task_queue: str
+    capabilities: list[str]
+    browser_runners: list[BrowserRunnerMode]
+    max_concurrency: int
+    active_runs: int
+    docker_ready: bool
+    last_heartbeat_at: Timestamp
+
+
 class Readiness(BaseModel):
+    real_delivery_allowed: bool = False
+    default_delivery_mode: i.Mode = "SIMULATION"
+    default_browser_runner: BrowserRunnerMode = "playwright_chromium"
+    allowed_browser_runners: list[BrowserRunnerMode] = ["playwright_chromium"]
+    execution_nodes: list[ExecutionNodeSummary] = []
     emergency_halts: list[Stop]
     project_id: str
     name: str

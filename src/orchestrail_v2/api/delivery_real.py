@@ -122,6 +122,10 @@ def execute(task_id: i.Id, body: types.Execute, w: Tx) -> types.ExecutionResult:
     def apply():
         db = w.db
         w.writes = 0
+        from ..infra.gitlab import require_delivery
+        from .tasks import repos
+
+        require_delivery(w, repos(w.project))
         key = db.scalar(
             select(m.DeliveryRow.id).filter_by(decision_id=body.decision_id, mode="REAL")
         )

@@ -1,3 +1,4 @@
+import os
 import httpx
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
@@ -199,6 +200,12 @@ def quarantine(artifact_id: i.Id, request: Request, actor: Actor, copy: bool = F
             fail(403, "ROLE_FORBIDDEN")
         if a.storage_bucket != "evidence-quarantine":
             fail(404)
+        from ..infra import storage
+
+        if os.getenv("ORCHESTRAIL_MINIO") and storage.restricted() == copy:
+            # The clean process may never return originals. The isolated
+            # service cannot open a clean replacement even with a valid session.
+            fail(403, "ROLE_FORBIDDEN")
         db.add(
             m.AuditRow(
                 org_id=t.org_id,

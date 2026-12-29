@@ -226,26 +226,50 @@ CRITERIA = [{"id": "A1", "title": "双仓状态一致", "expected": "paid"}]
 REPOS = {"order-api": "order.json", "shop-web": "index.html"}
 
 
-def permitted(db, job, task, project, revision, execution, *, owner="developer196"):
+def permitted(
+    db, job, task, project, revision, execution, *, owner="developer196", fullstack=False
+):
     """Read only server-owned eligibility, never caller-supplied provider flags."""
     from orchestrail_v2.api import lab
     from orchestrail_v2.persistence import models
 
     repos = json.loads(project.repos_json)
+    wired = db.info.get("stage_gitlab") is True
+    git = db.info.get("pilot")
+    base = os.getenv("ORCHESTRAIL_GITLAB_BASE_URL")
+    if fullstack:
+        from orchestrail_v2.infra.gitlab import LiveGitLab, allowed, enabled
+
+        if not wired or revision.delivery_mode not in ("REAL", "SIMULATION"):
+            return False
+        if revision.delivery_mode == "REAL" and not enabled(project):
+            return False
+        # The API owns any live transport. A worker only sees staged heads.
+        if git is not None or base:
+            if not isinstance(git, LiveGitLab) or git.base != base:
+                return False
+            if revision.delivery_mode == "REAL" and not allowed(project, owner, git, REPOS):
+                return False
+    elif git is not None or base:
+        return False
     if not (
         job.model == engine.MODEL
         and job.driver == "cli_agent"
         and job.org == task.org_id == project.org_id == "demo-196"
         and job.project == task.project_id == project.id == "mall-core"
         and project.policy_version == "policy-196"
-        and db.info.get("pilot") is None
         and task.owner_user_id == owner
-        and not task.external_source
-        and revision.delivery_mode == "SIMULATION"
-        and revision.goal == GOAL
-        and json.loads(revision.acceptance_criteria_json) == CRITERIA
-        and not any(
-            v for k, v in (revision.source_refs_json or {}).items() if k != "task_type"
+        and (
+            fullstack
+            or (
+                not task.external_source
+                and revision.delivery_mode == "SIMULATION"
+                and revision.goal == GOAL
+                and json.loads(revision.acceptance_criteria_json) == CRITERIA
+                and not any(
+                    v for k, v in (revision.source_refs_json or {}).items() if k != "task_type"
+                )
+            )
         )
         and len(repos) == 2
         and {r["repo_key"] for r in repos} == set(REPOS)
@@ -260,22 +284,16 @@ def permitted(db, job, task, project, revision, execution, *, owner="developer19
             )
             for r in repos
         )
-        and not any(
-            os.getenv(k)
-            for k in (
-                "ORCHESTRAIL_GITLAB_BASE_URL",
-                "ORCHESTRAIL_TEMPORAL",
-                "ORCHESTRAIL_LOCAL_PILOT",
-            )
-        )
+        and not os.getenv("ORCHESTRAIL_LOCAL_PILOT")
+        and (wired or not os.getenv("ORCHESTRAIL_TEMPORAL"))
     ):
         return False
     ctx = job.context
     if job.phase == "PLANNING":
         return (
-            ctx.get("goal") == GOAL
-            and ctx.get("criteria") == CRITERIA
-            and not ctx.get("reason")
+            ctx.get("goal") == revision.goal
+            and ctx.get("criteria") == json.loads(revision.acceptance_criteria_json)
+            and (fullstack or not ctx.get("reason"))
             and ctx.get("repos")
             == {k: (lab.TEMPLATE / k / v).read_text() for k, v in REPOS.items()}
         )
@@ -284,17 +302,24 @@ def permitted(db, job, task, project, revision, execution, *, owner="developer19
     data = execution.data
     if (
         set(data["keys"]) != set(REPOS)
-        or data.get("manual")
-        or data.get("manual_ranges")
-        or data.get("objections")
-        or data.get("prior_delivery")
+        or (
+            not fullstack
+            and any(
+                data.get(k) for k in ("manual", "manual_ranges", "objections", "prior_delivery")
+            )
+        )
+        or (revision.delivery_mode == "REAL" and set(data.get("gitlab_heads", {})) != set(REPOS))
         or data.get("drill_target")
     ):
         return False
     run = db.get(models.TaskRunRow, job.run)
     plan = db.get(models.PlanVersionRow, run.approved_plan_id)
     return (
-        plan.status == "PROPOSED"
+        (
+            plan.status == "PROPOSED"
+            or fullstack
+            and plan.status in ("APPROVED", "EDITED", "SUPPLEMENT")
+        )
         and plan.run_id == run.id
         and ctx["plan"] == plan.snapshot["plan"]
         and ctx["testcases"] == plan.snapshot["testcases"]
