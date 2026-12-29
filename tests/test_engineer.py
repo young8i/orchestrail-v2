@@ -15,7 +15,7 @@ def test_reserved(monkeypatch):
         with pytest.raises(live.Failure) as error:
             live.CliAgentExecutor(
                 profile, eng.MODEL, 1, lambda: True, "", False
-            ).execute({})
+            ).execute({"diffs": {}})
         assert error.value.code == port.UNAVAILABLE
     assert not probe.probe()
     monkeypatch.setenv("ORCHESTRAIL_AI_MODEL", eng.MODEL + "/other")
