@@ -151,7 +151,7 @@ def grant(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
     return w.run("grant", body, apply, task_id=task_id)
 
 
-@router.post("/tasks/{task_id}/handover/request", status_code=202)
+@router.post("/tasks/{task_id}/handover/request", status_code=202, responses=responses(503))
 def request_handover(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
     def apply():
         r, x = current(
@@ -302,6 +302,13 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
         ):
             from .tasks import stop_local
 
+            if r.dispatch_mode == "TEMPORAL" and not e.online(db, r):
+                if r.status not in ("PLANNING", "WAITING_PLAN", "RUNNING"):
+                    fail(409, "ACTIVE_RUN_CONFLICT")
+                r.attempt_fence_token += 1
+                r.status = t.stage_label = "STOP_UNKNOWN"
+                event(db, t, "停止待核实")
+                return response(w)
             stop_local(db, t)
             t.stage_label = "CANCELLED"
             event(db, t, "取消完成")

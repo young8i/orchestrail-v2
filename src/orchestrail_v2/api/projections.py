@@ -157,11 +157,11 @@ def detail(db, t, selected, editable, decisions):
         return dict(execution_control=control)
     r = db.get(m.TaskRunRow, t.active_run_id)
     x = db.get(m.Execution, r.id)
-    if not x:
+    if not x and r.dispatch_mode != "TEMPORAL":
         return {}
-    d = x.data
+    d = x.data if x else {}
     p = db.get(m.ProjectRow, t.project_id)
-    if editable and x.phase == "IMPACT_PENDING":
+    if editable and x and x.phase == "IMPACT_PENDING":
         for decision in decisions:
             if decision.id == d["impact"]["id"]:
                 decision.context = impact_context(db, t, r, x, p)
@@ -185,7 +185,7 @@ def detail(db, t, selected, editable, decisions):
             dict(key="release", label="释放活动名额", status="PENDING"),
         ]
     result = dict(execution_control=control)
-    if not editable:
+    if not editable or not x:
         return result
     allowed = (
         not t.review_required

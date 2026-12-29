@@ -18,10 +18,18 @@ if ((entry && !p.reconnect) || (!entry && p.resume) ||
 if (entry && entry.ownership === 'agentDelegatedToUser' && !p.resume) {
     throw Error('OT:HANDOFF');
 }
+// A name can be reused after a space is closed. Verify the private creation
+// receipt before requesting control, even when the profile is unchanged.
+const fs = await import("node:fs/promises");
+if (entry && (!entry.id || String(entry.id) !== await fs.readFile(p.identityPath, 'utf8')))
+    throw Error('OT:LOCKED');
 const task = !entry
     ? await createTaskSpace(p.name, { profileId: p.profileId })
     : p.resume ? await takeOverTaskSpace(p.name) : await useTaskSpace(p.name);
 if (task.ownership === 'agentDelegatedToUser') throw Error('OT:HANDOFF');
+if (!task.spaceId || (entry && String(task.spaceId) !== String(entry.id)))
+    throw Error('OT:LOCKED');
+if (!entry) await fs.writeFile(p.identityPath, String(task.spaceId), { flag: 'wx', mode: 0o600 });
 const tabs = await task.tabs();
 const own = tabs.find(t => t.label === 'p1');
 if (!own || !own.openedBy || own.openedBy === 'unknown') throw Error('OT:UNSAFE');
@@ -59,14 +67,18 @@ if (state === 'manual') {
 def finish(params):
     return (
         "const p = "
-        + json.dumps({"name": params["name"], "profileId": params["profileId"]})
+        + json.dumps({k: params[k] for k in ("name", "profileId", "identityPath")})
         + ";\n"
         + r"""
 const entry = (await listTaskSpaces()).find(t => t.name === p.name);
 if (!entry || entry.ownership === 'user' ||
     (entry.profileId !== undefined && entry.profileId !== p.profileId)) throw Error('OT:UNSAFE');
 if (entry.ownership === 'agentDelegatedToUser') throw Error('OT:HANDOFF');
+const fs = await import("node:fs/promises");
+if (!entry.id || String(entry.id) !== await fs.readFile(p.identityPath, 'utf8'))
+    throw Error('OT:LOCKED');
 const task = await useTaskSpace(p.name);
+if (String(task.spaceId) !== String(entry.id)) throw Error('OT:LOCKED');
 if (task.ownership === 'agentDelegatedToUser') throw Error('OT:HANDOFF');
 await task.finish({ keep: [] });
 console.log('OT:FINISHED');

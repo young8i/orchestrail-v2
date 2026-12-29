@@ -99,10 +99,13 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             raise
         revision = db.get(m.TaskRevisionRow, t.current_revision_id)
         workflow = WORKFLOWS.get(revision.workflow_release_id)
+        # A wake only resumes the bound worker. It is never a release command
+        # and grants no authority to modify a repository or consume an activity.
+        wake = cmd.command_type == "NODE_REOPEN" and getattr(receiver, "temporal", False)
         pack = db.get(m.PolicyPackRow, revision.pinned_policy_release_id)
         if (
             not workflow
-            or cmd.command_type not in workflow.commands
+            or (not wake and cmd.command_type not in workflow.commands)
             or not pack
             or pack.project_id != p.id
         ):
@@ -117,6 +120,11 @@ def _dispatch(factory, command_id, receiver, *, prepare):
         from ..node import registry
         from . import engine
         temporal = run.dispatch_mode == "TEMPORAL"
+        if wake:
+            from ..node.recovery import authorized_wake
+            if not authorized_wake(db, t, run, cmd):
+                cmd.dispatch_status = "CANCELLED"
+                return
         if consuming:
             if not (temporal and run.node_id == engine.NODE and engine.online(db, run)
                     and run.workflow_id == "run-" + run.id and not run.last_node_error):
@@ -251,7 +259,7 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 cmd,
                 receipt,
             )
-        if local:
+        if local or wake:
             cmd.consumed_at = m.utcnow()
         cmd.dispatch_status = "ACKED"
         cmd.ack_receipt_json = receipt

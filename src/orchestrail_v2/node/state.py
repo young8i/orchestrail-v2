@@ -6,7 +6,7 @@ from ..api.errors import fail, MESSAGES, BLOCKS
 from ..persistence import models as m
 from . import registry as reg
 
-COMMANDS = ("PLAN", "DEVELOP", "STEPS_CONFIRM", "STEPS_CANCEL")
+COMMANDS = ("NODE_REOPEN", "PLAN", "DEVELOP", "STEPS_CONFIRM", "STEPS_CANCEL")
 
 
 def error(code, **details):
@@ -110,6 +110,8 @@ def projection(db, t, run, result, owner, raise_on_block):
         last_node_error=node_error,
         last_browser_error=run.last_browser_error,
     )
+    if run.status == "STOP_UNKNOWN":
+        result.update(phase=run.status, available_actions=[])
     if n:
         result["node_online"] = reg.live(db, run)
     if (

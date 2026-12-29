@@ -28,8 +28,8 @@
 
 仅在专用的测试系统账户下启动桌面实例，账户名为 `orchestrail-ego` 或 `ot-ego`，可带连字符和小写字母数字后缀。为该实例预置全新一次性测试 Profile。禁止复用个人实例或登录态。
 
-`ORCHESTRAIL_EGO_TEST_PROFILE_FILE` 指向该账户家目录下独占的 0700 目录内的 0600 JSON 文件。字段包括 `account`、指向专用可执行文件的绝对路径 `cli`、`profile_id`、`purpose=ISOLATED_EPHEMERAL`、布尔值为真的 `dedicated_instance` 和 `fresh_profile`。执行前校验操作系统身份、文件归属、实例用途和 CLI 版本。每个 Profile 的使用记录与排他锁保存在同一受控目录中，切勿删除记录复用 Profile。一次任务结束后由测试环境提供新的独立 Profile。登录、验证码或其他人工步骤只允许本人在原窗口操作，完成后通过任务操作 RETRY 交回。若实例、Profile 或原租约无法确认，保留阻断状态。
+`ORCHESTRAIL_EGO_TEST_PROFILE_FILE` 指向该账户家目录下独占的 0700 目录内的 0600 JSON 文件。字段包括 `account`、指向专用可执行文件的绝对路径 `cli`、`profile_id`、`purpose=ISOLATED_EPHEMERAL`、布尔值为真的 `dedicated_instance` 和 `fresh_profile`。执行前校验操作系统身份、文件归属、实例用途和 CLI 版本。每个 Profile 的使用记录、创建时的 TaskSpace ID 与排他锁保存在同一受控目录中，切勿删除记录复用 Profile。一次任务结束后由测试环境提供新的独立 Profile。登录、验证码或其他人工步骤只允许本人在原窗口操作，完成后通过任务操作 RETRY 交回。若实例、Profile 或原租约无法确认，保留阻断状态。
 
 ## 恢复
 
-节点每 15 秒上报健康状态。超过 90 秒的节点离线，已有任务保留原绑定。DRAIN 停止接单，RESUME 恢复接单，均须运维或管理员提供原因和幂等键。节点重连后本人可用 RETRY 原地恢复。未确认的 Temporal 命令保持 DISPATCHING，中继按原命令键补发，节点仅执行已确认且尚未消费的命令。预览到期或停止后由节点回收，原版重启校验提交、镜像、配置和测试数据摘要。无法恢复时返回 SNAPSHOT_RESTORE_UNAVAILABLE。
+节点每 15 秒上报健康状态。超过 90 秒的节点离线，已有任务保留原绑定。DRAIN 停止接单，RESUME 恢复接单，均须运维或管理员提供原因和幂等键。节点重连后本人可用 RETRY 原地恢复。未确认的 Temporal 命令保持 DISPATCHING，中继按原命令键补发，节点仅执行已确认且尚未消费的命令。原修订重开时校验原节点、槽位和批准记录，再由 Outbox 发送 NODE_REOPEN 唤醒流程。失联取消须由独立运维人员核实停机证据，心跳恢复不释放槽位。预览到期或停止后由节点回收，原版重启校验提交、镜像、配置和测试数据摘要。无法恢复时返回 SNAPSHOT_RESTORE_UNAVAILABLE。

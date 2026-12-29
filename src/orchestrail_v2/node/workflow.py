@@ -29,6 +29,8 @@ class TaskRunWorkflow:
                 "node_checkpoint", run_id, start_to_close_timeout=timedelta(seconds=30)
             )
             if item.get("done"):
+                if self.dirty:  # A reopen raced the final checkpoint.
+                    continue
                 return
             if item:
                 await workflow.execute_activity(

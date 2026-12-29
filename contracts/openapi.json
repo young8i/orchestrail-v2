@@ -15475,6 +15475,16 @@
               }
             },
             "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
           }
         },
         "security": [
@@ -16585,6 +16595,16 @@
               }
             },
             "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
           }
         },
         "security": [

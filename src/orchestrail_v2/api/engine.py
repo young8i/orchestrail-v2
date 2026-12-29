@@ -350,7 +350,11 @@ def release_run(db, t, r, x, proof):
         update(m.DecisionRow).filter_by(run_id=r.id, status="OPEN").values(status="SUPERSEDED")
     )
     db.execute(update(m.TestServiceLeaseRow).filter_by(run_id=r.id).values(status="STOPPED"))
-    transition(db, t, x, "CANCELLED")
+    if x:
+        transition(db, t, x, "CANCELLED")
+    else:
+        t.stage_label = "CANCELLED"
+        event(db, t, "取消完成")
 
 
 def step(factory, run_id, expected=None, *, temporal=False):

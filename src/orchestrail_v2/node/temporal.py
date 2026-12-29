@@ -24,7 +24,7 @@ class TemporalOutboxReceiver:
     def __init__(self, client, loop):
         self.client, self.loop = client, loop
 
-    async def deliver(self, key, payload):
+    async def deliver(self, key, payload, kind):
         if self.client.namespace != payload["namespace"]:
             raise ValueError("wrong namespace")
         run = payload["run_id"]
@@ -36,7 +36,11 @@ class TemporalOutboxReceiver:
             task_queue=registry.queue(payload["node_id"]),
             start_signal="command",
             start_signal_args=[key],
-            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+            id_reuse_policy=(
+                WorkflowIDReusePolicy.ALLOW_DUPLICATE
+                if kind == "NODE_REOPEN"
+                else WorkflowIDReusePolicy.REJECT_DUPLICATE
+            ),
             rpc_timeout=timedelta(seconds=5),
         )
         return dict(
@@ -47,7 +51,7 @@ class TemporalOutboxReceiver:
         if kind not in COMMANDS:
             raise ValueError()
         future = asyncio.run_coroutine_threadsafe(
-            self.deliver(command_key, payload), self.loop
+            self.deliver(command_key, payload, kind), self.loop
         )
         try:
             return future.result(7)
@@ -110,7 +114,7 @@ def checkpoint(factory, run_id):
         t = db.get(m.TaskRow, r.task_id)
         if t.active_run_id != r.id or r.status in ("COMPLETED", "CANCELLED", "FAILED"):
             return {"done": True}
-        if not r.workflow_id or not registry.live(db, r):
+        if not r.workflow_id or not registry.live(db, r) or r.status == "STOP_UNKNOWN":
             return {}
         if r.status != "CANCELLING":
             if r.last_node_error or r.last_browser_error or t.review_required:

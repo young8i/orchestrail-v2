@@ -56,7 +56,7 @@ class InvalidationBroker:
                         except (ValueError, TypeError):
                             continue
             except psycopg.Error:
-                logging.exception("LISTEN disconnected")
+                logging.warning("LISTEN disconnected")
                 await asyncio.sleep(1)
 
     @asynccontextmanager

@@ -187,6 +187,7 @@ class EgoLiteRunner:
             params = dict(
                 name=step.name,
                 profileId=inst.profile,
+                identityPath=str(journal(inst).with_suffix(".space")),
                 url=step.url + "/",
                 path=str(shot),
                 resume=takeover,

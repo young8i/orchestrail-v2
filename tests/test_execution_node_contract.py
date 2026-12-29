@@ -183,7 +183,6 @@ def test_offline_no_migration(api, registered):
         reg.reconcile(db)
     assert api.get(LIST, headers=OPS).json()["summary"]["offline"] == 1
     block(operation(api, path, "RETRY", 503), "EXECUTION_NODE_OFFLINE")
-    block(operation(api, path, "CANCEL", 503), "EXECUTION_NODE_OFFLINE")
     assert api.get(LIST, headers=OPS).json()["summary"]["used_slots"] == 1
     view = detail(api, path + "/execution")
     assert (
@@ -424,3 +423,73 @@ def test_managed_preview(api, registered, monkeypatch):
             api, "heartbeat", dict(BEAT, node_id=NODE, active_lease_ids=[key])
         )
         assert beat.json()["expired_lease_ids"] == [key]
+
+
+def test_offline_planning_stop_requires_independent_proof(api, registered):
+    path = create(api)
+    run = send(api, path + "/revisions", SUBMIT, status=202)["run_id"]
+    with registered.begin() as db:
+        db.get(m.Node, NODE).heartbeat -= timedelta(seconds=91)
+    assert operation(api, path, "CANCEL")["status"] == "PENDING"
+    control = detail(api, path)["execution_control"]
+    assert control["run_status"] == "STOP_VERIFICATION_PENDING"
+    assert control["node_lost_info"]["run_id"] == run
+    assert (
+        api.get("admin/nodes", headers=OPS).json()[0]["lost_runs"][0]["run_id"] == run
+    )
+    assert signed(api, "heartbeat", dict(BEAT, node_id=NODE)).is_success
+    assert api.get(LIST, headers=OPS).json()["summary"]["used_slots"] == 1
+    assert detail(api, path + "/execution")["phase"] == "STOP_UNKNOWN"
+    verify = path + "/runs/" + run + "/safe-stop-verify"
+    proof = dict(
+        no_external_write_verified=True,
+        termination_evidence_ref="stop-1",
+        verification_note="verified",
+    )
+    send(api, verify, proof, "wang", status=403)
+    send(api, verify, {}, "ops", status=422)
+    assert send(api, verify, proof, "ops")["run_slot_released"]
+    assert api.get(LIST, headers=OPS).json()["summary"]["used_slots"] == 0
+
+
+def test_reopen_bound_worker(api, registered):
+    path = create(api)
+    run = send(api, path + "/revisions", SUBMIT, status=202)["run_id"]
+    with registered.begin() as db:
+        r = db.get(m.TaskRunRow, run)
+        t = db.get(m.TaskRow, r.task_id)
+        t.active_run_id = None
+        t.stage_label = t.closure_state = r.status = "COMPLETED"
+        r.workflow_id, r.workflow_exec_id = "run-" + run, "last-workflow"
+        cmd = db.scalar(select(m.OutboxRow).filter_by(run_id=run))
+        cmd.dispatch_status, cmd.consumed_at = "ACKED", m.utcnow()
+        db.add(
+            m.Execution(
+                run_id=run,
+                phase="COMPLETED",
+                data=dict(
+                    keys=["order-api"],
+                    heads={"order-api": "c" * 40},
+                    commits={"order-api": "c" * 40},
+                ),
+            )
+        )
+    assert temporal.checkpoint(registered, run)["done"]
+    body = dict(
+        expected_state_version=2, reopen_mode="FIX_ORIGINAL_REVISION", reason="修订复测"
+    )
+    send(api, DRAIN, dict(action="DRAIN", reason="维护"), "ops")
+    block(send(api, path + "/reopen", body, status=409), "EXECUTION_NODE_DRAINING")
+    send(api, DRAIN, dict(action="RESUME", reason="恢复"), "ops")
+    send(api, path + "/reopen", body)
+    assert not temporal.checkpoint(registered, run)
+    receiver = Receiver()
+    receiver.calls.append("previous")
+    for _ in range(2):
+        temporal.relay_once(registered, receiver)
+    assert len(receiver.calls) == 2 and receiver.calls[-1].startswith("NODE_REOPEN:")
+    assert temporal.checkpoint(registered, run)["run_id"] == run
+    assert (
+        detail(api, path + "/execution")["temporal_dispatch"]["workflow_run_id"]
+        == "workflow-run"
+    )

@@ -118,9 +118,16 @@ def simulate(
     end=False,
     delegated=False,
     collision=False,
+    replaced=False,
 ):
+    import tempfile
+
+    identity = Path(tempfile.mkdtemp(dir=tmp_path)) / "profile-space"
+    if resume or delegated or end:
+        identity.write_text("17" if not replaced else "18")
     params = dict(
         name=STEP.name,
+        identityPath=str(identity),
         url=URL + "/",
         path=str(tmp_path / "copy.png"),
         resume=resume,
@@ -151,14 +158,14 @@ const page={
     screenshot:async()=>calls.push('screenshot')
 };
 const task={
-    ownership:'agent',
+    spaceId:17, ownership:'agent',
     page:label=>page,
     tabs:async()=>[{label:'p1',openedBy:fixture.user?'unknown':'agent'}],
     handOff:async()=>calls.push('handOff'),
     finish:async opts=>{if(opts.keep.length) throw Error();calls.push('finish')}
 };
 globalThis.document={body:{innerText:fixture.body},querySelector:q=>q==='output'?{textContent:'paid'}:null};
-const listTaskSpaces=async()=>fixture.present?[{name:p.name,profileId:p.profileId,
+const listTaskSpaces=async()=>fixture.present?[{id:17,name:p.name,profileId:p.profileId,
     ownership:fixture.delegated?'agentDelegatedToUser':'agent'}]:[];
 const createTaskSpace=async (name, opts)=>{
     if(opts.profileId!=='test1')throw Error();calls.push('create');return task;
@@ -202,6 +209,8 @@ def test_native_resume_finish_and_user_page(tmp_path):
     assert simulate(tmp_path, delegated=True) == ["OT:HANDOFF"]
     assert simulate(tmp_path, user=True) == ["create", "OT:UNSAFE"]
     assert simulate(tmp_path, collision=True) == ["OT:LOCKED"]
+    assert simulate(tmp_path, resume=True, replaced=True) == ["OT:LOCKED"]
+    assert simulate(tmp_path, end=True, replaced=True) == ["OT:LOCKED"]
 
 
 @pytest.mark.parametrize(

@@ -44,6 +44,9 @@ def test_signal_with_start_replay():
             assert run_id == "r" and kw["id"] == "run-r"
             assert kw["task_queue"] == "orchestrail-node-n"
             assert kw["start_signal"] == "command"
+            policy = kw["id_reuse_policy"].name
+            wake = kw["start_signal_args"][0].startswith("NODE_REOPEN:")
+            assert policy == ("ALLOW_DUPLICATE" if wake else "REJECT_DUPLICATE")
             calls.append(kw["start_signal_args"])
             return SimpleNamespace(result_run_id="handle")
 
@@ -60,12 +63,12 @@ def test_signal_with_start_replay():
         assert not wf.dirty
         receiver = temporal.TemporalOutboxReceiver(Fake(), asyncio.get_running_loop())
         payload = dict(run_id="r", node_id="n", namespace="isolated")
-        for command in ["PLAN:1", "PLAN:1", "DEVELOP:2"]:
+        for command in ["PLAN:1", "PLAN:1", "DEVELOP:2", "NODE_REOPEN:3"]:
             ack = await asyncio.to_thread(
                 receiver.accept, command, command.split(":")[0], payload
             )
             assert ack["command_key"] == command and ack["workflow_exec_id"] == "handle"
-        assert calls == [["PLAN:1"], ["PLAN:1"], ["DEVELOP:2"]]
+        assert calls == [["PLAN:1"], ["PLAN:1"], ["DEVELOP:2"], ["NODE_REOPEN:3"]]
 
     asyncio.run(exercise())
 
@@ -230,3 +233,111 @@ def test_worker_heartbeat_and_orphan_inventory(monkeypatch):
     monitor.beat()
     assert removed == ["preview-" + orphan]
     factory.kw["bind"].dispose()
+
+
+def test_sdk_history_replay():
+    """A deterministic SDK replay, with no Temporal process or network."""
+    from datetime import timedelta
+    from temporalio.api.history import v1 as hv
+    from temporalio.api.enums.v1 import EventType
+    from temporalio.api.common.v1 import Payloads, WorkflowType, ActivityType
+    from temporalio.api.taskqueue.v1 import TaskQueue
+    from temporalio.client import WorkflowHistory
+    from temporalio.converter import DataConverter
+    from temporalio.worker import Replayer
+    from orchestrail_v2.node.workflow import TaskRunWorkflow
+    import re
+
+    async def replay_history():
+        run = "a" * 32
+        uid = "9804be14-1efc-4d34-a93c-be64291a7bd2"
+        queue = TaskQueue(name="orchestrail-node-offline")
+        events = []
+
+        def record(label, **kw):
+            field = re.sub("(?<!^)(?=[A-Z])", "_", label).lower()
+            ev = hv.HistoryEvent(
+                event_id=len(events) + 1,
+                event_type=EventType.Value("EVENT_TYPE_" + field.upper()),
+                **{
+                    field + "_event_attributes": getattr(hv, label + "EventAttributes")(
+                        **kw
+                    )
+                },
+            )
+            ev.event_time.FromSeconds(1730000000 + len(events))
+            events.append(ev)
+            return ev.event_id
+
+        async def encode(item):
+            return Payloads(payloads=await DataConverter.default.encode([item]))
+
+        def tick():
+            s = record(
+                "WorkflowTaskScheduled",
+                task_queue=queue,
+                start_to_close_timeout=timedelta(seconds=10),
+                attempt=1,
+            )
+            st = record("WorkflowTaskStarted", scheduled_event_id=s)
+            return record(
+                "WorkflowTaskCompleted", scheduled_event_id=s, started_event_id=st
+            )
+
+        async def activity(name, idx, item, output):
+            s = record(
+                "ActivityTaskScheduled",
+                activity_id=str(idx),
+                activity_type=ActivityType(name=name),
+                task_queue=queue,
+                input=await encode(item),
+                workflow_task_completed_event_id=tick(),
+                start_to_close_timeout=timedelta(seconds=30 if idx != 2 else 360),
+            )
+            st = record("ActivityTaskStarted", scheduled_event_id=s, attempt=1)
+            record(
+                "ActivityTaskCompleted",
+                scheduled_event_id=s,
+                started_event_id=st,
+                result=await encode(output),
+            )
+
+        record(
+            "WorkflowExecutionStarted",
+            workflow_type=WorkflowType(name="TaskRunWorkflow"),
+            task_queue=queue,
+            input=await encode(run),
+            workflow_task_timeout=timedelta(seconds=10),
+            original_execution_run_id=uid,
+            first_execution_run_id=uid,
+            attempt=1,
+        )
+        for i in range(2):
+            record(
+                "WorkflowExecutionSignaled",
+                signal_name="command",
+                input=await encode("PLAN:1"),
+            )
+        item = {"run_id": run, "command": "approved"}
+        await activity("node_checkpoint", 1, run, item)
+        await activity("node_apply", 2, item, None)
+        started = record(
+            "TimerStarted",
+            timer_id="1",
+            start_to_fire_timeout=timedelta(seconds=2),
+            workflow_task_completed_event_id=tick(),
+        )
+        record("TimerFired", timer_id="1", started_event_id=started)
+        await activity("node_checkpoint", 3, run, {"done": True})
+        record(
+            "WorkflowExecutionCompleted",
+            workflow_task_completed_event_id=tick(),
+            result=await encode(None),
+        )
+        result = await Replayer(workflows=[TaskRunWorkflow]).replay_workflow(
+            WorkflowHistory("run-" + run, events)
+        )
+        assert result.replay_failure is None
+        assert len(events) == 30
+
+    asyncio.run(replay_history())
