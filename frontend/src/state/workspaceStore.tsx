@@ -138,6 +138,7 @@ export function WorkspaceProvider({
 
   const clearSensitiveTaskStateAndRevoke = useCallback(
     (taskId: string, code: string, message: string, source: 'sse' | 'http_403') => {
+      epochRef.current += 1;
       resetSseState('revoked');
       maskRevokedTaskData(taskId, code, message, source);
     },

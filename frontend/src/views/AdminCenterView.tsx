@@ -213,6 +213,10 @@ export function AdminCenterView() {
                 <div className="kv-v mono">{health?.mode ?? '—'}</div>
                 <div className="kv-k">Git 交付内核</div>
                 <div className="kv-v mono">{health?.git_delivery_integration ?? '—'}</div>
+                <div className="kv-k">调度与浏览器默认驱动</div>
+                <div className="kv-v mono">
+                  {health?.dispatch_mode ?? 'LOCAL_TICK'} · {health?.default_browser_runner ?? 'playwright_chromium'} · 默认交付 {health?.default_delivery_mode ?? 'SIMULATION'}
+                </div>
                 <div className="kv-k">外部 MCP 依赖</div>
                 <div className="kv-v mono">
                   {health ? (health.external_mcp_required ? 'true' : 'false（内置受控执行）') : '—'}
@@ -272,8 +276,16 @@ export function AdminCenterView() {
         <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载基础设施就绪度探针..." />}>
           <AdminInfraReadinessPanel
             canViewInfraReadiness={canViewInfraReadiness}
+            canDrainNodes={Boolean(
+              capabilities.can_verify_ops_safe_stop || canManageEmergencyHalt,
+            )}
+            connectionLocked={isConnectionLocked}
+            writeBusy={writeActions.writeBusy}
             apiClient={apiClient}
             health={health}
+            onDrainNode={async (nodeId, body) => {
+              await writeActions.drainExecutionNode(nodeId, body);
+            }}
           />
         </Suspense>
       ) : null}

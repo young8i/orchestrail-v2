@@ -1,4 +1,5 @@
 import type { ExecutorMode, RoleProfile, TokenUsage } from './aiTypes';
+import type { BrowserRunEvidence } from './executionNodeTypes';
 import type { Pagination } from './types';
 import type { AdminAuditLogRecord } from './writeTypes';
 
@@ -45,6 +46,8 @@ export interface TestRoundRecord {
   counts_against_fix_limit: boolean;
   manual_code_edit?: boolean;
   summary?: string;
+  executed_node_id?: string | null;
+  browser_run?: BrowserRunEvidence | null;
   ac_results: TestAcRoundResult[];
 }
 

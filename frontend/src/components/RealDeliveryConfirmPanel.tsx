@@ -225,8 +225,13 @@ export function RealDeliveryConfirmPanel({
       </div>
 
       {isRealNotEnabledErr ? (
-        <div className="callout-strip" role="alert" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
-          项目未获准启用真实交付（REAL_DELIVERY_NOT_ENABLED），将保持待交付阻塞，绝不降级为模拟完成。
+        <div
+          className="callout-strip"
+          role="alert"
+          data-testid="real-delivery-not-enabled-alert"
+          style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}
+        >
+          <strong>422 REAL_DELIVERY_NOT_ENABLED：</strong>项目尚未开启 <span className="mono">real_delivery_allowed</span> 或缺少本人 GitLab 映射 / D2 权限核验，将保持待交付阻塞，绝不静默降级为模拟完成。
         </div>
       ) : null}
 

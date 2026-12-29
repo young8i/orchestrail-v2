@@ -152,6 +152,16 @@ export function TaskDetailBanners({
         onEditDraft={onEditDraft}
       />
 
+      {writeActions.writeError?.code === 'REAL_DELIVERY_NOT_ENABLED' ? (
+        <GuardBanner
+          variant="error"
+          code="422 · REAL_DELIVERY_NOT_ENABLED"
+          title="项目尚未获准启用真实交付（绝不降级为模拟完成）"
+          description="请确认项目已显式开启 real_delivery_allowed、已配置本人内部 GitLab 成员映射且通过 D2 权限核验；本任务保持真实交付阻塞态，绝不静默切为 DryRun。"
+          testId="task-real-delivery-not-enabled-banner"
+        />
+      ) : null}
+
       {hasUnknownRepo ? (
         <GuardBanner
           variant="partial"
@@ -199,7 +209,7 @@ export function TaskDetailBanners({
             role="status"
             data-testid="guard-banner-simulation"
           >
-            模拟交付模式 · 真实远端写入为 0 · 不建真实 MR · 不进入验收
+            DryRun 模拟交付模式 · real_remote_writes = 0 · 不建真实 MR · 不进入三合一验收
           </div>
         ) : isRealMode && taskSubTab !== 'delivery' ? (
           <div
@@ -207,7 +217,7 @@ export function TaskDetailBanners({
             role="status"
             data-testid="task-top-real-delivery-banner"
           >
-            真实受控交付 · 仅创建 MR，不自动合并或发布 · 24 小时内有效
+            真实受控交付（REAL）· 仅推送内部 GitLab 并建 MR，绝不自动合并或发布（V2-019）· 24 小时内有效
           </div>
         ) : null}
       </div>

@@ -4,13 +4,11 @@ import type {
   PermissionInvalidatedPayload,
   SseAIExecutionUpdatedPayload,
   SseConnectionState,
+  SseExecutionNodeUpdatedPayload,
   SseTimelineEventPayload,
   SseTodoUpdatedPayload,
 } from '../api/types';
-import type {
-  SseAcceptanceLeaseUpdatedPayload,
-  SseDeliveryRepoUpdatedPayload,
-} from '../api/wave3Types';
+import type { SseAcceptanceLeaseUpdatedPayload, SseDeliveryRepoUpdatedPayload } from '../api/wave3Types';
 import { SseStreamParser, type ParsedSseFrame } from './sseParser';
 
 export { SseStreamParser, type ParsedSseFrame };
@@ -37,19 +35,10 @@ export interface TaskEventStreamOptions {
   onConnected?: (info: { isReconnect: boolean; lastEventId: string | null }) => void;
   onTimelineEvent?: (payload: SseTimelineEventPayload, eventId: string | null) => void;
   onTodoUpdated?: (payload: SseTodoUpdatedPayload, eventId: string | null) => void;
-  onDeliveryRepoUpdated?: (
-    payload: SseDeliveryRepoUpdatedPayload,
-    eventId: string | null,
-  ) => void;
-  onAcceptanceLeaseUpdated?: (
-    payload: SseAcceptanceLeaseUpdatedPayload,
-    eventId: string | null,
-  ) => void;
-  onAIExecutionUpdated?: (
-    payload: SseAIExecutionUpdatedPayload,
-    eventId: string | null,
-    eventName: string,
-  ) => void;
+  onDeliveryRepoUpdated?: (payload: SseDeliveryRepoUpdatedPayload, eventId: string | null) => void;
+  onAcceptanceLeaseUpdated?: (payload: SseAcceptanceLeaseUpdatedPayload, eventId: string | null) => void;
+  onAIExecutionUpdated?: (payload: SseAIExecutionUpdatedPayload, eventId: string | null, eventName: string) => void;
+  onExecutionNodeUpdated?: (payload: SseExecutionNodeUpdatedPayload, eventId: string | null) => void;
   onPermissionInvalidated?: (payload: PermissionInvalidatedPayload) => void;
   onHttpError?: (error: ApiError) => void;
 }
@@ -331,11 +320,14 @@ export class TaskEventStream {
       frame.data
     ) {
       this.safeJson(frame.data, (p) =>
-        this.options.onAIExecutionUpdated?.(
-          p as SseAIExecutionUpdatedPayload,
-          frame.id,
-          frame.event,
-        ),
+        this.options.onAIExecutionUpdated?.(p as SseAIExecutionUpdatedPayload, frame.id, frame.event),
+      );
+      return false;
+    }
+
+    if (frame.event === 'execution_node_updated' && frame.data) {
+      this.safeJson(frame.data, (p) =>
+        this.options.onExecutionNodeUpdated?.(p as SseExecutionNodeUpdatedPayload, frame.id),
       );
       return false;
     }

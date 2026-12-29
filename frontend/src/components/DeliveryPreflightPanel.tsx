@@ -126,11 +126,11 @@ export function DeliveryPreflightPanel({
   );
 
   const handleReadPreflight = async () => {
-    setPreflight(await onRunPreflight());
+    try { setPreflight(await onRunPreflight()); } catch { /* writeError handled by store */ }
   };
 
   const handleRebuildPreflight = async () => {
-    setPreflight(await onRunPreflight(task.state_version));
+    try { setPreflight(await onRunPreflight(task.state_version)); } catch { /* writeError handled by store */ }
   };
 
   const handleSimulateDelivery = async () => {
@@ -285,7 +285,9 @@ export function DeliveryPreflightPanel({
               <span className="code-chip" style={{ marginRight: 6 }}>
                 {writeError.code}
               </span>
-              {writeError.userMessage}
+              {writeError.userMessage.trim() === writeError.code.trim()
+                ? writeError.guidance
+                : writeError.userMessage}
             </div>
             {isBindingInvalidatedErr ? (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

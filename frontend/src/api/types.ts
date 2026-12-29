@@ -1,17 +1,20 @@
 import type { ExecutorMode, SseAIExecutionUpdatedPayload } from './aiTypes';
 import type {
-  ExecutionControlState,
-  HandoverState,
-  Wave2DecisionContext,
-} from './wave2Types';
-
-export type { SseAIExecutionUpdatedPayload };
+  BrowserProfilePolicy,
+  BrowserRunnerMode,
+  DispatchMode,
+  ExecutionNodeSummary,
+  SseExecutionNodeUpdatedPayload,
+} from './executionNodeTypes';
+import type { ExecutionControlState, HandoverState, Wave2DecisionContext } from './wave2Types';
 import type {
   EmergencyHaltStop,
   ExternalSourceInput,
   NextRevisionDraftData,
   PlanVersionDetail,
 } from './writeTypes';
+
+export type { SseAIExecutionUpdatedPayload, SseExecutionNodeUpdatedPayload };
 
 export interface Actor {
   id: string;
@@ -51,17 +54,9 @@ export interface AuthSession {
   unauthenticatedMessage?: string | null;
 }
 
-export interface CookieLoginRequest {
-  user_id: string;
-}
-
-export interface CookieLoginResponse {
-  user_id: string;
-}
-
-export interface CookieLogoutResponse {
-  logged_out: boolean;
-}
+export interface CookieLoginRequest { user_id: string; }
+export interface CookieLoginResponse { user_id: string; }
+export interface CookieLogoutResponse { logged_out: boolean; }
 
 export interface HealthResponse {
   status: string;
@@ -78,6 +73,10 @@ export interface HealthResponse {
   infra_readiness_enabled?: boolean;
   ai_executor_mode?: ExecutorMode | string;
   mn01_demo_direct?: boolean;
+  dispatch_mode?: DispatchMode;
+  default_browser_runner?: BrowserRunnerMode;
+  available_browser_runners?: BrowserRunnerMode[];
+  default_delivery_mode?: 'SIMULATION' | 'REAL';
 }
 
 export interface InboxItem {
@@ -191,6 +190,8 @@ export interface TaskRevisionDetail {
   extra_sources?: ExternalSourceInput[];
   split_from_task_id?: string | null;
   split_reason?: string | null;
+  browser_runner?: BrowserRunnerMode | null;
+  browser_profile_policy?: BrowserProfilePolicy | null;
 }
 
 export interface TaskRunDetail {
@@ -345,15 +346,14 @@ export interface ProjectReadinessResponse {
   emergency_halts?: EmergencyHaltStop[];
   repositories: ProjectRepoReadiness[];
   checks: ProjectCheckItem[];
+  real_delivery_allowed?: boolean;
+  default_delivery_mode?: 'SIMULATION' | 'REAL';
+  default_browser_runner?: BrowserRunnerMode;
+  allowed_browser_runners?: BrowserRunnerMode[];
+  execution_nodes?: ExecutionNodeSummary[];
 }
 
-export type SseConnectionState =
-  | 'idle'
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'disconnected'
-  | 'revoked';
+export type SseConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'revoked';
 
 export interface PermissionInvalidatedPayload {
   type: 'PERMISSION_INVALIDATED' | string;

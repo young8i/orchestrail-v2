@@ -1,4 +1,10 @@
+import {
+  EXECUTION_NODE_ERROR_CATALOG,
+  type ExecutionNodeErrorCode,
+} from './executionNodeTypes';
+
 export type KnownErrorCode =
+  | ExecutionNodeErrorCode
   | 'UNAUTHENTICATED'
   | 'SESSION_EXPIRED'
   | 'OIDC_CALLBACK_FAILED'
@@ -275,8 +281,9 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
     defaultRetryable: true,
   },
   REAL_DELIVERY_NOT_ENABLED: {
-    title: '项目尚未获准启用真实交付或缺少内部 GitLab 试点配置',
-    guidance: '真实交付任务将保持待交付阻塞，严禁降级为模拟完成；请联系项目管理员完成试点接入配置。',
+    title: '项目尚未获准启用真实交付或缺少本人 GitLab 映射 / 试点配置',
+    guidance:
+      '真实交付任务将保持待交付阻塞，绝不静默降级为模拟完成；请核实项目已开启 real_delivery_allowed、已配置本人 GitLab 成员映射并通过 D2 权限核验。',
     defaultRetryable: false,
   },
   DELIVERY_RESULT_UNKNOWN: {
@@ -344,4 +351,5 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
     guidance: '当前页面可能已失联，请检查网络或本地后端进程，待重连并同步权威状态后再继续。',
     defaultRetryable: true,
   },
+  ...EXECUTION_NODE_ERROR_CATALOG,
 };

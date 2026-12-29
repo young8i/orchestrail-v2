@@ -5,6 +5,7 @@ import type {
   RevocationNotice,
   SseAIExecutionUpdatedPayload,
   SseConnectionState,
+  SseExecutionNodeUpdatedPayload,
   SseTimelineEventPayload,
   SseTodoUpdatedPayload,
   TimelineEvent,
@@ -218,6 +219,18 @@ export function useTaskEventSubscription({
       },
       onAIExecutionUpdated: (
         payload: SseAIExecutionUpdatedPayload,
+        eventId: string | null,
+      ) => {
+        if (!active || payload.task_id !== subscribedTaskId) return;
+        if (eventId) {
+          if (seenNotificationIdsRef.current.has(eventId)) return;
+          if (seenNotificationIdsRef.current.size > 500) seenNotificationIdsRef.current.clear();
+          seenNotificationIdsRef.current.add(eventId);
+        }
+        triggerAuthoritativeNotificationSync(false);
+      },
+      onExecutionNodeUpdated: (
+        payload: SseExecutionNodeUpdatedPayload,
         eventId: string | null,
       ) => {
         if (!active || payload.task_id !== subscribedTaskId) return;

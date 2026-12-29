@@ -1,4 +1,5 @@
 import type { ExecutorMode, RoleProfile, TokenUsage } from './aiTypes';
+import type { BrowserProfilePolicy, BrowserRunnerMode } from './executionNodeTypes';
 import type { Wave2DecisionPayload } from './wave2Types';
 import type { Wave3DecisionPayload } from './wave3Types';
 
@@ -34,6 +35,8 @@ export interface CreateTaskDraftRequest {
   extra_sources?: ExternalSourceInput[];
   split_from_task_id?: string | null;
   split_reason?: string | null;
+  browser_runner?: BrowserRunnerMode | null;
+  browser_profile_policy?: BrowserProfilePolicy | null;
 }
 
 /** 对齐 ff1da0f OpenAPI DraftResult */
@@ -56,6 +59,8 @@ export interface UpdateTaskDraftRequest {
   extra_sources?: ExternalSourceInput[];
   split_from_task_id?: string | null;
   split_reason?: string | null;
+  browser_runner?: BrowserRunnerMode | null;
+  browser_profile_policy?: BrowserProfilePolicy | null;
 }
 
 export type UpdateTaskDraftResponse = CreateTaskDraftResponse;
@@ -68,6 +73,8 @@ export interface SubmitRevisionRequest {
   acceptance_criteria: AcceptanceCriterionDraft[];
   change_reason?: string | null;
   delivery_mode: 'SIMULATION' | 'REAL';
+  browser_runner?: BrowserRunnerMode | null;
+  browser_profile_policy?: BrowserProfilePolicy | null;
 }
 
 /** 对齐 ff1da0f OpenAPI Started */

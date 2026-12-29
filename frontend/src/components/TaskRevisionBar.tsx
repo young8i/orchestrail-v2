@@ -1,4 +1,10 @@
 import { useEffect, useState } from 'react';
+import {
+  normalizeBrowserProfilePolicy,
+  normalizeBrowserRunnerMode,
+  type BrowserProfilePolicy,
+  type BrowserRunnerMode,
+} from '../api/executionNodeTypes';
 import type { TaskDetailCore, TaskRevisionDetail } from '../api/types';
 import type {
   AcceptanceCriterionDraft,
@@ -43,6 +49,16 @@ export function TaskRevisionBar({
     nextRevisionDraft?.goal ?? currentRevision?.goal ?? '',
   );
   const [draftReason, setDraftReason] = useState(nextRevisionDraft?.change_reason ?? '');
+  const [draftRunner, setDraftRunner] = useState<BrowserRunnerMode>(() =>
+    currentRevision?.browser_runner
+      ? normalizeBrowserRunnerMode(currentRevision.browser_runner)
+      : 'playwright_chromium',
+  );
+  const [draftProfilePolicy] = useState<BrowserProfilePolicy>(() =>
+    currentRevision?.browser_profile_policy
+      ? normalizeBrowserProfilePolicy(currentRevision.browser_profile_policy)
+      : 'ISOLATED_EPHEMERAL',
+  );
   const [draftCriteriaText, setDraftCriteriaText] = useState(() => {
     if (nextRevisionDraft?.acceptance_criteria?.length) {
       return nextRevisionDraft.acceptance_criteria.map((c) => `${c.title} | ${c.expected}`).join('\n');
@@ -121,6 +137,9 @@ export function TaskRevisionBar({
       acceptance_criteria: criteria,
       change_reason: draftReason.trim() || '切入下一需求版本重规划',
       delivery_mode: currentRevision?.delivery_mode === 'REAL' ? 'REAL' : 'SIMULATION',
+      ...(draftRunner === 'ego_lite'
+        ? { browser_runner: draftRunner, browser_profile_policy: draftProfilePolicy }
+        : {}),
     });
     setConfirmSwitchOpen(false);
     setDraftOpen(false);
@@ -280,6 +299,22 @@ export function TaskRevisionBar({
                 onChange={(e) => setDraftReason(e.target.value)}
                 placeholder="说明为何调整需求并切入新版"
               />
+            </div>
+
+            <div className="stack-8">
+              <label htmlFor="next-rev-browser" className="field-label">
+                新版浏览器自测驱动
+              </label>
+              <select
+                id="next-rev-browser"
+                className="input mono"
+                data-testid="next-rev-browser-select"
+                value={draftRunner}
+                onChange={(e) => setDraftRunner(e.target.value as BrowserRunnerMode)}
+              >
+                <option value="playwright_chromium">playwright_chromium（默认无头）</option>
+                <option value="ego_lite">ego_lite（独立测试 Profile · 零触碰日常会话）</option>
+              </select>
             </div>
 
             {localError ? <div className="field-error">{localError}</div> : null}

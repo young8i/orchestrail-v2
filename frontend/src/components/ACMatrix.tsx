@@ -1,3 +1,5 @@
+import type { ReadOnlyApiClient } from '../api/client';
+import type { BrowserProfilePolicy, BrowserRunnerMode } from '../api/executionNodeTypes';
 import type { ACStatus, AcceptanceCriterion, ArtifactItem, TaskRunDetail } from '../api/types';
 import type { TaskTestReportsResponse } from '../api/wave2Types';
 import { TestRoundsSection } from './TestRoundsSection';
@@ -10,6 +12,9 @@ export interface ACMatrixProps {
   runs?: TaskRunDetail[];
   artifacts?: ArtifactItem[];
   testReports?: TaskTestReportsResponse | null;
+  apiClient?: ReadOnlyApiClient;
+  browserRunnerMode?: BrowserRunnerMode | string | null;
+  browserProfilePolicy?: BrowserProfilePolicy | string | null;
   showEvidenceCards?: boolean;
 }
 
@@ -52,6 +57,9 @@ export function ACMatrix({
   runs = [],
   artifacts = [],
   testReports = null,
+  apiClient,
+  browserRunnerMode,
+  browserProfilePolicy,
   showEvidenceCards = true,
 }: ACMatrixProps) {
   const effectiveUsed = testReports ? testReports.fix_rounds_used : fixRoundsUsed;
@@ -60,7 +68,14 @@ export function ACMatrix({
 
   return (
     <div className="stack-16" data-testid="ac-matrix">
-      {testReports ? <TestRoundsSection testReports={testReports} /> : null}
+      {testReports ? (
+        <TestRoundsSection
+          testReports={testReports}
+          apiClient={apiClient}
+          browserRunnerMode={browserRunnerMode}
+          browserProfilePolicy={browserProfilePolicy}
+        />
+      ) : null}
 
       <section className="flat-section stack-12">
         <div className="section-bar" style={{ marginBottom: 0 }}>
