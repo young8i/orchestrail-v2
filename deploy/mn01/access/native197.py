@@ -1,6 +1,6 @@
 """Approved mn01-only Engineer transport. No credential bytes pass through this adapter."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import tempfile
@@ -10,6 +10,7 @@ import os
 
 import engineer197 as launcher
 import model_http197 as trial
+from orchestrail_v2.ai.drivers import engineer_trace as trace
 from engineer197 import require
 from orchestrail_v2.ai.drivers import engineer as engine
 from orchestrail_v2.ai.drivers.live import unique
@@ -122,15 +123,19 @@ def route(cfg, catalog):
 
 
 @contextmanager
-def fresh(role, deadline, valid):
-    launcher.check_install()
-    require(role in engine.ROLES.values())
-    identity = launcher.INSTANCE
-    for folder in (identity, identity / "data", identity / "data/engineer"):
-        launcher.safe_dir(folder)
-    with tempfile.TemporaryDirectory(dir=launcher.APP) as name:
-        base = Path(name)
-        with launcher.isolated(base) as (cmd, opts):
+def fresh(role, deadline, valid, *, probe=False):
+    phase = "PROBE_" if probe else "WORK_"
+    with ExitStack() as stack:
+        with trace.stage(phase + "HOME"):
+            launcher.check_install()
+            require(role in engine.ROLES.values())
+            identity = launcher.INSTANCE
+            for folder in (identity, identity / "data", identity / "data/engineer"):
+                launcher.safe_dir(folder)
+            base = Path(
+                stack.enter_context(tempfile.TemporaryDirectory(dir=launcher.APP))
+            )
+            cmd, opts = stack.enter_context(launcher.isolated(base))
             # A temporary private reference, never a copy. Only the pinned CLI may
             # open the one dedicated identity. Neither the personal HOME nor the
             # original login's writable state, history, settings or caches are shared.
@@ -153,25 +158,29 @@ def fresh(role, deadline, valid):
             env = opts["env"]
             require(env["ENGINEER_DISABLE_MEMORY"] == "1")
 
-            def inspect(*args):
-                offline = cmd.copy()
-                offline[-2] += "(deny network*)"
-                return json.loads(
-                    engine._exchange(
-                        [*offline, *args, *launcher.OPTIONS],
-                        cwd,
-                        env,
-                        b"",
-                        deadline,
-                        valid,
-                    ),
-                    object_pairs_hook=unique,
-                )
+        def inspect(*args):
+            offline = cmd.copy()
+            offline[-2] += "(deny network*)"
+            return json.loads(
+                engine._exchange(
+                    [*offline, *args, *launcher.OPTIONS],
+                    cwd,
+                    env,
+                    b"",
+                    deadline,
+                    valid,
+                ),
+                object_pairs_hook=unique,
+            )
 
+        with trace.stage(phase + "LOGIN"):
             if inspect("auth", "info").get("loggedIn") is not True:
                 raise KeyError
+        with trace.stage(phase + "CONFIG"):
             cfg = inspect("debug", "config")
+        with trace.stage(phase + "ROLE"):
             effective(base, cfg, inspect("debug", "agent", role))
+        with trace.stage(phase + "CATALOG"):
             meta = cmd.copy()
             meta[-2] += "(deny network*)"
             catalog = engine._exchange(
@@ -182,9 +191,10 @@ def fresh(role, deadline, valid):
                 deadline,
                 valid,
             ).decode()
+        with trace.stage(phase + "ROUTE"):
             host = route(cfg, catalog)
             del cfg, catalog
-            yield cmd, cwd, env, host
+        yield cmd, cwd, env, host
 
 
 def check(args, data):
@@ -265,9 +275,8 @@ def permitted(db, job, task, project, revision, execution, *, owner="developer19
             ctx.get("goal") == GOAL
             and ctx.get("criteria") == CRITERIA
             and not ctx.get("reason")
-            and ctx.get("repos") == {
-                k: (lab.TEMPLATE / k / v).read_text() for k, v in REPOS.items()
-            }
+            and ctx.get("repos")
+            == {k: (lab.TEMPLATE / k / v).read_text() for k, v in REPOS.items()}
         )
     if job.phase not in ("DEVELOP", "FIX", "REVIEW") or not execution:
         return False
@@ -292,34 +301,46 @@ def permitted(db, job, task, project, revision, execution, *, owner="developer19
 
 
 def transport(args, data, deadline, valid, *, driver):
-    role = check(args, data)
-    require(driver.job_authorized and driver.model == engine.MODEL and not driver.sent)
+    with trace.stage("CHECK"):
+        role = check(args, data)
+        require(
+            driver.job_authorized and driver.model == engine.MODEL and not driver.sent
+        )
     with fresh(role, deadline, valid) as (cmd, cwd, env, host):
         if host is None:
             driver.sent = True
-            return engine._exchange(
-                [*cmd, *args, *launcher.OPTIONS[1:]], cwd, env, data, deadline, valid
-            )
-        with trial.proxy(host, valid) as gate:
-            trial.restrict(cmd, env, gate.port)
-            try:
-                raw = engine._exchange(
+            with trace.stage("RUN"):
+                return engine._exchange(
                     [*cmd, *args, *launcher.OPTIONS[1:]],
                     cwd,
                     env,
                     data,
                     deadline,
-                    lambda: trial.enabled() and gate.valid(),
-                    launched=gate.launched,
+                    valid,
                 )
-            finally:
-                driver.sent = gate.used
-            require(gate.used)
+        with ExitStack() as stack:
+            with trace.stage("PROXY"):
+                gate = stack.enter_context(trial.proxy(host, valid))
+                trial.restrict(cmd, env, gate.port)
+            with trace.stage("RUN"):
+                try:
+                    raw = engine._exchange(
+                        [*cmd, *args, *launcher.OPTIONS[1:]],
+                        cwd,
+                        env,
+                        data,
+                        deadline,
+                        lambda: trial.enabled() and gate.valid(),
+                        launched=gate.launched,
+                    )
+                finally:
+                    driver.sent = gate.used
+                require(gate.used)
             return raw
 
 
 def provider(deadline, valid):
     # Readiness is a non-inference check of the actual isolated identity, role and
     # model catalogue. Execution repeats the local checks for the requested role.
-    with fresh("ot-plan", deadline, valid):
+    with fresh("ot-plan", deadline, valid, probe=True):
         return transport

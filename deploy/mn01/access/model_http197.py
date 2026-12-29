@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import engineer197 as launcher
 from engineer197 import require
+from orchestrail_v2.ai.drivers import engineer_trace as trace
 
 # Digest of the deployment-approved native IPv4 authority including the explicit port.
 # No provider URL, user-supplied proxy destination, credentials or headers in this file.
@@ -117,27 +118,14 @@ class Permit(socketserver.StreamRequestHandler):
     """The internal subrequest contains only a client port. No model data or headers."""
 
     def handle(self):
-        self.connection.settimeout(2)
-        source = None
-        for _ in range(8):
-            line = self.rfile.readline(128)
-            if not line.strip():
-                break
-            if line.lower().startswith(b"x-client-port: "):
-                source = int(line.split(b":", 1)[1])
         gate = self.server
-        allowed = (
-            source
-            and not gate.used
-            and gate.valid()
-            and enabled()
-            and owns(
-                gate.pid,
-                gate.port,
-                f"127.0.0.1:{source}->127.0.0.1:{gate.port}",
-                "ESTABLISHED",
-            )
-        )
+        gate.count("CHECK")
+        try:
+            outcome = self.check()
+        except Exception:
+            outcome = "CHECK_ERROR"
+        gate.count(outcome)
+        allowed = outcome == "ALLOW"
         if allowed:
             gate.used = True
         status = b"204 No Content" if allowed else b"403 Forbidden"
@@ -147,10 +135,42 @@ class Permit(socketserver.StreamRequestHandler):
             + b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         )
 
+    def check(self):
+        self.connection.settimeout(2)
+        source = None
+        for _ in range(8):
+            line = self.rfile.readline(128)
+            if not line.strip():
+                break
+            if line.lower().startswith(b"x-client-port: "):
+                source = int(line.split(b":", 1)[1])
+        gate = self.server
+        if not source or not 1 <= source <= 65535:
+            return "INVALID_SOURCE"
+        if gate.used:
+            return "REPLAY"
+        if not enabled():
+            return "REVOKED"
+        if not gate.valid():
+            return "FENCE"
+        if not owns(
+            gate.pid,
+            gate.port,
+            f"127.0.0.1:{source}->127.0.0.1:{gate.port}",
+            "ESTABLISHED",
+        ):
+            return "OWNER"
+        return "ALLOW"
+
 
 class Gate(socketserver.UnixStreamServer):
     used = False
     pid = None
+    observer = None
+
+    def count(self, category):
+        if self.observer is not None:
+            self.observer.count(category)
 
     def handle_error(self, request, client_address):
         pass
@@ -164,13 +184,20 @@ def config(host, port, control):
     # unmodified nginx handles HTTP_PROXY, without custom request header processing.
     ip = str(ipaddress.IPv4Address(host))
     pattern = ip.replace(".", "[.]")
+    # Optional diagnostics contain one constant per request. Never log nginx's
+    # default fields (client address, request line, headers, status etc.).
+    audit = (
+        "log_format fixed '$edge_class'; access_log events.count fixed;"
+        if trace.active() is not None
+        else "access_log off;"
+    )
     return f"""daemon off;
 master_process off;
 error_log /dev/null crit;
 pid nginx.pid;
 events {{ worker_connections 32; }}
 http {{
-    access_log off;
+    {audit}
     client_body_temp_path body;
     proxy_temp_path proxy;
     fastcgi_temp_path fastcgi;
@@ -191,9 +218,12 @@ http {{
             proxy_pass http://unix:{control}:/permit;
         }}
         location / {{
+            set $edge_class EDGE_ROUTE;
             if ($request !~ "^POST http://{pattern}(:80)?/[^? ]*/v1/chat/completions HTTP/1[.]1$") {{ return 403; }}
+            set $edge_class EDGE_HOST;
             if ($http_host !~ "^{pattern}(:80)?$") {{ return 403; }}
             if ($host != "{ip}") {{ return 403; }}
+            set $edge_class EDGE_MATCH;
             auth_request /_permit;
             proxy_pass http://{ip}:80;
             proxy_http_version 1.1;
@@ -212,7 +242,7 @@ http {{
             proxy_intercept_errors on;
             error_page 300 301 302 303 305 307 308 =403 /_denied;
         }}
-        location = /_denied {{ internal; return 403; }}
+        location = /_denied {{ internal; set $edge_class EDGE_REDIRECT; return 403; }}
     }}
 }}
 """
@@ -244,6 +274,7 @@ def proxy(host, valid):
             ) as server,
         ):
             gate.port = port
+            gate.observer = trace.active()
             gate.valid = lambda: server.poll() is None and valid()
             thread = threading.Thread(
                 target=gate.serve_forever, args=(0.05,), daemon=True
@@ -265,3 +296,10 @@ def proxy(host, valid):
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait()
+                if gate.observer is not None and (path / "events.count").is_file():
+                    with (path / "events.count").open("rb") as stream:
+                        for line in stream:
+                            kind = line.strip().decode("ascii", "ignore")
+                            gate.count(
+                                kind if kind.startswith("EDGE_") else "EDGE_OTHER"
+                            )

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 
+from . import engineer_trace as trace
 from ..port import PLANNER, CODER, REVIEW, FENCE, INVALID, UNAVAILABLE
 
 MODEL = "engineer/text-model"
@@ -125,6 +126,8 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
             stderr=subprocess.DEVNULL,
         ) as proc,
     ):
+        trace.spawned(bool(data))
+        result = bytearray()
         try:
             if launched is not None:
                 launched(proc)
@@ -133,7 +136,6 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
                 sel.register(proc.stdin, selectors.EVENT_WRITE)
             else:
                 proc.stdin.close()
-            result = bytearray()
             last = time.monotonic()
             while sel.get_map() or proc.poll() is None:
                 now = time.monotonic()
@@ -167,6 +169,8 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+            trace.exited(proc.wait(), not data)
+            trace.count_events(result)
 
 
 def capabilities(deadline, valid):
@@ -232,7 +236,8 @@ def request(driver, payload):
         if _binding is not None and not getattr(driver, "job_authorized", False):
             raise ValueError
         transport = provider(deadline, driver.valid)
-        argv, data = invocation(payload, driver.profile.role)
+        with trace.stage("INPUT"):
+            argv, data = invocation(payload, driver.profile.role)
     except Failure:
         raise
     except Exception:
@@ -243,7 +248,8 @@ def request(driver, payload):
     else:
         raw = transport(argv, data, deadline, driver.valid, driver=driver)
     try:
-        return json.dumps(decode(raw, detailed=True, driver=driver), allow_nan=False).encode()
+        with trace.stage("PARSE"):
+            return json.dumps(decode(raw, detailed=True, driver=driver), allow_nan=False).encode()
     except Exception:
         raise Failure(INVALID) from None
 

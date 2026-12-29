@@ -13,6 +13,7 @@ from ..api.control import uid, owner_access, gate, halts, fingerprint
 from . import ledger as l
 from .drivers.live import OpenAICompatExecutor, CliAgentExecutor, Failure
 from .drivers.engineer import MODEL as ENGINEER_MODEL, permitted
+from .drivers import engineer_trace
 from .drivers.offline import DeterministicExecutor
 from .port import AIExecutorPort
 from .port import (
@@ -238,8 +239,9 @@ def execute(factory, j):
         driver: AIExecutorPort | None = None
         output = None
         try:
-            if not live():
-                raise Failure(FENCE)
+            with engineer_trace.stage("SCOPE"):
+                if not live():
+                    raise Failure(FENCE)
             if not j.model or j.driver not in MODES or start >= end:
                 raise Failure(UNAVAILABLE)
             if j.driver == "deterministic":
@@ -257,7 +259,8 @@ def execute(factory, j):
             called = True
             raw = method(j.context)
             try:
-                output = validate(j.profile, j.context, raw)
+                with engineer_trace.stage("SCHEMA"):
+                    output = validate(j.profile, j.context, raw)
             except Exception:
                 raise Failure(INVALID) from None
             if time.monotonic() > end:
