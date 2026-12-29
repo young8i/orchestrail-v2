@@ -114,6 +114,7 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
         raise Failure(UNAVAILABLE, reason="TIMEOUT")
     if not valid():
         raise Failure(FENCE)
+    classifier = trace.stderr_classifier()
     with (
         selectors.DefaultSelector() as sel,
         subprocess.Popen(
@@ -123,7 +124,7 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
             start_new_session=True,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if classifier is not None else subprocess.DEVNULL,
         ) as proc,
     ):
         trace.spawned(bool(data))
@@ -132,6 +133,8 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
             if launched is not None:
                 launched(proc)
             sel.register(proc.stdout, selectors.EVENT_READ)
+            if proc.stderr is not None:
+                sel.register(proc.stderr, selectors.EVENT_READ)
             if data:
                 sel.register(proc.stdin, selectors.EVENT_WRITE)
             else:
@@ -151,6 +154,11 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
                         if not data:
                             sel.unregister(key.fileobj)
                             proc.stdin.close()
+                    elif key.fileobj is proc.stderr:
+                        # Always drain, including after the classification limit. No
+                        # transcript is constructed, printed or attached to errors.
+                        if not _drain_error(key.fd, classifier):
+                            sel.unregister(key.fileobj)
                     else:
                         block = os.read(key.fd, 8192)
                         if not block:
@@ -170,7 +178,16 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
                 except ProcessLookupError:
                     pass
             trace.exited(proc.wait(), not data)
+            trace.finish_stderr(classifier)
             trace.count_events(result)
+
+
+def _drain_error(fd, classifier):
+    block = os.read(fd, 4096)
+    if not block:
+        return False
+    classifier.feed(block)
+    return True
 
 
 def capabilities(deadline, valid):

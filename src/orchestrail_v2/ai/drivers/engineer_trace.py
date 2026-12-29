@@ -17,6 +17,7 @@ _STAGES = {
     "PARSE",
     "SCHEMA",
     "CHECK",
+    "CONTRACT",
     *(
         f"{which}_{part}"
         for which in ("PROBE", "WORK")
@@ -41,6 +42,7 @@ _GATE = {
 }
 _current = ContextVar("engineer_trace", default=None)
 _step = ContextVar("engineer_stage", default=None)
+_diagnose = ContextVar("engineer_local_diagnostic", default=False)
 
 
 @dataclass
@@ -59,14 +61,46 @@ def active():
 
 
 @contextmanager
-def capture():
+def capture(*, diagnose=False):
     """Only an explicit local observer receives the bounded classification records."""
     trace = Trace()
     token = _current.set(trace)
+    diagnostic = _diagnose.set(diagnose is True)
+    outer = _step.set(None)
     try:
         yield trace
     finally:
+        _step.reset(outer)
+        _diagnose.reset(diagnostic)
         _current.reset(token)
+
+
+def diagnosing():
+    return _diagnose.get()
+
+
+def contract(*, rules, config, role, environment, arguments):
+    row = _step.get()
+    if diagnosing() and row is not None and row["stage"] == "CONTRACT":
+        row.update(
+            rules=int(bool(rules)),
+            config=int(bool(config)),
+            role=int(bool(role)),
+            environment=int(bool(environment)),
+            arguments=int(bool(arguments)),
+        )
+
+
+def stderr_classifier():
+    if diagnosing() and (row := _step.get()) is not None and row["stage"] == "RUN":
+        from .engineer_stderr import Classifier
+
+        return Classifier()
+
+
+def finish_stderr(classifier):
+    if classifier is not None and (row := _step.get()) is not None:
+        row.update(classifier.finish())
 
 
 def _category(exc):

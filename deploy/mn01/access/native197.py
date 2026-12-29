@@ -1,6 +1,7 @@
 """Approved mn01-only Engineer transport. No credential bytes pass through this adapter."""
 
 from contextlib import ExitStack, contextmanager
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -300,6 +301,123 @@ def permitted(db, job, task, project, revision, execution, *, owner="developer19
     )
 
 
+SCHEMA_SHA256 = "2126826a21083c31192b3b17232c19267172ae148fc51daba4f300bc2ac534a4"
+
+
+def generated(path, expected, *, policy=False):
+    """Compare only our disposable role and policy. Never follow a substitution."""
+    try:
+        with os.fdopen(
+            os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as src:
+            info = os.fstat(src.fileno())
+            if not (
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.getuid()
+                and info.st_nlink == 1
+                and not info.st_mode & 0o077
+                and info.st_size <= 16384
+            ):
+                return False
+            data = src.read(16385)
+            if data == expected:
+                return True
+            if not policy or len(data) > 16384:
+                return False
+            # Pinned CLI adds only a public $schema when resolving the config.
+            # Reject a different marker, duplicate keys and any other drift.
+            obj = json.loads(data, object_pairs_hook=unique)
+            if not isinstance(obj, dict):
+                return False
+            schema = obj.pop("$schema", None)
+            return (
+                isinstance(schema, str)
+                and hashlib.sha256(schema.encode()).hexdigest() == SCHEMA_SHA256
+                and json.dumps(obj, sort_keys=True)
+                == json.dumps(json.loads(expected), sort_keys=True)
+            )
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def verify_launch(cmd, cwd, env, port, role, args):
+    """Compare the b67cc7b profile with only its two private paths and port normalized."""
+    base = cwd.parent.parent
+    identity = launcher.INSTANCE
+    expected_read = identity / "data/engineer/auth.json"
+    rules = (
+        cmd[-2]
+        .replace(f'"{expected_read}"', '"@READ"')
+        .replace(f'"{identity}"', '"@PROTECTED"')
+        .replace(f'"localhost:{port}"', '"localhost:@PORT"')
+    )
+    # A digest of the sandbox *template*, never of a credential or identity file.
+    checks = dict(
+        rules=(
+            hashlib.sha256(rules.encode()).hexdigest()
+            == "940730284ce625bb28b33f88f8035d439acf28961f0c16c5ab676b3973ee66b3"
+            and cmd[:-2]
+            == [
+                "/usr/bin/sandbox-exec",
+                "-D",
+                f"BIN={launcher.CLI}",
+                "-D",
+                f"DIR={base}",
+                "-D",
+                f"LOG={base}/data/engineer/log",
+                "-p",
+            ]
+            and cmd[-1] == str(launcher.CLI)
+        ),
+        config=generated(
+            cwd / "engineer.json", json.dumps(launcher.POLICY).encode(), policy=True
+        ),
+        role=generated(
+            cwd / ".engineer/agents" / (role + ".md"), role_file(base, role).encode()
+        ),
+        environment=(
+            base.parent == launcher.APP
+            and cwd.parent == base / "work"
+            and cwd.resolve() == cwd
+            and env
+            == {
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(base / "home"),
+                "TMPDIR": str(cwd),
+                "LANG": "en_US.UTF-8",
+                "TERM": "xterm-256color",
+                "GIT_ALLOW_PROTOCOL": "",
+                "ENGINEER_DISABLE_MEMORY": "1",
+                "ENGINEER_DISABLE_AUTOUPDATE": "1",
+                "ENGINEER_CONFIG": str(cwd / "engineer.json"),
+                "HTTP_PROXY": f"http://127.0.0.1:{port}",
+                **{
+                    f"XDG_{k}_HOME": str(base / k.lower())
+                    for k in ("DATA", "CONFIG", "STATE", "CACHE")
+                },
+            }
+        ),
+        arguments=(
+            args
+            == (
+                "run",
+                "-m",
+                engine.MODEL,
+                "--agent",
+                role,
+                "--title",
+                "ot196",
+                "--no-chrome",
+                "--format",
+                "json",
+            )
+            and launcher.OPTIONS[1:] == ["--print-logs", "--log-level", "ERROR"]
+        ),
+    )
+    trace.contract(**checks)
+    require(all(checks.values()))
+
+
 def transport(args, data, deadline, valid, *, driver):
     with trace.stage("CHECK"):
         role = check(args, data)
@@ -322,6 +440,9 @@ def transport(args, data, deadline, valid, *, driver):
             with trace.stage("PROXY"):
                 gate = stack.enter_context(trial.proxy(host, valid))
                 trial.restrict(cmd, env, gate.port)
+            if trace.diagnosing():
+                with trace.stage("CONTRACT"):
+                    verify_launch(cmd, cwd, env, gate.port, role, args)
             with trace.stage("RUN"):
                 try:
                     raw = engine._exchange(
