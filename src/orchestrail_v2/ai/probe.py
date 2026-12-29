@@ -1,3 +1,4 @@
+from .drivers.engineer import MODEL
 import httpx
 from .drivers.live import gateway, cli, Failure
 from .port import config, PlannerProfile, CoderProfile, ReviewerProfile, MODES
@@ -10,6 +11,8 @@ def probe():
         return False
     if not all(m for _, m in profiles):
         raise KeyError
+    if ("cli_agent", MODEL) in profiles:
+        return False  # No attested read-only auth and tool isolation.
     if "openai_compat" in modes:
         with httpx.Client(**gateway(), timeout=5) as client:
             response = client.get("models")

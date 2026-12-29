@@ -12,6 +12,7 @@ from ..persistence import models as m
 from ..api.control import uid, owner_access, gate, halts, fingerprint
 from . import ledger as l
 from .drivers.live import OpenAICompatExecutor, CliAgentExecutor, Failure
+from .drivers.engineer import MODEL as ENGINEER_MODEL
 from .drivers.offline import DeterministicExecutor
 from .port import AIExecutorPort
 from .port import (
@@ -236,6 +237,8 @@ def execute(factory, j):
                 raise Failure(FENCE)
             if not j.model or j.driver not in MODES or start >= end:
                 raise Failure(UNAVAILABLE)
+            if j.model == ENGINEER_MODEL:
+                raise Failure(UNAVAILABLE)
             if j.driver == "deterministic":
                 driver = DeterministicExecutor()
             else:
@@ -263,7 +266,8 @@ def execute(factory, j):
         code = error.code if error else None
         delay = max(error.delay, 0.1 * 2**n) if error else 0
         retry = (
-            code in (RATE, INVALID, UNAVAILABLE)
+            j.model != ENGINEER_MODEL
+            and code in (RATE, INVALID, UNAVAILABLE)
             and n < (2 if code == RATE else 1)
             and time.monotonic() + delay < end
         )
