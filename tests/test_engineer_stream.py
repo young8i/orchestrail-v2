@@ -126,3 +126,30 @@ def test_decode_stream_rejects_ansi_truncation_and_unframed_json():
     with pytest.raises(ValueError):
         engineer.decode_stream(b"notice {\"type\":\"text\"}", diagnostics=diagnostics)
     assert diagnostics["failure"] == "NON_JSON"
+
+
+def test_three_events_with_49_escaped_newlines_are_three_physical_lines():
+    # JSON escapes in the text event are not delimiters on the wire.
+    text = "{\n" + "  \n" * 47 + '  "plan_summary": "ok"\n}'
+    data = wire(*rows(text)) + b"\n"
+    assert text.count("\n") == data.count(b"\\n") == 49
+    assert len(data.splitlines()) == 3
+    assert all(isinstance(json.loads(line), dict) for line in data.splitlines())
+    # The prior ad hoc receiver split on the two bytes 92 and 110, advancing
+    # by only one byte. Reproduce its counter without using any real output.
+    segments = data.split(bytes((92, 110)))
+    assert len(segments) == 50
+    for index, segment in enumerate(segments):
+        with pytest.raises(ValueError):
+            json.loads((b"n" if index else b"") + segment)
+    stats = {}
+    decoded = engineer.decode_chunks((bytes([b]) for b in data), diagnostics=stats)
+    assert stats["values"] == 3 and decoded["output"] == {"plan_summary": "ok"}
+    assert engineer.decode(data) == decoded
+
+
+def test_three_pretty_events_across_fifty_physical_lines():
+    data = wire(*rows(), pretty=True)
+    data = data.replace(b"{", b"{\n" + b"\n" * (49 - len(data.splitlines())), 1)
+    assert len(data.splitlines()) == 50
+    assert engineer.decode(data) == engineer.decode(wire(*rows()))
