@@ -1,12 +1,12 @@
 # Orchestrail V2 全栈基础设施接线、独立执行节点解耦与 Ego Lite 浏览器自测驱动实施计划
 
-**版本**　v2.0（`oil-plan` 规格定稿 · 待 F1–F4 拍板 · 基于本地 `main` 基线 `17c7993`） · 更新于 2026-12-29  
+**版本**　v2.1（2026-12-29 主人已正式签核 F1–F4 · 授权立即开工首波开发 · 规划合入本地 `main` 基线 `7c5b37f`） · 更新于 2026-12-29  
 **关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [真实 AI 执行器实施计划](v2-real-ai-executor-plan.md) · [V2-3 试点实施计划](v2-3-pilot-delivery-plan.md) · [交互流程规范](../design/v2-fullstack-node-egolite-ux-flows.md) · [增量界面规范](../design/v2-fullstack-node-egolite-ui-spec.md) · [API 与错误码契约](../architecture/api-contract-v2-fullstack-egolite.md)
 
 > **术语与范围声明**：
 > - 本系列文档中的 **`fullstack`** 指 **`mn01` `28443` 常驻入口的全栈基础设施 7/7 接线**（PostgreSQL 16 + OIDC + AI 执行器 `CLI_AGENT` + GitLab CE 19443 + Docker 受控运行时 + RustFS 物理双桶 + Temporal 1.27.2）；**`node`** 指 **独立执行节点（Execution Node）**（控制面 API 与独立受控执行节点解耦），**并非 Node.js 应用模板**。
 > - **已确认产品要求**：[V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）、[V2-017](../decisions/architecture-decisions.md#v2-017)（本人三次决定）、[V2-019](../decisions/architecture-decisions.md#v2-019)（不自动合并与发布）、[F-21](../product/orchestrail-v2-feature-list.md)（隔离服务启动与 Ego Lite 浏览器自动测试）、[V2-004](../decisions/open-decisions.md#v2-004)（逐仓写授权交集）、[V2-005](../decisions/open-decisions.md#v2-005)（执行节点粘性绑定与 `attempt_fence_token` 停写栅栏）、[V2-009](../decisions/open-decisions.md#v2-009)（故障三分类与 3 轮跨仓自动修复精确计次）、[V2-010](../decisions/open-decisions.md#v2-010)（24h 独立时钟与原版重启）、[V2-011](../decisions/open-decisions.md#v2-011)（脱敏双桶隔离）及 [V2-038](../decisions/architecture-decisions.md#v2-038)（四条止损红线）。
-> - **候选工程实现与边界**：本文针对 Track A / Track B / Track C 的接线、节点解耦与 `BrowserRunnerPort` 设计属候选工程方案，须待[第 6 节 F1–F4 决策](#6-开工前待主人拍板的-4-项核心决策f1f4)拍板后开工。本计划不破坏默认离线基线（`main` `17c7993` 后端 **321/321** + 前端 **112/112** 0 跳过），亦不替代门禁 G3 剩余 4 项人工现场核验（G3 仍保持暂不放行，待主人另行补证）。
+> - **已签核边界与基线声明**：本文针对 Track A / Track B / Track C 的 4 项核心前置决策（F1–F4）已于 **2026-12-29 获主人正式签核**（全部采纳推荐方案 A，详见[第 6 节 F1–F4 签核结论](#6-开工前待主人拍板的-4-项核心决策f1f4)），并授权立即合入规划文档、开工首波开发（Wave N-1）。本计划不破坏默认离线基线（`main` 后端 **321/321** + 前端 **112/112** 0 跳过），亦不替代门禁 G3 剩余 4 项人工现场核验（G3 仍保持暂不放行，待主人另行补证）。
 
 ---
 
@@ -147,7 +147,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  SPEC["本批次 4 份规格文档\n计划 + UX + UI + API 契约"] --> DEC{"主人拍板 F1–F4"}
+  SPEC["本批次 4 份规格文档\n计划 + UX + UI + API 契约\n（已合入 main 7c5b37f）"] --> DEC{"主人拍板 F1–F4\n（2026-12-29 已正式签核\n授权立即开工首波开发）"}
   DEC --> W1["Wave N-1 · Track A（运维/后端）\n28443 全栈 7/7 接线 + review.sock 独立进程\n+ GitLab 本人映射 + DryRun/REAL 开关"]
   W1 --> W2["Wave N-2 · Track B（后端）\nexecution_nodes 协议 + Temporal TaskRunWorkflow\n+ Outbox Relay + 预览节点反代解耦"]
   W1 --> W3["Wave N-3 · Track C（后端，可与 W2 并行）\nBrowserRunnerPort（Playwright / Ego Lite / Stub）\n+ 隔离 Profile/接管流 + 7+1 探针 + 导出 openapi.json"]
@@ -203,13 +203,13 @@ flowchart LR
 
 <a id="6-开工前待主人拍板的-4-项核心决策f1f4"></a>
 
-## 6. 开工前待主人拍板的 4 项核心决策（F1–F4）
+## 6. 全栈接线、独立执行节点与 Ego Lite 前置核心决策（F1–F4 · 2026-12-29 主人已正式签核）
 
-> 以下 4 项决策直接锁定 Track A/B/C 的安全边界、默认行为与落地节奏，当前均处于**待拍板**状态；主人逐项确认后即可按 `Wave N-1 → Wave N-2/N-3 → Wave N-4` 启动实施。
+> **2026-12-29 主人正式签核结论**：主人已正式签核 F1–F4 全部 4 项核心决策（均锁定推荐方案 A），并授权立即合入规划文档、开工首波开发（Wave N-1 → Wave N-2/N-3 → Wave N-4）。
 
-| 编号 | 决策议题 | 状态 | 推荐方案（选项 A） | 备选方案（选项 B / C）与取舍对比 |
+| 编号 | 决策议题 | 状态 | 正式签核结论（锁定推荐方案 A） | 备选方案（未采纳）与取舍对比 |
 | --- | --- | --- | --- | --- |
-| **F1** | **28443 接齐 7/7 全栈基础设施后的默认交付模式** | **待拍板** | **选项 A（推荐）：默认保留 `SIMULATION`（DryRun），按项目与任务受控显式切换 `REAL`**——接齐 7/7 后默认零远端写入保障日常体验安全，仅在已配置本人 GitLab 映射且项目显式开启 `real_delivery_allowed` 时允许本人新建 `REAL` 任务走真实交付与三合一验收 | **选项 B**：接齐 7/7 后将演示双仓默认直接切换为 `REAL` 真实交付——省去切换步骤，但日常试跑极易在靶标 GitLab 产生多余测试分支与 MR。<br>**选项 C**：仅开放 7/7 预检与全栈运行态观测，彻底锁定全部 `REAL` 写入直到门禁 G3 剩余 4 项人工现场核验全部关闭。 |
-| **F2** | **独立执行节点（Execution Node）落地节奏** | **待拍板** | **选项 A（推荐）：首波在 `mn01` 同机以独立 Temporal Worker + Docker 沙箱执行节点先跑通完整解耦闭环，同时落齐标准跨机协议（注册/心跳/槽位/优雅下线/受控内网预览代理）**——零新增硬件阻塞即可验证真实解耦与 Temporal 调度，后续扩容第二台执行机无需返工协议 | **选项 B**：首波直接跨两台宿主机部署控制面 API 与独立执行节点——一步验证真实跨机网络，但强依赖第二台机器准入、内网防火墙与跨机证书签发，拉长首波闭环周期。<br>**选项 C**：维持现有同机 `engine.tick()` 本地轮询，仅接入 Temporal 而不拆独立执行节点协议——无法消除 API 直连 Docker/Worktree 的跨机耦合。 |
-| **F3** | **`ego-lite` 浏览器自测驱动定位与回退策略** | **待拍板** | **选项 A（推荐）：默认保持 `playwright_chromium` 无头自动测试，按项目/任务显式切换 `ego_lite`；当任务选用 `ego_lite` 且不可用时明确受阻（`503 EGO_LITE_UNAVAILABLE`、`ENV_INTERRUPTED`、0 扣次），绝不静默降级**——兼顾无头高稳定与桌面真实浏览器诚实口径 | **选项 B**：将 `ego_lite` 设为全部任务默认浏览器自测驱动——覆盖度最高，但无桌面会话或 Ego Lite 维护时会导致常规任务大面积受阻。<br>**选项 C**：`ego_lite` 不可用时自动静默降级至 Playwright Chromium 并标记测试通过——违背 `ego-browser` 规范与事实诚实边界，易掩盖桌面环境差异。 |
-| **F4** | **`ego-lite` 会话与安全隔离策略** | **待拍板** | **选项 A（推荐）：强制使用专用独立测试 Profile 与独立 TaskSpace（`ISOLATED_EPHEMERAL`），严禁读取主人日常 Cookie 与 `(user)` 标签页；当受测业务系统需要登录态时暂停自动化并触发 `409 EGO_LITE_USER_TAKEOVER`（0 扣次），由本人接管登录后显式交回续测**——最高安全隔离且完全贴合 `ego-browser` 协作设计 | **选项 B**：在严格项目白名单下允许受控复用指定专用测试账号 Profile（`NAMED_TEST_PROFILE`，仍与主人日常 Profile 物理隔离）——减少重复登录步骤，但需额外维护测试账号凭据轮换与并发 Profile 锁冲突（`EGO_LITE_PROFILE_LOCKED`）。<br>**选项 C**：允许直接复用主人日常浏览器 Profile 与已有登录态——**安全风险过高（可触及个人业务会话与敏感页面），明确不推荐**。 |
+| **F1** | **28443 接齐 7/7 全栈基础设施后的默认交付模式** | **2026-12-29 主人已签核** | **选项 A（已锁定）：默认保持模拟交付（`SIMULATION` / DryRun），支持按项目或任务显式切换为真实受控合并请求交付（`REAL`）**——接齐七项基础设施后默认零远端写入保障日常体验安全，仅在已配置本人 GitLab 映射且项目显式开启 `real_delivery_allowed` 时允许本人按任务显式切换 `REAL` 走受控 MR 交付与三合一验收（绝不自动合并） | **选项 B**：接齐 7/7 后将演示双仓默认直接切换为 `REAL` 真实交付——省去切换步骤，但日常试跑极易在靶标 GitLab 产生多余测试分支与 MR。<br>**选项 C**：仅开放 7/7 预检与全栈运行态观测，彻底锁定全部 `REAL` 写入直到门禁 G3 剩余 4 项人工现场核验全部关闭。 |
+| **F2** | **独立执行节点（Execution Node）落地节奏** | **2026-12-29 主人已签核** | **选项 A（已锁定）：首波先在 `mn01` 同机跑通独立执行节点、Temporal 调度与 Docker 沙箱，同时定型跨机注册、心跳、并发槽位、优雅下线（`DRAINING`）与预览代理协议**——零新增硬件阻塞即可验证真实解耦与 Temporal 调度，后续扩容第二台执行机无需返工协议 | **选项 B**：首波直接跨两台宿主机部署控制面 API 与独立执行节点——一步验证真实跨机网络，但强依赖第二台机器准入、内网防火墙与跨机证书签发，拉长首波闭环周期。<br>**选项 C**：维持现有同机 `engine.tick()` 本地轮询，仅接入 Temporal 而不拆独立执行节点协议——无法消除 API 直连 Docker/Worktree 的跨机耦合。 |
+| **F3** | **`ego-lite` 浏览器自测驱动定位与回退策略** | **2026-12-29 主人已签核** | **选项 A（已锁定）：保持 Playwright（`playwright_chromium`）为默认无头自测驱动，按项目或任务显式选用 `ego_lite`；不可用时明确返回 `503 EGO_LITE_UNAVAILABLE` 阻断且零静默回退、不扣修复轮次**——兼顾无头高稳定与桌面真实浏览器诚实口径 | **选项 B**：将 `ego_lite` 设为全部任务默认浏览器自测驱动——覆盖度最高，但无桌面会话或 Ego Lite 维护时会导致常规任务大面积受阻。<br>**选项 C**：`ego_lite` 不可用时自动静默降级至 Playwright Chromium 并标记测试通过——违背 `ego-browser` 规范与事实诚实边界，易掩盖桌面环境差异。 |
+| **F4** | **`ego-lite` 会话与安全隔离策略及开工授权** | **2026-12-29 主人已签核** | **选项 A（已锁定）：`ego_lite` 强制使用独立测试 Profile 与独立 TaskSpace（`ISOLATED_EPHEMERAL`，严禁读取主人日常登录 Cookie 与触碰 `(user)` 标签页）；需登录时通过 `409 EGO_LITE_USER_TAKEOVER` 暂停交由本人人工接管且不扣修复轮次**，待本人完成后显式交回续测；**同步授权立即开工首波开发** | **选项 B**：在严格项目白名单下允许受控复用指定专用测试账号 Profile（`NAMED_TEST_PROFILE`，仍与主人日常 Profile 物理隔离）——减少重复登录步骤，但需额外维护测试账号凭据轮换与并发 Profile 锁冲突（`EGO_LITE_PROFILE_LOCKED`）。<br>**选项 C**：允许直接复用主人日常浏览器 Profile 与已有登录态——**安全风险过高（可触及个人业务会话与敏感页面），明确不推荐**。 |
