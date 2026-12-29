@@ -12,7 +12,8 @@ from ..persistence import models as m
 from ..api.control import uid, owner_access, gate, halts, fingerprint
 from . import ledger as l
 from .drivers.live import OpenAICompatExecutor, CliAgentExecutor, Failure
-from .drivers.engineer import MODEL as ENGINEER_MODEL
+from .drivers.engineer import MODEL as ENGINEER_MODEL, permitted
+from .drivers import engineer_trace
 from .drivers.offline import DeterministicExecutor
 from .port import AIExecutorPort
 from .port import (
@@ -59,6 +60,7 @@ def binding(db, t, p, r, x, cmd):
             t.owner_user_id,
             t.stage_label,
             t.closure_state,
+            v.delivery_mode,
             v.goal,
             v.acceptance_criteria_json,
             v.workflow_release_id,
@@ -215,6 +217,10 @@ def execute(factory, j):
             args = lock(db, j)
             if not valid(db, j, *args) or db.get(m.Usage, j.key).status != "RUNNING":
                 return False
+            if j.model == ENGINEER_MODEL and not permitted(
+                db, j, args[0], args[1], db.get(m.TaskRevisionRow, args[2].revision_id), args[3]
+            ):
+                raise Failure(UNAVAILABLE, reason="ENGINEER_ISOLATION_UNVERIFIED")
             if j.profile.role != PLANNER:
                 from ..api import engine as e
 
@@ -233,8 +239,9 @@ def execute(factory, j):
         driver: AIExecutorPort | None = None
         output = None
         try:
-            if not live():
-                raise Failure(FENCE)
+            with engineer_trace.stage("SCOPE"):
+                if not live():
+                    raise Failure(FENCE)
             if not j.model or j.driver not in MODES or start >= end:
                 raise Failure(UNAVAILABLE)
             if j.driver == "deterministic":
@@ -242,6 +249,8 @@ def execute(factory, j):
             else:
                 cls = CliAgentExecutor if j.driver == "cli_agent" else OpenAICompatExecutor
                 driver = cls(j.profile, j.model, end - start, live, provider_key, invalid_feedback)
+                if j.model == ENGINEER_MODEL:
+                    driver.job_authorized = True
             method = {
                 PLANNER: driver.execute_plan,
                 CODER: driver.execute_coding,
@@ -250,7 +259,15 @@ def execute(factory, j):
             called = True
             raw = method(j.context)
             try:
-                output = validate(j.profile, j.context, raw)
+                with engineer_trace.stage("SCHEMA"):
+                    diagnostics = getattr(driver, "diagnostics", None)
+                    output = validate(j.profile, j.context, raw, diagnostics=diagnostics)
+                    if hasattr(driver, "check_proposal"):
+                        if diagnostics is not None:
+                            diagnostics.update(business_valid=False, failure="BUSINESS_VALIDATION")
+                        driver.check_proposal(j.context, output)
+                        if diagnostics is not None:
+                            diagnostics.update(business_valid=True, failure="NONE")
             except Exception:
                 raise Failure(INVALID) from None
             if time.monotonic() > end:
@@ -306,13 +323,14 @@ def execute(factory, j):
                 or code == RATE
                 or j.driver == "deterministic"
                 or (
-                    code == UNAVAILABLE
+                    j.model != ENGINEER_MODEL
+                    and code == UNAVAILABLE
                     and (not error.reason or error.reason in ("UPSTREAM_5XX", "CLI_EXIT_ERROR"))
                 )
             ):
                 a.cost_usd = Decimal(0)
                 a.cost_estimated = False
-            else:
+            elif j.model != ENGINEER_MODEL:
                 a.input_tokens = len(json.dumps(j.context)) + 4096
                 a.output_tokens = 4096
             a.status = "SUCCEEDED"

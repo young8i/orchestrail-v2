@@ -40,6 +40,7 @@ class Stub(BaseHTTPRequestHandler):
             and server.calls == 1
             and doc.get("model") == "text-model"
             and doc.get("stream") is True
+            and doc.get("max_tokens") == 4096
             and not doc.get("tools")
             and not doc.get("functions")
             and not self.headers.get("Authorization")
@@ -153,20 +154,10 @@ class LocalDemo:
             (root / "engineer.json").write_text(json.dumps(cfg))
             agents = root / ".engineer/agents"
             agents.mkdir(parents=True)
-            (agents / (role + ".md")).write_text(f"""---
-description: Isolated synthetic protocol verification
-mode: primary
-model: {eng.MODEL}
-permission:
-  "*": deny
-  external_directory:
-    "*": deny
-    "{root}/data/engineer/tool-output/*": deny
-tools:
-  "*": false
----
-Return JSON only.
-""")
+            import native197
+
+            native197.check(args, data)
+            (agents / (role + ".md")).write_text(native197.role_file(root, role))
 
             def invoke(argv, stdin=b""):
                 return eng.process(
@@ -176,21 +167,7 @@ Return JSON only.
             effective = json.loads(invoke(("debug", "config")))
             check(all(effective.get(k) == v for k, v in cfg.items() if k != "agent"))
             agent = json.loads(invoke(("debug", "agent", role)))
-            check(
-                agent["tools"] == {}
-                and agent["model"] == dict(providerID="engineer", modelID="text-model")
-            )
-            check(
-                agent["permission"][-3:]
-                == [
-                    dict(action="deny", permission=p, pattern=q)
-                    for p, q in [
-                        ("*", "*"),
-                        ("external_directory", "*"),
-                        ("external_directory", f"{root}/data/engineer/tool-output/*"),
-                    ]
-                ]
-            )
+            native197.effective(root, effective, agent)
             thread = threading.Thread(
                 target=server.serve_forever, args=(0.05,), daemon=True
             )
@@ -214,11 +191,17 @@ def cancellation():
     argv, data = eng.invocation(
         dict(
             model=eng.MODEL,
+            max_tokens=4096,
             messages=[
                 {},
                 dict(
                     content=json.dumps(
-                        dict(goal="fixture", reason=None, repos={}, criteria=[])
+                        dict(
+                            goal="fixture",
+                            reason=None,
+                            repos={"order-api": "", "shop-web": ""},
+                            criteria=[],
+                        )
                     )
                 ),
             ],

@@ -19,6 +19,7 @@ const EMPTY_SOURCE: ExternalSourceInput = {
 export function useTaskComposerForm() {
   const {
     authSession,
+    health,
     projectReadiness,
     editingDraftTaskId,
     taskDetail,
@@ -85,6 +86,15 @@ export function useTaskComposerForm() {
     editingDraftTaskId ? `草稿已加载（${editingDraftTaskId}）` : null,
   );
   const [admissionReadyToResume, setAdmissionReadyToResume] = useState(false);
+
+  const mn01Demo = health?.mn01_demo_direct === true;
+  useEffect(() => {
+    if (!mn01Demo || savedTaskId || isDirty) return;
+    setTitle('双仓合成验证');
+    setGoal('仅将 order-api 和 shop-web 的 pending 改为 paid');
+    setCriteria([{ id: 'A1', title: '双仓状态一致', expected: 'paid' }]);
+    setDeliveryMode('SIMULATION');
+  }, [mn01Demo, savedTaskId, isDirty]);
 
   const markDirty = () => {
     setIsDirty(true);
@@ -345,6 +355,7 @@ export function useTaskComposerForm() {
   };
 
   return {
+    mn01Demo,
     actor: authSession.actor,
     projectReadiness,
     isConnectionLocked,

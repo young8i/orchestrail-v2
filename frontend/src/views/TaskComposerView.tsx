@@ -86,67 +86,78 @@ export function TaskComposerView() {
 
       <div className="composer-grid">
         <form id="task-composer-form" className="composer-sheet" onSubmit={(e) => void form.handleSubmitInitial(e)} noValidate>
-          <TaskBasicFieldsSection
-            projectId={form.projectId}
-            taskType={form.taskType}
-            title={form.title}
-            goal={form.goal}
-            deliveryMode={form.deliveryMode}
-            titleError={form.fieldErrors.title}
-            goalError={form.fieldErrors.goal}
-            onChangeProject={(v) => {
-              form.setProjectId(v);
-              form.markDirty();
-            }}
-            onChangeTaskType={(v) => {
-              form.setTaskType(v);
-              form.markDirty();
-            }}
-            onChangeTitle={(v) => {
-              form.setTitle(v);
-              form.markDirty();
-            }}
-            onChangeGoal={(v) => {
-              form.setGoal(v);
-              form.markDirty();
-            }}
-            onChangeDeliveryMode={(v) => {
-              form.setDeliveryMode(v);
-              form.markDirty();
-            }}
-          />
+          {form.mn01Demo ? (
+            <section className="flat-section stack-12" data-testid="mn01-demo-template">
+              <h2 className="section-title">{form.title}</h2>
+              <p>mn01 试点直调 Engineer CLI 模式，未启用沙箱/出站代理隔离，仅限演示双仓模拟交付。</p>
+              <p>本次使用合成数据。提交后由本人确认方案和用例，再分别授权两个演示仓库。</p>
+              <strong>{form.goal}</strong>
+              <p>验收条件 A1 · 双仓状态一致，预期均为 paid。</p>
+            </section>
+          ) : (
+            <>
+              <TaskBasicFieldsSection
+                projectId={form.projectId}
+                taskType={form.taskType}
+                title={form.title}
+                goal={form.goal}
+                deliveryMode={form.deliveryMode}
+                titleError={form.fieldErrors.title}
+                goalError={form.fieldErrors.goal}
+                onChangeProject={(v) => {
+                  form.setProjectId(v);
+                  form.markDirty();
+                }}
+                onChangeTaskType={(v) => {
+                  form.setTaskType(v);
+                  form.markDirty();
+                }}
+                onChangeTitle={(v) => {
+                  form.setTitle(v);
+                  form.markDirty();
+                }}
+                onChangeGoal={(v) => {
+                  form.setGoal(v);
+                  form.markDirty();
+                }}
+                onChangeDeliveryMode={(v) => {
+                  form.setDeliveryMode(v);
+                  form.markDirty();
+                }}
+              />
 
-          <AcceptanceCriteriaDraftEditor
-            criteria={form.criteria}
-            errorMessage={form.fieldErrors.acceptance_criteria}
-            onChange={(next) => {
-              form.setCriteria(next);
-              form.markDirty();
-            }}
-          />
+              <AcceptanceCriteriaDraftEditor
+                criteria={form.criteria}
+                errorMessage={form.fieldErrors.acceptance_criteria}
+                onChange={(next) => {
+                  form.setCriteria(next);
+                  form.markDirty();
+                }}
+              />
 
-          <ExternalSourceSection
-            primarySource={form.primarySource}
-            extraSources={form.extraSources}
-            duplicateMatches={form.duplicateMatches}
-            confirmSplit={form.confirmSplit}
-            splitReason={form.splitReason}
-            splitReasonError={form.fieldErrors.split_reason}
-            connectionLocked={form.isConnectionLocked}
-            onChangePrimary={(next) => {
-              form.setPrimarySource(next);
-              form.markDirty();
-            }}
-            onChangeExtras={(next) => {
-              form.setExtraSources(next);
-              form.markDirty();
-            }}
-            onCheckDuplicates={form.handleCheckDuplicates}
-            onChangeConfirmSplit={form.setConfirmSplit}
-            onChangeSplitReason={form.setSplitReason}
-            onOpenRelatedTask={(id) => form.openTask(id)}
-          />
-
+              <ExternalSourceSection
+                primarySource={form.primarySource}
+                extraSources={form.extraSources}
+                duplicateMatches={form.duplicateMatches}
+                confirmSplit={form.confirmSplit}
+                splitReason={form.splitReason}
+                splitReasonError={form.fieldErrors.split_reason}
+                connectionLocked={form.isConnectionLocked}
+                onChangePrimary={(next) => {
+                  form.setPrimarySource(next);
+                  form.markDirty();
+                }}
+                onChangeExtras={(next) => {
+                  form.setExtraSources(next);
+                  form.markDirty();
+                }}
+                onCheckDuplicates={form.handleCheckDuplicates}
+                onChangeConfirmSplit={form.setConfirmSplit}
+                onChangeSplitReason={form.setSplitReason}
+                onOpenRelatedTask={(id) => form.openTask(id)}
+              />
+            </>
+          )}
         </form>
 
         <AdmissionPreviewCard
