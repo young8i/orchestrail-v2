@@ -16,6 +16,7 @@ def check(condition):
 
 
 def exercise(directory, binding, emit):
+    import direct197
     import native197 as n
     import service
     from fastapi.testclient import TestClient
@@ -57,7 +58,7 @@ def exercise(directory, binding, emit):
         stack.callback(app.state.engine.dispose)
         check(app.state.pilot is None and app.state.execution)
         factory = app.state.session_factory
-        eng.bind_native(binding.provider, partial(n.permitted, owner=owner))
+        eng.bind_native(binding.provider, partial(direct197.permitted, owner=owner))
         client = stack.enter_context(
             TestClient(
                 app, base_url="http://testserver/v2/", headers={"X-Actor-Id": owner}
@@ -65,6 +66,7 @@ def exercise(directory, binding, emit):
         )
 
         def post(route, **body):
+            check(direct197.permitted_write("POST", "/v2/" + route, body))
             response = client.post(
                 route, json=body, headers={"Idempotency-Key": uuid4().hex}
             )
@@ -140,9 +142,18 @@ def exercise(directory, binding, emit):
                 check(not remote_attempts and not gitlab.called)
 
         check(not get("health")["real_delivery_enabled"])
-        task = post("tasks", project_id="mall-core", title="双仓合成验证", goal=n.GOAL)[
-            "task_id"
-        ]
+        task = post(
+            "tasks",
+            project_id="mall-core",
+            title=direct197.TITLE,
+            goal=n.GOAL,
+            acceptance_criteria=n.CRITERIA,
+            task_type="FEATURE",
+            primary_source=None,
+            extra_sources=[],
+            split_from_task_id=None,
+            split_reason=None,
+        )["task_id"]
         path = "tasks/" + task
         run = post(
             path + "/revisions",

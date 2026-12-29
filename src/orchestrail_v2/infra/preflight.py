@@ -119,6 +119,7 @@ PROBES = {
 }
 SLOTS = BoundedSemaphore(8)
 LIMIT = 12
+ENGINEER_TRIAL = None
 SUMMARY = {
     "READY": "只读核验通过",
     "NOT_CONFIGURED": "缺少必要配置",
@@ -158,8 +159,11 @@ def check(name, sandbox=False):
         thread.start()
         thread.join(min(LIMIT, 5) if name == "ai_executor" else LIMIT)
     status = result[0]
+    summary = SUMMARY[status]
+    if name == "ai_executor" and ENGINEER_TRIAL:
+        summary = f"{ENGINEER_TRIAL}。{summary}"
     return InfraCheck(
-        status=status, mode=mode, checked_at=datetime.now(UTC), summary=SUMMARY[status]
+        status=status, mode=mode, checked_at=datetime.now(UTC), summary=summary
     )
 
 

@@ -63,6 +63,15 @@ case "${1:-}" in
     status) verify196 ;;
     stop) stop196 ;;
     restart) stop196; start196 ;;
-    preflight) service preflight ;;
-    *) echo "usage: manage {start|status|stop|restart|preflight}" >&2; exit 2 ;;
+    preflight)
+        if [ -f run/engineer-direct-197.enabled ]; then
+            bin/python3.12 -IB deploy/mn01/access/service.py preflight 2>/dev/null
+        else
+            service preflight
+        fi ;;
+    disable-direct)
+        if [ -f run/engineer-direct-197.enabled ]; then
+            mv run/engineer-direct-197.enabled run/engineer-direct-197.disabled
+        fi ;;
+    *) echo "usage: manage {start|status|stop|restart|preflight|disable-direct}" >&2; exit 2 ;;
 esac

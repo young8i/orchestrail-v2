@@ -199,7 +199,7 @@ def test_real_cli_path_to_validated_business_contract(direct, monkeypatch, phase
         count.append(True)
         return wire(*rows(F + "json\n" + json.dumps(obj) + "\n" + F))
 
-    monkeypatch.setattr(direct, "project", lambda *_: nullcontext((None, None)))
+    monkeypatch.setattr(direct, "project", lambda *_, **__: nullcontext((None, None)))
     monkeypatch.setattr(engineer, "_exchange", fixture)
     binding = direct.Direct(lambda: True)
     monkeypatch.setattr(engineer, "_binding", binding.provider)
@@ -245,7 +245,7 @@ def test_same_product_gate_ledger_and_simulation_no_real_cli(
     monkeypatch.setattr(engine, "NODE", "mn01-196")
     monkeypatch.setattr(engineer, "_binding", None)
     monkeypatch.setattr(engineer, "_authorize", None)
-    monkeypatch.setattr(direct, "project", lambda *_: nullcontext((None, None)))
+    monkeypatch.setattr(direct, "project", lambda *_, **__: nullcontext((None, None)))
     calls = []
     summaries = []
 
@@ -268,8 +268,143 @@ def test_same_product_gate_ledger_and_simulation_no_real_cli(
         return wire(*records)
 
     monkeypatch.setattr(engineer, "_exchange", offline)
-    exercise(tmp_path, direct.Direct(lambda: True), summaries.append)
+    monkeypatch.setattr(direct, "enabled", lambda: True)
+    exercise(tmp_path, direct.Direct(direct.enabled), summaries.append)
     assert (
         len(calls) == 3 and summaries[-1]["complete"] and summaries[-1]["sessions"] == 3
     )
     assert all(s["protocol"]["business_valid"] for s in summaries if s.get("runs"))
+
+
+def test_only_authorized_demo_requests_survive_service_filter(
+    direct, tmp_path, monkeypatch
+):
+    n = direct.native
+    grant_path = "/v2/tasks/" + "a" * 32
+    allowed = direct.permitted_write
+    post = "POST"
+    draft = dict(
+        title=direct.TITLE,
+        project_id="mall-core",
+        goal=n.GOAL,
+        task_type="FEATURE",
+        acceptance_criteria=n.CRITERIA,
+        primary_source=None,
+        extra_sources=[],
+    )
+    assert allowed(post, "/v2/tasks", draft)
+    for diff in (
+        dict(title="other"),
+        dict(goal="other"),
+        dict(project_id="other"),
+        dict(primary_source={"kind": "external"}),
+        dict(extra_sources=[{}]),
+        dict(acceptance_criteria=[]),
+        dict(split_reason="source"),
+        dict(task_type="other"),
+    ):
+        assert not allowed(post, "/v2/tasks", draft | diff)
+    submission = dict(
+        mode="SUBMIT_INITIAL",
+        delivery_mode="SIMULATION",
+        goal=n.GOAL,
+        acceptance_criteria=n.CRITERIA,
+        expected_state_version=1,
+    )
+    assert allowed(post, grant_path + "/revisions", submission)
+    for diff in (
+        dict(delivery_mode="REAL"),
+        dict(change_reason="other"),
+        dict(mode="SWITCH_NEW_REVISION"),
+    ):
+        assert not allowed(post, grant_path + "/revisions", submission | diff)
+    assert allowed(
+        post, grant_path + "/repo-write-grants", dict(repo_keys=list(n.REPOS))
+    )
+    assert not allowed(
+        post, grant_path + "/repo-write-grants", dict(repo_keys=["other"])
+    )
+    assert not allowed(post, grant_path + "/deliveries/execute", {})
+    assert not allowed(post, grant_path + "/handover/request", {})
+    assert not allowed("PUT", grant_path + "/plans/" + "b" * 32 + "/testcases", {})
+    assert not allowed(
+        post,
+        "/v2/decisions/" + "b" * 32 + "/resolve",
+        dict(action="CONFIRM_REAL_DELIVERY"),
+    )
+    assert allowed(post, grant_path + "/deliveries/simulate", {})
+    monkeypatch.setattr(direct, "FLAG", tmp_path / "enabled")
+    assert not direct.enabled()
+    direct.FLAG.write_bytes(direct.APPROVAL)
+    direct.FLAG.chmod(0o600)
+    assert direct.enabled()
+    direct.FLAG.chmod(0o644)
+    assert not direct.enabled()
+    direct.FLAG.unlink()
+    assert not direct.enabled()
+    c = dict(files={"shop-web": {"content": "pending"}})
+    direct.check_proposal(c, dict(files=[dict(repo_key="shop-web", content="paid")]))
+    with pytest.raises(ValueError):
+        direct.check_proposal(
+            c, dict(files=[dict(repo_key="shop-web", content="modified")])
+        )
+
+
+def test_marker_exposes_mode_without_granting_access(direct, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import service
+    from orchestrail_v2.api.app import create_app
+
+    monkeypatch.setattr(service, "ROOT", tmp_path)
+    monkeypatch.setattr(direct, "APP", tmp_path)
+    monkeypatch.setattr(direct, "enabled", lambda: True)
+    monkeypatch.setenv("ORCHESTRAIL_OIDC_STATE_SECRET", "test-only" * 5)
+    app = create_app(
+        "sqlite://", env="production", allow_sandbox_auth=False, oidc=object()
+    )
+    origin = service.ORIGIN
+    app = service.protect(app, origin)
+    with TestClient(app, base_url=origin) as c:
+        res = c.get("/v2/health")
+        assert (
+            res.status_code == 200
+            and res.headers["X-Orchestrail-Demo"] == "mn01-direct-197"
+        )
+        assert (
+            res.json()["allow_sandbox_auth"]
+            is res.json()["real_delivery_enabled"]
+            is False
+        )
+        body = dict(
+            title=direct.TITLE,
+            project_id="mall-core",
+            goal=direct.native.GOAL,
+            acceptance_criteria=direct.native.CRITERIA,
+        )
+        good = {"Origin": origin, "Idempotency-Key": "fixture"}
+        assert c.post("/v2/tasks", json=body, headers=good).status_code == 401
+        assert (
+            c.post(
+                "/v2/tasks", json=body, headers=good | {"X-Actor-Id": "fixture"}
+            ).status_code
+            == 403
+        )
+        assert (
+            c.post(
+                "/v2/tasks",
+                json=body,
+                headers=good | {"Origin": "https://wrong.invalid"},
+            ).status_code
+            == 403
+        )
+        assert (
+            c.post(
+                "/v2/tasks", json=body | {"project_id": "other"}, headers=good
+            ).status_code
+            == 403
+        )
+        assert c.post("/v2/auth/login", json={}, headers=good).status_code == 403
+        monkeypatch.setattr(direct, "enabled", lambda: False)
+        assert "X-Orchestrail-Demo" not in c.get("/v2/health").headers
+        assert c.post("/v2/tasks", json=body, headers=good).status_code == 403
+    app.state.engine.dispose()

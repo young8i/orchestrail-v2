@@ -1,4 +1,4 @@
-"""Private 196 services. Launch with -IB and an empty environment per role."""
+"""Private 196 services. Use -IB. Only the opted-in trial worker needs the native user environment."""
 
 import json
 import logging
@@ -139,10 +139,28 @@ def configure(role):
     import engineer197
 
     if ROOT == engineer197.APP and Path.cwd() == ROOT:
-        import native197
+        import direct197
         from orchestrail_v2.ai.drivers import engineer
 
-        engineer.bind_native(native197.provider, native197.permitted)
+        if direct197.enabled():
+            # Capture the native user environment before configuring app secrets.
+            # Never give database settings, OIDC credentials or app flags to the CLI.
+            if role == "worker" and Path.home() != engineer197.ACCOUNT:
+                raise RuntimeError
+            environment = dict(
+                os.environ,
+                HOME=str(engineer197.ACCOUNT),
+                ENGINEER_DISABLE_MEMORY="1",
+                ENGINEER_DISABLE_AUTOUPDATE="1",
+            )
+            binding = direct197.Direct(direct197.enabled, environment=environment)
+            engineer.bind_native(binding.provider, direct197.permitted)
+            from orchestrail_v2.infra import preflight
+
+            preflight.ENGINEER_TRIAL = direct197.LABEL
+        else:
+            # Revoking the pilot must not silently select another authentication mode.
+            engineer.bind_native(lambda *_: None, lambda *_: False)
     os.environ.update(
         ORCHESTRAIL_ENV="production",
         ORCHESTRAIL_EXECUTION="true",
@@ -207,7 +225,31 @@ def protect(app, origin):
             and not path.endswith("/deliveries/simulate")
         ):
             return Response(status_code=403)
+        import direct197
+
+        if (
+            ROOT == direct197.APP
+            and request.method not in ("GET", "HEAD")
+            and path != "/v2/auth/logout"
+        ):
+            try:
+                from orchestrail_v2.ai.drivers.live import unique
+
+                body = json.loads(await request.body(), object_pairs_hook=unique)
+                if not direct197.permitted_write(request.method, path, body):
+                    return Response(status_code=403)
+                if not direct197.enabled() and body.get("action") not in (
+                    "CANCEL",
+                    "PAUSE",
+                    "CLOSE_FAILED",
+                    "CLOSE_CANCELLED",
+                ):
+                    return Response(status_code=403)
+            except (ValueError, RecursionError, TypeError):
+                return Response(status_code=403)
         response = await call_next(request)
+        if path == "/v2/health" and ROOT == direct197.APP and direct197.enabled():
+            response.headers["X-Orchestrail-Demo"] = "mn01-direct-197"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 

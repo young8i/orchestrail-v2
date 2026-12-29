@@ -134,6 +134,13 @@ export class ReadOnlyApiClient {
       throw apiErr;
     }
 
+    if (
+      path === '/v2/health' &&
+      response.headers.get('X-Orchestrail-Demo') === 'mn01-direct-197' &&
+      parsedBody && typeof parsedBody === 'object'
+    ) {
+      return { ...parsedBody, mn01_demo_direct: true } as T;
+    }
     return parsedBody as T;
   }
 

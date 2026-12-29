@@ -77,6 +77,7 @@ export interface HealthResponse {
   oidc_login_url?: string | null;
   infra_readiness_enabled?: boolean;
   ai_executor_mode?: ExecutorMode | string;
+  mn01_demo_direct?: boolean;
 }
 
 export interface InboxItem {

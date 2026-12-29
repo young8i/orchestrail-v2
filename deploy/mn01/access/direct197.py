@@ -76,19 +76,19 @@ def verify(config, agent):
 
 
 @contextmanager
-def project(deadline, valid):
+def project(deadline, valid, *, environment=None):
     """Normal login and HOME. Only the short-lived synthetic project supplies overrides."""
     check_install()
     safe_dir(APP / "run")
-    require(Path.home() == CLI.parents[2])
+    require(Path((environment or os.environ)["HOME"]) == CLI.parents[2])
     with tempfile.TemporaryDirectory(dir=APP / "run", prefix="direct-197-") as name:
         cwd = Path(name)
         safe_dir(cwd)
         (cwd / "engineer.json").write_text(json.dumps(policy()))
         # Inherit the native CLI environment. The runner sets only these opt-outs.
-        require(os.getenv("ENGINEER_DISABLE_MEMORY") == "1")
-        require(os.getenv("ENGINEER_DISABLE_AUTOUPDATE") == "1")
-        env = None
+        require((environment or os.environ).get("ENGINEER_DISABLE_MEMORY") == "1")
+        require((environment or os.environ).get("ENGINEER_DISABLE_AUTOUPDATE") == "1")
+        env = environment
 
         def metadata(*args):
             return engineer._exchange([str(CLI), *args], cwd, env, b"", deadline, valid)
@@ -177,7 +177,8 @@ def direct_input(args, data):
 
 
 class Direct:
-    def __init__(self, enabled, *, claim=None):
+    def __init__(self, enabled, *, claim=None, environment=None):
+        self.environment = environment
         self.enabled = enabled
         self.claim = claim
         self.sessions = set()
@@ -192,7 +193,7 @@ class Direct:
 
     def provider(self, deadline, valid):
         require(self.enabled())
-        with project(deadline, valid):
+        with project(deadline, valid, environment=self.environment):
             return self.transport
 
     def transport(self, args, data, deadline, valid, *, driver):
@@ -206,7 +207,7 @@ class Direct:
                 and not driver.sent
             )
             prompt = direct_input(args, data)
-        with project(deadline, allowed) as (cwd, env):
+        with project(deadline, allowed, environment=self.environment) as (cwd, env):
             with trace.stage("RUN"):
                 require(allowed())
                 if self.claim:
@@ -227,3 +228,101 @@ def check_proposal(context, result):
         if "pending" in f["content"]
     }
     require({f["repo_key"]: f["content"] for f in result["files"]} == expected)
+
+
+FLAG = APP / "run/engineer-direct-197.enabled"
+APPROVAL = b"197 DIRECT SIMULATION mall-core/order-api mall-core/shop-web\n"
+TITLE = "双仓合成验证"
+
+
+def enabled():
+    import stat
+
+    try:
+        safe_dir(FLAG.parent)
+        with os.fdopen(
+            os.open(FLAG, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as f:
+            st = os.fstat(f.fileno())
+            return (
+                stat.S_ISREG(st.st_mode)
+                and st.st_uid == os.getuid()
+                and st.st_nlink == 1
+                and stat.S_IMODE(st.st_mode) == 0o600
+                and f.read(len(APPROVAL) + 1) == APPROVAL
+            )
+    except (OSError, ValueError):
+        return False
+
+
+def permitted(db, job, task, project, revision, execution, *, owner="developer196"):
+    return (
+        enabled()
+        and task.title == TITLE
+        and revision.revision_no == 1
+        and (revision.source_refs_json or {}).get("task_type") in (None, "FEATURE")
+        and native.permitted(db, job, task, project, revision, execution, owner=owner)
+    )
+
+
+def permitted_write(method, path, body):
+    import re
+
+    if not isinstance(body, dict) or method not in ("POST", "PATCH"):
+        return False
+    if path == "/v2/auth/logout":
+        return method == "POST"
+    prefix = r"/v2/tasks/[a-f0-9]{32}"
+    if (method == "POST" and path == "/v2/tasks") or (
+        method == "PATCH" and re.fullmatch(prefix, path)
+    ):
+        return (
+            body.get("project_id") == "mall-core"
+            if method == "POST"
+            else "project_id" not in body
+        ) and (
+            body.get("title") == TITLE
+            and body.get("goal") == native.GOAL
+            and body.get("acceptance_criteria") == native.CRITERIA
+            and body.get("task_type") in ("FEATURE", None)
+            and not body.get("primary_source")
+            and not body.get("extra_sources")
+            and not body.get("split_reason")
+            and not body.get("split_from_task_id")
+        )
+    if method != "POST":
+        return False
+    if re.fullmatch(prefix + "/revisions", path):
+        return (
+            body.get("mode") == "SUBMIT_INITIAL"
+            and body.get("delivery_mode") == "SIMULATION"
+            and body.get("goal") == native.GOAL
+            and body.get("acceptance_criteria") == native.CRITERIA
+            and not body.get("change_reason")
+        )
+    if re.fullmatch(r"/v2/decisions/[a-f0-9]{32}/resolve", path):
+        return body.get("action") in (
+            "CONFIRM",
+            "CANCEL",
+            "CONFIRM_SIMULATION",
+            "CANCEL_DELIVERY",
+        )
+    if re.fullmatch(prefix + "/repo-write-grants", path):
+        keys = body.get("repo_keys")
+        return (
+            isinstance(keys, list)
+            and bool(keys)
+            and all(isinstance(k, str) and k in native.REPOS for k in keys)
+        )
+    if re.fullmatch(prefix + "/operations", path):
+        return body.get("action") in (
+            "PAUSE",
+            "RESUME",
+            "CANCEL",
+            "CLOSE_CANCELLED",
+            "CLOSE_FAILED",
+            "RETRY",
+        )
+    return bool(
+        re.fullmatch(prefix + r"/(delivery-preflight|deliveries/simulate)", path)
+    )
