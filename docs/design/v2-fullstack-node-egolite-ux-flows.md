@@ -1,86 +1,84 @@
-# Orchestrail V2 全栈 Node 与 Ego Lite 核心交互流程规范（UX Flows）
+# Orchestrail V2 全栈基础设施接线、独立执行节点解耦与 Ego Lite 浏览器自测核心交互流程规范（UX Flows）
 
-**版本**　v1.0（`oil-ux` 流程定稿 · 待 F1–F4 拍板） · 更新于 2026-12-29  
-**关联文档**　[文档目录](../README.md) · [核心流程](../product/core-workflow.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [任务状态模型](../product/task-state-model.md) · [产品决策](../decisions/architecture-decisions.md) · [V2-3 核心交互流程](v2-3-ux-flows.md) · [真实 AI 体验与增量界面规范](v2-real-ai-ux-ui-spec.md) · [全栈 Node 与 Ego Lite 实施计划](../plans/v2-fullstack-node-egolite-plan.md) · [全栈 Node 与 Ego Lite 增量界面规范](v2-fullstack-node-egolite-ui-spec.md) · [全栈 Node 与 Ego Lite API 契约](../architecture/api-contract-v2-fullstack-egolite.md)
+**版本**　v2.0（`oil-ux` 流程定稿 · 待 F1–F4 拍板） · 更新于 2026-12-29  
+**关联文档**　[文档目录](../README.md) · [核心流程](../product/core-workflow.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [任务状态模型](../product/task-state-model.md) · [产品决策](../decisions/architecture-decisions.md) · [V2-3 核心交互流程](v2-3-ux-flows.md) · [真实 AI 体验与增量界面规范](v2-real-ai-ux-ui-spec.md) · [实施计划](../plans/v2-fullstack-node-egolite-plan.md) · [增量界面规范](v2-fullstack-node-egolite-ui-spec.md) · [API 与错误码契约](../architecture/api-contract-v2-fullstack-egolite.md)
 
-> **方法与边界声明**：本文遵循 `oil-ux` 方法论——**先定义终点、只留必要决定、确认放在后果之前、从中断处安全接着办**。本文衔接 [V2-3 核心交互流程](v2-3-ux-flows.md) 与 [真实 AI 体验与增量界面规范](v2-real-ai-ux-ui-spec.md)，定义当 Orchestrail V2 从静态双文件演示升级为**全栈 Node 前后端项目 + Ego Lite（`ego-browser` v2.3.1）真实浏览器自动化测试**后，任务创建人本人在方案用例确认、构建启服与 Ego Lite 测试观察、中断与用户接管恢复、独立预览源三合一验收及退回复测中的端到端交互路径。本文严格遵守 [V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）与 [V2-017](../decisions/architecture-decisions.md#v2-017)（仅保留本人三次核心决定），不引入额外人工审批环节；具体工程落地受[实施计划 F1–F4](../plans/v2-fullstack-node-egolite-plan.md#5-开工前待主人拍板的-4-项核心决策f1f4)拍板结果约束。
+> **方法与边界声明**：本文遵循 `oil-ux` 方法论——**先定义终点、只留必要决定、确认放在后果之前、从中断处安全接着办**。本文衔接 [V2-3 核心交互流程](v2-3-ux-flows.md) 与 [真实 AI 体验与增量界面规范](v2-real-ai-ux-ui-spec.md)，聚焦三大主线带来的增量交互路径：**① 28443 全栈 `7/7` 基础设施就绪与缺失自愈流**、**② 独立执行节点派发、Temporal 调度态与节点离线恢复流**、**③ Playwright vs Ego Lite 浏览器自测驱动切换与受阻接管流**、**④ 接齐 7/7 后的 DryRun（`SIMULATION`）与受控真实交付（`REAL`）防呆流**。本文严格遵守 [V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）与 [V2-017](../decisions/architecture-decisions.md#v2-017)（仅保留本人三次核心决定），不纳入已后移至 V2-4 的 3 项边界能力（`V2-096`/`V2-056`/`V2-058`）。具体默认行为受[实施计划 F1–F4](../plans/v2-fullstack-node-egolite-plan.md#6-开工前待主人拍板的-4-项核心决策f1f4)拍板约束。
 
 ---
 
-## 1. 终点定义与五条核心体验原则
+## 1. 终点定义与五条核心体验防呆原则
 
 ### 1.1 什么才算“办成”
 
-在全栈 Node + Ego Lite 阶段，任务创建人本人的终点不是“看一堆命令行构建日志和浏览器调试事件”，而是：**用与既有流程一致的三次明确决定——① 确认方案、可读用例及多文件改码仓库范围 → ② 核对全栈多文件变更、真实 Ego Lite 逐条步骤测试与脱敏截图证据、独立只读审查后一次确认整单交付 → ③ 在与控制面安全隔离的独立预览源中亲自操作真实前后端页面并核对全部 MR 后点击“验收通过”——完成任务交付，并在任何构建失败、服务异常、Ego Lite 断连或人工接管发生时，清楚知道有没有扣减 3 轮自动修复额度、如何原地接着办**。
+在全栈 7/7 基础设施接线、独立执行节点解耦与 Ego Lite 浏览器驱动上线后：
+- **对研发本人**：依然只做既有的三次明确决定（① 确认方案、用例与仓库范围 → ② 核对受测提交、自测脱敏证据与独立审查后一次确认整单交付 → ③ 真实交付模式下在三合一验收区亲自试用并确认通过）；当任务经由 Temporal 派发至独立执行节点、或显式选用 `ego_lite` 浏览器驱动时，过程透明可观测，遇到节点离线、Temporal 派发异常、Ego Lite 不可用或需本人接管登录时，在原地看懂原因、确认 **未扣减 3 轮自动修复次数**，并安全从中断处继续。
+- **对运维/治理人员**：在管理中心一屏确认 `7+1` 基础设施探针全绿与独立执行节点在线槽位，可按需触发节点优雅下线（`DRAINING`）或核实失联安全结束，**绝不获得他人任务代办权**。
 
 ### 1.2 五条核心体验与防误操作原则
 
-1. **过程变丰富，但决定的次数绝不增加（[V2-017](../decisions/architecture-decisions.md#v2-017)）**：构建依赖、启动前后端服务、运行 Ego Lite 多步测试、采集与脱敏截图全部作为自动验证流水线透明呈现，绝不拆出“请确认启动构建”“请确认打开浏览器”等碎决定打断用户。
-2. **运行画像与测试引擎诚实透明，绝不混用冒充**：界面始终明确区分当前任务运行在 `全栈 Node` 还是 `静态数据演示模板`，以及测试报告实际由 `Ego Lite（真机浏览器）`、`Playwright CI` 还是 `离线确定性桩` 产出；要求 `ego_lite` 而不可达时只报受阻，绝不静默降级冒充通过。
-3. **精准分流“代码错”与“环境/浏览器/证据错”（[V2-069](../decisions/architecture-decisions.md#v2-069)–[V2-071](../decisions/architecture-decisions.md#v2-071)）**：只有明确由代码改动导致的构建失败、单测失败或 Ego Lite 功能断言失败才会触发 `FIX` 并在 Agent 首次实际写盘改码时扣减 1 轮修复次数；服务启动失败、Ego Lite 不可达、用户接管浏览器、补采截图或脱敏隔离一律在横幅首行写明 **`本次中断未扣除自动修复次数（已用 X/3）`**。
-4. **Ego Lite 用户接管即刻礼让停手，不抢鼠标、不盲重试**：当 Ego Lite 空间进入 `user_control`（例如用户主动点进页面排查或完成手工前置步骤），平台立即停住自动化操作，不自动重试、不强行关页、不触碰用户个人 `(user)` 标签页，待用户处理完毕后由本人显式点击 `[交回浏览器并从中断用例续测]`。
-5. **独立预览源安全可感，24h 原版本重启坚守红线（[V2-089](../decisions/architecture-decisions.md#v2-089) / D4）**：打开受测全栈应用时，系统自动完成短效本人交换鉴权并跳转独立隔离预览源，向用户清晰说明“独立预览源与控制面会话物理隔离”；24h 停服后可一键按原受测构建与种子数据快照重启，无法还原时硬阻塞，绝不引导切到最新分支。
+1. **架构解耦对研发无感，不新增第 4 次决定（[V2-017](../decisions/architecture-decisions.md#v2-017)）**：PG Outbox 对账、Temporal 派发、独立执行节点抢占槽位、容器启动与双桶脱敏全部自动流转；正常路径零打断。
+2. **基础能力缺项前置可读、就地自愈，不把“缺配置”甩成红屏报错**：无论是 28443 某项基础设施降级，还是目标节点未启用 `ego_lite`，都在准入或测试入口提前给出结构化缺项说明与恢复动作，保留草稿与进度。
+3. **节点粘性不静默漂移，离线先保现场再恢复（[V2-005](../decisions/open-decisions.md#v2-005)）**：独立执行节点离线时，绝不把带有未提交/已提交 Worktree 状态的活动 Run 静默切到另一节点重跑；明确展示 `EXECUTION_NODE_OFFLINE`，允许“等待原节点恢复后原地继续”或按 [V2-057](../decisions/architecture-decisions.md#v2-057) 经运维独立留据安全结束后重做。
+4. **浏览器驱动诚实可见，Ego Lite 受阻绝不静默降级、接管绝不抢控**：默认 `playwright_chromium` 与显式切换的 `ego_lite` 视觉强区隔；显式选用 `ego_lite` 遇不可达只报 `EGO_LITE_UNAVAILABLE`、绝不偷偷切回 Playwright；遇用户接管（`EGO_LITE_USER_TAKEOVER`）立刻停手不自动重试，待本人完成后一键交回续测。
+5. **28443 接齐 7/7 后 DryRun 与 REAL 依然五重防呆隔离**：接齐 GitLab/Docker/RustFS/Temporal 不意味着把所有任务悄悄变成真实写入；DryRun（`SIMULATION`）与受控真实交付（`REAL`）在提单、预检、决策卡、台账与终态全链路物理+视觉双隔离，绝不误推靶标仓或自动合并（[V2-019](../decisions/architecture-decisions.md#v2-019)）。
 
 ---
 
-## 2. 五大核心交互流程与异常恢复路径
+## 2. 四大核心交互流程与异常恢复路径
 
-### 2.1 提单、方案设计与可执行测试用例确认（[V2-042](../decisions/architecture-decisions.md#v2-042)、[V2-046](../decisions/architecture-decisions.md#v2-046)）
+### 2.1 `7/7` 基础设施就绪与缺失自愈流（Track A · 管理中心与提单前准入）
 
-- **起点与终点**：本人在工作台新建任务（或进入待规划草稿），看到项目支持的运行时画像（如 `全栈 Node · order-api + shop-web`），提交进入只读规划；**本步终点**是本人一次确认方案、多仓拟改范围与验收测试用例，任务进入受控改码。
-- **正常路径**：
-  1. **只读规划收敛**：`PLANNER` 读取项目清单与基线仓库摘要，生成方案正文、逐仓拟改文件/模块摘要（标明 `可写修改` 仓与 `仅联调只读` 仓如 `mall-gateway`）及覆盖全部 AC 的测试用例。
-  2. **人机双视图核对用例**：
-     - 默认主视图仅展示**人类可读测试步骤（`steps`）**与**预期结果**，保持与现有编辑体验完全一致，不把底层 CSS/Role 选择器直接塞满首屏；
-     - 每条用例下方提供轻量折叠项 `[查看 Ego Lite 可执行步骤锚点（N 步 · M 处关键截图）]`，研发可按需展开核对跳转路径、断言目标与截图时机，也可直接在主视图增删改步骤（保存后自动递增 `todo_version`）。
-  3. **一次确认进入开发**：本人点击主按钮 `[确认方案、用例与 N 个仓库范围]`，同步绑定 `plan_version_id`、`testcase_digest`、`confirmed_repos` 与各仓基线。
-- **开测前仅补步骤分支（[V2-046](../decisions/architecture-decisions.md#v2-046)）**：
-  - 在开发进行中且首次开测前（`testing_started_at == null`），若本人发现需补充校验步骤（如补充筛选空态验证步骤），点击 `[开测前仅补步骤]`：方案正文、目标、预期结果与仓库范围全部锁定只读，仅放开步骤编辑；提交后仅对发生变化的完整用例生成局部重确认待办，未变化用例沿用原确认。
+- **起点与终点**：运维/平台管理员进入「管理中心 → 试点基础设施就绪度」，核查 28443 全栈 `7+1` 脱敏探针；**本步终点**是确认全部核心依赖 `READY`（含 GitLab 本人映射、Docker 非 Root 镜像、RustFS 双桶 + `review.sock`、Temporal 1.27.2、OIDC、AI 执行器 + 独立执行节点与浏览器驱动），或在缺项时精准定位并自愈恢复。
+- **正常流**：
+  1. 页面调用只读接口 `GET /v2/admin/infra-readiness`，首屏呈现总态徽章（`READY` / `DEGRADED` / `UNREACHABLE` / `NOT_CONFIGURED`）与 `7+1` 组件脱敏台账（既有 6 项 + `execution_node` + `browser_runner`），全部 `READY` 时总态切为翠绿 `✓ 全栈就绪`。
+  2. 点击右上角 `[重新探测]` 实时刷新各组件状态与最近探测时间；普通研发无治理角色时不展示该页签，杜绝内部配置越权暴露。
+- **缺失 / 降级自愈分支**：
 
-### 2.2 全栈构建、隔离启服与 Ego Lite 自动化测试观察流（`F-21`、[V2-069](../decisions/architecture-decisions.md#v2-069)）
+| 探测异常组件 | 界面展示的脱敏事实与影响范围 | 自愈指引与系统防损保护 |
+| --- | --- | --- |
+| `gitlab` 为 `DEGRADED` / `NOT_CONFIGURED` | 标明“真实交付不可用（DryRun 不受影响）”，列明脱敏原因（如“缺少本人 GitLab 成员映射或策略校验未通过”） | 自动锁止 `REAL` 模式交付预检与执行（返回 `422 REAL_DELIVERY_NOT_ENABLED`），绝不降级成模拟完成；运维补齐配置后点击 `[重新探测]` 恢复 |
+| `docker` 为 `UNREACHABLE` / `NOT_CONFIGURED` | 标明“受控容器预览与 24h 原版重启不可用” | 禁止宣称 Docker 隔离就绪；24h 原版重启若依赖原 Docker 镜像则严格按 D4 阻塞（`422 SNAPSHOT_RESTORE_UNAVAILABLE`） |
+| `minio`（RustFS 双桶 + `review.sock`）异常 | 标明“双桶脱敏存储或受限复查通道未就绪” | 阻断隔离原件复查与依赖双桶的正式交付确认，严禁把隔离原件写入普通目录或回落给普通用户查看 |
+| `temporal` 为 `UNREACHABLE` | 标明“独立执行节点调度通道中断” | 新命令保留在 PG Outbox `PENDING` 队列等待对账补发，不丢指令、不重复启动 Run |
+| `execution_node` 无在线节点或全量 `DRAINING` | 标明“当前无可用执行节点槽位（在线 0 / 下线中 N）” | 阻止新建执行或提示排队等待，已绑定在途 Run 保持原位不漂移 |
+| `browser_runner` 中 `ego_lite` 异常 | 标明“Ego Lite 驱动暂不可用（Playwright 默认路径仍就绪）” | 仅阻塞显式选用 `ego_lite` 的任务自测，不影响默认 `playwright_chromium` 任务 |
 
-- **起点与终点**：`CODER` 完成授权交集仓多文件受控改码并提交 Worktree（或本人接手交还并核对差异）后自动进入 `TEST`；**本步终点**是全栈前后端服务健康启动、Ego Lite 按最新确认用例逐条跑完并产出全部脱敏关键步骤截图，全部通过后自动进入独立只读审查 `REVIEW`。
-- **用户看到的 4 段透明流水线（零额外人工决定）**：
-  1. **工作区构建（`BUILD`）**：展示各变更仓受控构建状态（离线依赖校验 + 编译/打包），以及耗时与脱敏结果；
-  2. **隔离启服与探活（`BOOT`）**：展示后端 API 与前端服务在独立网络启动及健康检查通过状态（如 `order-api /health ✓ · shop-web / ✓`）与隔离种子数据摘要；
-  3. **Ego Lite 逐条执行（`EGO_LITE_RUN`）**：实时展示执行引擎（`Ego Lite v2.3.1`）、当前用例（如 `A2 · 第 3/5 步`）、已通过/总用例数；不刷屏倾倒原始 DOM 快照；
-  4. **脱敏扫描与证据入库（`SANITIZE`）**：自动对步骤实际值、受测接口响应与关键步骤截图执行敏感字段扫描；全部清洁后写入 `evidence-clean`，生成结构化测试报告，并自动关闭自动化 Ego Lite 标签页（`task.finish({ keep: [] })`）。
-- **测试报告核对动作**：
-  - 本人在「变更与验证」页签可按轮次查看受测提交组合、执行引擎标识、修复轮次进度（`已用 X/3`）、每条 AC 的步骤级实际值，并点击 `[查看脱敏截图]` 在安全弹窗内核对关键步骤画面（隔离件明确标红不提供原件预览）。
+### 2.2 独立执行节点派发、Temporal 调度态与节点离线/下线恢复流（Track B）
 
-### 2.3 六类全栈与 Ego Lite 中断恢复路径（从中断处安全接着办）
+- **起点与终点**：本人提交规划或确认方案后，控制面将命令写入 PG Outbox 并经 Temporal `TaskRunWorkflow` 派发至绑定执行节点；**本步终点**是独立节点在受控 Worktree / Docker 沙箱内完成阶段执行并回报控制面推进下一闸门。
+- **正常流**：
+  1. 任务详情顶部折叠条紧凑展示：`节点: mn01-node-01（✓ 在线 · 槽位 1/4）· 调度: Temporal（run-1024-3）· Outbox: 已确认`。
+  2. 节点按步骤更新进度并推送无正文 `execution_node_updated` SSE 帧，前端刷新权威执行视图，期间若本人触发接手、暂停或取消，控制面原子递增 `attempt_fence_token`，节点在写入前复核栅栏立即停写。
+- **三类节点与调度异常恢复路径**：
 
-| 中断场景 | 系统先做什么（防损保护） | 用户原地看到的明确信息与操作 | 是否扣减 3 轮修复次数 |
+| 异常场景 | 系统防损保护 | 用户 / 运维原地看到的明确信息与下一步操作 | 是否扣减 3 轮修复次数 |
 | --- | --- | --- | --- |
-| **A. 全栈构建 / 编译 / 单测失败（`NODE_BUILD_FAILED`）** | 立即停止启服，归类为 **`FUNCTIONAL_FAILURE`**，提取脱敏编译/单测失败摘要回传 `CODER`；保留当前 Worktree 提交 | 若仍有自动修复额度（`< 3`），展示“构建未通过，已转入第 `X/3` 轮自动修复（实际改码时扣次）”；若 `3/3` 耗尽，锁定自动修复，亮起 `[本人接手修复]`（有开发权时）与 `[以失败结案]` | **仅进入 `FIX` 首次写盘改码时扣 1 次** |
-| **B. 前后端启服失败 / 探活超时（`SERVICE_BOOT_FAILED`）** | 回收临时容器/进程，归类为 **`ENV_INTERRUPTED`**；同轮同一中断最多自动重试 1 次，仍失败则暂停 | 琥珀横幅：`! 测试服务启动或探活超时 · 本次未扣除自动修复次数（X/3）`，展示具体失败服务名与脱敏原因（如 `order-api 健康检查超时 30s`）；提供 `[原地重试测试]`、`[本人接手]` 与 `[取消]` | **否（0 次）** |
-| **C. Ego Lite 不可达 / CLI 沙箱阻断（`EGO_LITE_UNAVAILABLE`）** | 立即停止本次浏览器测试，**绝不静默切换 Playwright**；保留已构建镜像与受测提交，归类为 **`ENV_INTERRUPTED`** | 琥珀/深红横幅：`! Ego Lite 浏览器执行器不可达或被沙箱阻断 · 未降级为其他浏览器 · 未扣除自动修复次数（X/3）`；提示检查本机/节点 Ego Lite 运行状态或 MCP 配置，就绪后点击 `[重新运行 Ego Lite 测试]` | **否（0 次）** |
-| **D. 用户接管 Ego Lite 空间（`EGO_LITE_USER_TAKEOVER`）** | 检测到 `user_control` 后**立即停手且不自动重试**、不关闭当前标签页、不破坏现场；归类为 **`ENV_INTERRUPTED`** | 钴蓝/琥珀引导条：`○ 检测到您已接管 Ego Lite 浏览器任务空间（已暂停自动操作 · 未扣除修复次数）`；提供明确说明“请在浏览器完成查看或手工操作后返回本页”，并亮起主恢复按钮 `[已处理完成，交回并从中断用例续测]` 与次按钮 `[取消本轮执行]` | **否（0 次）** |
-| **E. 关键步骤截图缺失或脱敏存疑隔离（`EVIDENCE_INCOMPLETE` / `QUARANTINE_EVIDENCE_BLOCKED`）** | 敏感原件立即转入 `evidence-quarantine`，普通入口彻底隐藏；优先按**原受测提交**自动补采 1 次，仍存疑则阻塞交付确认 | 琥珀/深红证据提示：`! 存在未补齐合格副本的脱敏隔离材料（未扣除自动修复次数）`；普通用户视图仅见隔离份数与受影响步骤 ID，引导等待原版补采或通知独立安全员在管理中心复查替换 | **否（0 次）** |
-| **F. 多文件补丁越界 / 停写栅栏拦截（`PATCH_PATH_FORBIDDEN` / `AI_FENCE_REJECTED`）** | 整体回滚 `rollback_tree()`，确保 Worktree **零磁盘写入**、仅联调仓零触碰 | 展示被拦截的脱敏路径清单或停写栅栏说明（如 `补丁尝试写入非白名单路径`），显式声明 `工作区零写入 · 未扣除修复次数`；提供 `[原地重试生成]` 或 `[本人接手]` | **否（0 次）** |
+| **A. 节点心跳超时离线（`503 EXECUTION_NODE_OFFLINE`）** | 保持原 `node_id` 粘性绑定，**严禁静默迁移到其他节点**；保留 Worktree 进度与活动 Run 占位 | 琥珀/深红状态条：`! 绑定执行节点 mn01-node-01 离线（最后心跳 HH:MM:SS）· 未扣除修复次数`；提供两条合规路径：① 等待原节点恢复在线后由本人点击 `[节点已恢复，原地继续]`；② 若确认原节点不可恢复，发起取消进入 `STOP_UNKNOWN` 并由获授权运维提交独立停机证据（[V2-057](../decisions/architecture-decisions.md#v2-057)）释放名额后再重做 | **否（0 次）** |
+| **B. 节点处于优雅下线（`409 EXECUTION_NODE_DRAINING`）** | 运维在管理中心点击 `[优雅下线]` 后，节点拒收新任务但允许已绑定在途 Run 正常收尾 | 管理中心节点行标为琥珀 `优雅下线中（剩余 N 个在途 Run）`；新任务自动路由至其他在线节点，若无其他节点则明确提示“所有可用节点正在维护下线，请稍候” | **否（0 次）** |
+| **C. Temporal 派发失败（`503 TEMPORAL_DISPATCH_FAILED`）** | PG Outbox 保留命令与幂等 `command_key`，自动按退避策略对账补发，不产生重复 Run | 琥珀提示条：`! 调度通道（Temporal）暂不可达，命令已安全保留在控制面 Outbox 待对账补发 · 未扣除修复次数`；提供 `[刷新调度状态]` 与 `[手动触发重试]`（若持续失败可由本人取消） | **否（0 次）** |
 
-### 2.4 独立预览源三合一验收与 24h 原版本重启（[V2-010](../decisions/open-decisions.md#v2-010)、[V2-089](../decisions/architecture-decisions.md#v2-089)、D4）
+### 2.3 Playwright vs Ego Lite 浏览器自测切换与受阻接管流（Track C）
 
-- **起点与终点**：全部必要变更仓的真实 MR 核实与本轮受测提交一致，且本人具备预览、脱敏测试报告与全部 MR 三项访问资格，自动激活「三合一验收工作区」；**本步终点**是本人在隔离预览源亲自完成端到端交互试用并提交“验收通过”或“验收不通过退回原版”。
-- **独立预览源安全跳转路径**：
-  1. 在三合一概览条或验收租约卡点击 `[打开受测业务系统 ↗]`；
-  2. 前端先向控制面申请 60 秒一次性 `exchange_code`（核验当前身份为任务本人、未被撤权、租约处于 `READY`）；
-  3. 浏览器打开独立预览源（独立端口或隔离预览子域），网关核销交换码并签发仅限该预览源的短期 `HttpOnly; SameSite=Strict` Cookie，加载真实前后端交互页面；
-  4. 本人可在受测应用中真实执行表单提交、翻页、筛选与接口交互，所有写操作仅作用于本次 Run 的隔离测试数据快照，**完全不影响生产环境，亦无法读取控制面凭证**；若期间本人被撤权，预览网关立即返回 `403` 并终止服务访问。
-- **24h 停服与原版本重启路径**：
-  1. 验收服务 24h 独立时钟（自 `ready_at` 起算）到期后自动停服，状态切为 `STOPPED_EXPIRED`；脱敏测试报告、步骤截图与全部 MR 仍完整可查，且不重置 2/5/10 日逾期计数；
-  2. 本人点击 `[按原受测版本重启服务]`，系统按 `snapshot_manifest_ref`（精确绑定受测提交 + 构建产物摘要 + 运行时镜像 + 种子数据快照）重建前后端服务并重置独立 24h 时钟，**绝不重建 MR、绝不拉取目标分支最新代码**；
-  3. 若原执行节点离线、构建/种子快照不可用或项目声明依赖不可还原的共享外部测试库，接口返回 `422 SNAPSHOT_RESTORE_UNAVAILABLE`，租约卡切为深红阻塞态 `RESTORE_BLOCKED`，**绝不提供“用最新分支启动”的降级按钮**（严守 D4）。
+- **起点与终点**：研发在提单/修订（或沿用项目默认配置）时明确本单使用的浏览器自测引擎（默认 `playwright_chromium`，或显式切换 `ego_lite`）；开发提交后进入 `TEST`，**本步终点**是所选驱动完成全部已确认用例并产出脱敏截图，全部通过后进入独立只读审查。
+- **正常流**：
+  1. **提单与方案期透明可见**：提单表单与方案确认卡清晰标出本单浏览器自测驱动（默认：`Playwright Chromium（无头自动）`；显式切换时：`Ego Lite v2.3.1（独立测试 Profile · 零触碰日常会话）`），若项目未启用 `ego_lite` 则置灰说明原因（`422 BROWSER_RUNNER_NOT_ALLOWED`）。
+  2. **自测执行与脱敏入库**：执行节点按所选驱动访问隔离测试预览并运行用例；选用 `ego_lite` 时创建独立 TaskSpace，完成后自动执行 `task.finish({ keep: [] })` 关闭自动化标签页，脱敏截图存入 `evidence-clean`（命中敏感词则入 `evidence-quarantine` 并阻塞交付确认）。
+- **三类 Ego Lite 专属异常与接管恢复流**：
 
-### 2.5 验收不通过退回原版与 Ego Lite 回归复测（[V2-091](../decisions/architecture-decisions.md#v2-091)、[V2-092](../decisions/architecture-decisions.md#v2-092)）
+| 异常场景 | 系统先做什么（防损与隔离保护） | 本人原地看到的信息与下一步操作 | 是否扣减 3 轮修复次数 |
+| --- | --- | --- | --- |
+| **A. Ego Lite 不可达 / CLI 被阻断（`503 EGO_LITE_UNAVAILABLE`）** | 立即暂停自测，归类 `ENV_INTERRUPTED`；**严禁静默切回 Playwright 或 Computer Use**；保留受测提交与测试服务 | 琥珀引导条：`! Ego Lite 浏览器驱动暂不可达（未降级为 Playwright）· 本次未扣除自动修复次数（X/3）`，附脱敏原因（CLI 未就绪 / 连接失败 / 沙箱阻断）与核查 Ego Lite / MCP 提示；就绪后点击 `[重新运行 Ego Lite 自测]`，或由本人显式确认改回方案/取消 | **否（0 次）** |
+| **B. 用户接管 / 需本人登录受测系统（`409 EGO_LITE_USER_TAKEOVER`）** | 检测到 `user_control`（或遇受测页面需人工登录/二次校验触发 `handOff`）后**立即停手、不自动重试、不关闭当前 TaskSpace、不读取主人日常 Cookie** | 弹出受控引导抽屉：`○ Ego Lite 任务空间已交由您接管（已暂停自动化 · 未扣除修复次数）`，列明中断用例、独立测试 Profile 名称及安全提示“仅在当前隔离测试窗口完成操作，绝不影响个人日常标签页”；本人处理完后点击主按钮 **`[已完成操作，交回并从中断用例续测]`** | **否（0 次）** |
+| **C. 专用测试 Profile 锁冲突（`409 EGO_LITE_PROFILE_LOCKED`）** | 检测到指定测试 Profile 正被另一自动化任务或残留进程占用时拒绝强抢，防串写会话 | 琥珀提示条：`! 指定 Ego Lite 测试 Profile 正被占用 · 未扣除修复次数（X/3）`；提供 `[稍后重试]`（等前序任务 `finish` 释放）或切换为一次性临时隔离 Profile 后重试 | **否（0 次）** |
 
-1. 本人在实际试用全栈应用时发现缺陷（例如订单列表第 2 页筛选漏单），点击 `[验收不通过，退回原版修复]`：
-   - 在退回表单中关联对应 AC、填写复现步骤、预期结果与实际结果，并补充或修订对应测试用例步骤；
-   - 提交后保留此前全部通过记录与截图证据，停掉本轮验收服务，留在原需求版本进入 `FIX`（共享同一版本 3 轮自动修复上限；若已用完 3/3 则直接转本人接手）。
-2. 修复提交后进入完整复测：
-   - 系统重新隔离构建并启动前后端服务；
-   - Ego Lite **先复现用户退回的新增/失败场景**，通过后再对**完整受测提交组合**跑完本版全部已确认用例并逐项留存新轮次脱敏截图；
-   - 全通过后重新触发独立只读审查、适用可选检查与本人重新确认交付，按原 MR 四分支安全再交付后再次激活三合一验收。
+### 2.4 28443 接齐 `7/7` 后的 DryRun（`SIMULATION`）与受控真实交付（`REAL`）防呆流
+
+1. **提单期防误选**：新建任务时交付模式默认锁定或预选为 `模拟交付（DryRun · 零远端写入）`（依 [F1](../plans/v2-fullstack-node-egolite-plan.md#6-开工前待主人拍板的-4-项核心决策f1f4) 拍板）；当项目获准开启 `real_delivery_allowed` 且本人主动切换至 `真实受控交付（REAL）` 时，行内即时显示蓝色合规提示：“将推送分支至内部 GitLab 靶标仓并创建/更新 MR，平台绝不自动合并或发布（[V2-019](../decisions/architecture-decisions.md#v2-019)）”。
+2. **预检与确认期强区隔**：
+   - `SIMULATION`：靛紫虚线横幅 + `确认执行模拟交付（不写入远端）` 按钮 + `real_remote_writes = 0` 硬声明，完成后止步第 3 步“模拟完成 · 不计成功”，第 4 步“三合一验收”锁定不可进；
+   - `REAL`：工程钴蓝实线提示条 + 逐仓受测提交 SHA / 目标分支 / 冻结目标 Head / 24h 批准有效期 + `确认真实交付 N 个仓库并生成 MR` 具名主按钮，核实全部必要 MR 后激活三合一验收与 Docker 非 Root 隔离预览（含 24h 原版重启与 D4 不可还原阻塞）。
+3. **跨模式严禁偷换**：任务在 `REAL` 模式下若 GitLab 策略失效或项目关闭真实交付，仅显示深红阻塞（`422 REAL_DELIVERY_NOT_ENABLED`），**绝不提供“一键改走模拟交付结案”的捷径**。
 
 ---
 
@@ -88,9 +86,9 @@
 
 | 界面展示的结论文案 | 必须具备的后端事实证据 | 不满足时的合规展示 |
 | --- | --- | --- |
-| “已由 Ego Lite（`v2.3.1`）逐条执行 `N` 项用例通过” | 测试报告 `browser_run.runner_mode == "ego_lite"`、非空 `runner_version`、`finished_cleanly == true` 且全部 AC `status == "PASS"` | 若为 `playwright_ci` 或 `deterministic_stub`，必须如实标明 `Playwright CI（无头契约）` 或 `离线确定性桩`，禁止显示 `Ego Lite` |
-| “全栈前后端构建与健康检查通过” | `fullstack_build.runtime_profile == "fullstack_node"` 且全部 `services[]` 的 `build_status == "PASS"` 与 `health_status == "READY"` | 若为静态演示模板，必须标明 `静态数据模板（data_only_static）` |
-| “本次异常未扣除 3 轮自动修复次数（已用 `X/3`）” | 错误响应或轮次记录满足 `counts_against_fix_limit == false` 且 `fix_rounds_used` 未变化 | 仅当 `counts_against_fix_limit == true` 时提示“本次改码已计入第 `X/3` 轮自动修复” |
-| “隔离独立预览源 · 与控制面会话物理隔离” | `preview_origin_info.isolation_mode == "DEDICATED_PREVIEW_ORIGIN"` 且非空 `preview_origin` | 同源沙箱模式必须标明 `同源只读沙箱预览（脚本禁用）`，不夸大隔离级别 |
-| “已按原受测版本与种子快照还原” | 重启响应校验 `tested_commits_hash`、`build_digest`、`seed_data_digest` 一致且状态为 `READY` | 任意一项不可还原必须显示 `422 SNAPSHOT_RESTORE_UNAVAILABLE` 阻塞，绝不提示降级替代 |
-| “步骤截图已脱敏核验” | `ArtifactRow.storage_bucket == "evidence-clean"` 且 `sanitization_status == "CLEAN"` | 隔离件必须标为 `原件已隔离（普通入口不展示正文）` |
+| “28443 全栈基础设施 7/7 就绪” | `infra.preflight` / `GET /v2/admin/infra-readiness` 全部必选组件状态均为 `READY` | 任一组件非 `READY` 时总态必须标为 `DEGRADED` 或 `UNREACHABLE` 并点名未就绪项 |
+| “已由独立执行节点 `mn01-node-01` 经 Temporal 调度执行” | `execution.temporal_dispatch.dispatch_mode == "TEMPORAL"` 且非空 `workflow_id` 与在线 `node_id` | 若走本地回退必须诚实标为 `本地轮询模式（LOCAL_TICK）`，禁止宣称 Temporal 调度 |
+| “已由 Ego Lite（`v2.3.1` · 独立测试 Profile）完成自测” | `test_reports.rounds[].browser_run.runner_mode == "ego_lite"`、`finished_cleanly == true` 且非空 `runner_version` | 实际为 `playwright_chromium` 或 `deterministic_stub` 时必须如实标注，严禁冒充 `Ego Lite` |
+| “本次异常未扣除 3 轮自动修复次数（已用 `X/3`）” | 异常响应或轮次满足 `counts_against_fix_limit == false` 且 `fix_rounds_used` 未递增 | 仅当进入 `FIX` 且首次实际写盘改码时提示“已计入第 `X/3` 轮自动修复” |
+| “隔离预览运行于受控 Docker 非 Root 容器” | `infra-readiness.components.docker.status == "READY"` 且租约 `snapshot_manifest_ref` 绑定锁定镜像摘要 | 若退回回环进程必须标注 `本地回环预览（非 Docker 隔离）` |
+| “脱敏截图已核验（双桶隔离）” | `ArtifactRow.storage_bucket == "evidence-clean"` 且 `sanitization_status == "CLEAN"` | 敏感隔离件必须标红计数且普通入口不展示正文与原件地址 |

@@ -1,214 +1,215 @@
-# Orchestrail V2 全栈 Node 项目与 Ego Lite 自动化测试实施计划
+# Orchestrail V2 全栈基础设施接线、独立执行节点解耦与 Ego Lite 浏览器自测驱动实施计划
 
-**版本**　v1.0（`oil-plan` 规格定稿 · 待 F1–F4 拍板 · 基于本地 `main` 基线 `17c7993`） · 更新于 2026-12-29  
-**关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [真实 AI 执行器实施计划](v2-real-ai-executor-plan.md) · [V2-3 试点实施计划](v2-3-pilot-delivery-plan.md) · [全栈 Node 与 Ego Lite 交互流程](../design/v2-fullstack-node-egolite-ux-flows.md) · [全栈 Node 与 Ego Lite 增量界面规范](../design/v2-fullstack-node-egolite-ui-spec.md) · [全栈 Node 与 Ego Lite API 契约](../architecture/api-contract-v2-fullstack-egolite.md)
+**版本**　v2.0（`oil-plan` 规格定稿 · 待 F1–F4 拍板 · 基于本地 `main` 基线 `17c7993`） · 更新于 2026-12-29  
+**关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [真实 AI 执行器实施计划](v2-real-ai-executor-plan.md) · [V2-3 试点实施计划](v2-3-pilot-delivery-plan.md) · [交互流程规范](../design/v2-fullstack-node-egolite-ux-flows.md) · [增量界面规范](../design/v2-fullstack-node-egolite-ui-spec.md) · [API 与错误码契约](../architecture/api-contract-v2-fullstack-egolite.md)
 
-> **要求边界与基线声明**：
-> 1. **已确认产品要求**：[V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）、[F-21](../product/orchestrail-v2-feature-list.md)（执行节点隔离工作空间启动前后端服务 + Agent 通过 Ego Lite 技能驱动 Ego 浏览器逐条执行已确认用例）、[V2-004](../decisions/open-decisions.md#v2-004)（逐仓写授权交集）、[V2-005](../decisions/open-decisions.md#v2-005)（`attempt_fence_token` 停写栅栏）、[V2-069](../decisions/architecture-decisions.md#v2-069)–[V2-072](../decisions/architecture-decisions.md#v2-072)（测试结果三分类与 3 轮跨仓自动修复精确计次）、[V2-089](../decisions/architecture-decisions.md#v2-089) 与 D4（24h 验收服务独立时钟与按原受测版本重启，不可还原则阻塞）、[V2-032](../decisions/architecture-decisions.md#v2-032)–[V2-034](../decisions/architecture-decisions.md#v2-034) / [V2-100](../decisions/architecture-decisions.md#v2-100)（自动脱敏与双桶隔离）及 [V2-038](../decisions/architecture-decisions.md#v2-038)（四条止损红线）。
-> 2. **候选工程实现与待拍板项**：本文提出的 `WorkspaceAdapter`、`FullstackRuntimePort`、独立预览源网关、`BrowserRunnerPort`（`ego_lite` / `playwright_ci` / `deterministic_stub`）及人机双视图 `executable_steps` 均属**候选技术方案**，须经[第 5 节 F1–F4 决策](#5-开工前待主人拍板的-4-项核心决策f1f4)拍板后方可开工。
-> 3. **与既有基线及门禁 G3 的边界**：截至本地 `main`（`17c7993`），既有回归为后端 **321/321**（含 PG 16.16）与前端 **112/112**，且默认 `deterministic` + `data-only` 模式必须保持 **100% 向后兼容、离线 CI 0 跳过**；本计划**不修改** `mn01` 门禁 G3 剩余 4 项人工现场核验状态（G3 仍维持暂不放行，待主人另行补证）。
+> **术语与范围声明**：
+> - 本系列文档中的 **`fullstack`** 指 **`mn01` `28443` 常驻入口的全栈基础设施 7/7 接线**（PostgreSQL 16 + OIDC + AI 执行器 `CLI_AGENT` + GitLab CE 19443 + Docker 受控运行时 + RustFS 物理双桶 + Temporal 1.27.2）；**`node`** 指 **独立执行节点（Execution Node）**（控制面 API 与独立受控执行节点解耦），**并非 Node.js 应用模板**。
+> - **已确认产品要求**：[V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）、[V2-017](../decisions/architecture-decisions.md#v2-017)（本人三次决定）、[V2-019](../decisions/architecture-decisions.md#v2-019)（不自动合并与发布）、[F-21](../product/orchestrail-v2-feature-list.md)（隔离服务启动与 Ego Lite 浏览器自动测试）、[V2-004](../decisions/open-decisions.md#v2-004)（逐仓写授权交集）、[V2-005](../decisions/open-decisions.md#v2-005)（执行节点粘性绑定与 `attempt_fence_token` 停写栅栏）、[V2-009](../decisions/open-decisions.md#v2-009)（故障三分类与 3 轮跨仓自动修复精确计次）、[V2-010](../decisions/open-decisions.md#v2-010)（24h 独立时钟与原版重启）、[V2-011](../decisions/open-decisions.md#v2-011)（脱敏双桶隔离）及 [V2-038](../decisions/architecture-decisions.md#v2-038)（四条止损红线）。
+> - **候选工程实现与边界**：本文针对 Track A / Track B / Track C 的接线、节点解耦与 `BrowserRunnerPort` 设计属候选工程方案，须待[第 6 节 F1–F4 决策](#6-开工前待主人拍板的-4-项核心决策f1f4)拍板后开工。本计划不破坏默认离线基线（`main` `17c7993` 后端 **321/321** + 前端 **112/112** 0 跳过），亦不替代门禁 G3 剩余 4 项人工现场核验（G3 仍保持暂不放行，待主人另行补证）。
 
 ---
 
-## 1. 阶段定位、只读代码接缝审计结论与外部可见变化
+## 1. 三条主线的只读代码接缝审计结论（基于 `main` `17c7993`）
 
-### 1.1 基于 `main`（`17c7993`）的只读代码接缝审计结论
+### 1.1 Track A：28443 全栈基础设施运行时接线（从 `3/7` 到 `7/7 READY`）
 
-截至 `17c7993`，Orchestrail V2 已跑通控制面、PG 16、真实 AI 执行器（含 `mn01` 真实 Engineer CLI 模拟交付闭环）与 V2-3 交付验收状态机，但**底层代码工作区、测试服务启动、受测预览与浏览器自动化仍停留在“双文件静态数据演示模板”**。对当前仓库源码逐文件只读审计发现以下 10 处精确代码接缝与阻塞瓶颈：
+当前 `https://10.68.30.30:28443/` 已完成五进程常驻（`db` / `issuer` / `api` / `worker` / `web`）并跑通一次真实 Engineer CLI 模拟交付闭环，但**仅启用了 PG16 + 本地 OIDC + `CLI_AGENT`（3/7）**；而同机 `mn01` 早已运行 GitLab CE 19.7.0（`https://127.0.0.1:19443`）、Docker 引擎与受控预览镜像、RustFS 1.1.0（`127.0.0.1:19000` + `review.sock`）和 Temporal 1.27.2（`127.0.0.1:17233`）（见 `deploy/docker-compose.mn01.yml` 与 `deploy/mn01/access/check197.py`）。对 `deploy/mn01/access/` 与 `src/orchestrail_v2/infra/` 的逐文件只读审计定位到以下 **6 处精确未接线/硬阻断接缝**：
 
-| 链路环节 | 仓库精确锚点（`17c7993` 已核实） | 现有实现瓶颈（静态双文件假设） | 升级为全栈 Node + Ego Lite 的改造要点 |
+| 序号 | 仓库精确锚点（`17c7993` 已核实） | 现行阻塞与 3/7 根因 | 升级至常驻 7/7 READY 的改造要点 |
 | --- | --- | --- | --- |
-| **1. 仓库与文件白名单** | `src/orchestrail_v2/api/lab.py` (`FILES = {"order-api": "order.json", "shop-web": "index.html"}`, `tree`, `prepare`, `write_proposal`) | 硬编码 2 仓、每仓仅 1 个静态文件；`write_proposal` 仅截断覆盖单个固定文件，不支持多文件、子目录或新增/删除文件 | 引入 `WorkspaceAdapter` + `ProjectRuntimeManifest`（`data_only_static` 与 `fullstack_node` 双画像共存），支持受控多文件白名单目录（如 `src/**`, `package.json`, `tests/**`），逐文件坚持 `O_NOFOLLOW`、`st_nlink == 1` 与防路径穿越校验 |
-| **2. 节点能力与写授权交集** | `src/orchestrail_v2/api/engine.py` (`CAPS`, `bind`, `writable`)、`api/execution.py` (`grant`, `return_handover`)、`infra/gitlab.py` (`LiveGitLab.__init__`, `prepare`) | `CAPS`、`bind`、`writable`、`grant` 均硬编码交集 `lab.FILES.keys()`；`return_handover` 冲突路径拼接 `lab.FILES[k]`；`LiveGitLab.prepare` 断言 `ls-tree` 只有单文件 | 将 `lab.FILES.keys()` 解耦为项目注册仓库集合 + 节点声明能力（`node_runtime`、`fullstack_build`、`ego_lite`、`preview_isolation`）；保留 `RepoWriteGrantRow(revision_id)` ∩ 确认仓 ∩ 外部写权交集不变；人工交还冲突按真实 `git diff --name-only` 逐文件列示 |
-| **3. AI 规划/改码上下文与输出校验** | `src/orchestrail_v2/api/outbox.py` (`_dispatch`)、`api/ai_steps.py` (`prepare`, `apply`)、`ai/port.py` (`Patch`, `validate`)、`ai/drivers/live.py`、`ai/drivers/engineer.py` | `outbox.py` 与 `ai_steps.py` 仅读取单文件文本；`ai_steps.py:117` 按 `{f["repo_key"]: f["content"]}` 折叠导致同仓多文件相互覆盖；`ai/port.py:165` 禁止 `<script>`/`src=`/`href=`/`style`/`svg`；`max_tokens=4096` 与单文件 64KB 限制多文件输出 | 保留 `data_only_static` 既有严格正则不变；对 `fullstack_node` 画像改用多文件清单 `dict[repo_key, dict[rel_path, content]]` 与 `op: upsert|delete` 受控补丁（单仓文件数与字节数受配额保护），支持受控源码语法，同时禁止修改锁文件之外的逃逸路径、`.git/`、符号链接与构建钩子脚本；按角色支持有界扩大 `max_tokens` 与分仓受控改码 |
-| **4. 静态交付文件投影与可选检查** | `src/orchestrail_v2/api/engine.py` (`files`, `optional_checks`) | `files()` 仅 `git show` 两个文件并拼装 `{"/api/order", "/"}`；`optional_checks()` 用正则查 `order.json == {"status":"paid"}` 与 `"<output>paid</output>"` | 在 `fullstack_node` 画像下，可选检查（`lint`、`unit_test`、`contract_check`）映射为隔离工作区内的受控命令白名单（如 `npm run lint`、`npm test`、`npm run typecheck`，离线无外网、超时封顶、零凭据环境），与既有 `data_only_static` 分流 |
-| **5. 测试服务启动与容器运行态** | `src/orchestrail_v2/api/lab.py` (`serve`)、`src/orchestrail_v2/infra/runtime.py` (`DockerRuntimeAdapter`, `SERVER`) | `serve()` 仅提供静态双路由 Python HTTP 服务；`DockerRuntimeAdapter` 硬编码 `--memory 96m`、`--pids-limit 32`、`/data:noexec,size=8m`，仅回显 base64 静态文件 | 新增 `FullstackRuntimePort`（容器隔离主实现 + 受控本地沙箱回退）：按 `ProjectRuntimeManifest` 隔离构建前后端（`npm ci --ignore-scripts` 离线缓存 + `npm run build`），在独立容器网络启动 Node 后端 API + 前端服务与隔离测试数据，配合理资源上限（如内存 `512m`、PIDs `128`、只读根文件系统 + 受控 `/tmp`）并执行健康检查探活 |
-| **6. 验收预览反代与同源 XSS 风险** | `src/orchestrail_v2/api/evidence.py` (`preview`, `HEADERS`) | `/preview/{lease_id}/{path:path}` 硬编码只允许 5 个静态 `GET` 路径，且与控制面**同源**并强制 `CSP: default-src 'none'; sandbox` 禁用全部 JS | **关键安全接缝**：真实全栈 Node 前端必须执行 JS 并发起 `GET/POST/PUT/PATCH/DELETE` API 调用；若在控制面同源放开 CSP，受测应用 JS 可窃取控制面会话 Cookie 或调用 `/v2/*`。方案设计采用**独立预览源（Dedicated Preview Origin）+ 短效本人交换码换独立源 `HttpOnly; SameSite=Strict` 预览 Cookie**，实现与控制面 Cookie/Origin 物理隔离（见 [F2](#5-开工前待主人拍板的-4-项核心决策f1f4)） |
-| **7. 24h 原版本快照与重启还原** | `src/orchestrail_v2/api/lifecycle.py` (`manifest`, `restore`, `provision`) | `manifest()` 仅哈希两文件字节与 Python `SERVER` 字符串；重启仅重新挂载静态字节 | `snapshot_manifest_ref` 扩展记录 `commits` + `lockfile_digests` + `build_artifact_digests` + `runtime_image_digest` + `env_config_digest` + `seed_data_digest`；24h 停服后严格按原快照还原容器与种子数据，任何一项缺失或依赖共享外部测试库则仍按 D4 / [V2-089](../decisions/architecture-decisions.md#v2-089) 返回 `422 SNAPSHOT_RESTORE_UNAVAILABLE` |
-| **8. Ego Lite 浏览器自动化测试** | `src/orchestrail_v2/api/lab.py` (`probe`, `ego_probe`)、`api/test_activity.py` (`test_step`) | 默认跑 Playwright 且 `java_script_enabled=False`；`ego_probe()` 拒收一切非静态模板 HTML，硬编码只读 `<output>`；`test_activity.py` 完全忽略 `plan.snapshot["testcases"]`，全捕获异常统记 `ENV_INTERRUPTED` | 新增 `BrowserRunnerPort`（`ego_lite` / `playwright_ci` / `deterministic_stub`）：按 `plan.snapshot["testcases"]`（及可选 `executable_steps`）逐条在 Ego Lite 执行多步导航、点击、填写、等待、DOM/API 断言与关键步骤截图；精准区分构建/单测/功能失败、环境/浏览器/用户接管中断与缺证/隔离 |
-| **9. 基础设施就绪度探针** | `src/orchestrail_v2/infra/preflight.py` (`PROBES`, `InfraComponents`)、`frontend/src/api/infraReadiness.ts`、`AdminInfraReadinessPanel.tsx` | 当前仅 6 项管理面探针（`gitlab`/`docker`/`minio`/`temporal`/`oidc`/`ai_executor`），无法反映 Node 运行时工具链与 Ego Lite 可用状态 | 增量扩展 `node_runtime`（Node/npm 版本与离线缓存就绪度）与 `ego_lite`（`ego-browser` CLI/版本与可执行探针，零接触用户标签页）两项只读脱敏探针，旧 6 项客户端 100% 兼容 |
-| **10. 前端测试证据与用例编辑器** | `frontend/src/components/TestRoundsSection.tsx`、`PlanAndTestcaseEditor.tsx`、`TestcaseCardItem.tsx`、`AcceptanceLeaseCard.tsx`、`views/TaskComposerView.tsx` | 仅展示文本 `expected`/`actual` 与截图份数，无构建/启服/Ego Lite 实时阶段、无步骤级脱敏截图查看器、无用户接管恢复态、`TaskComposerView` 含 `mn01Demo` 硬编码演示锁 | 保持既有组件骨架与 `DESIGN.md`（v0.1）视觉语法，增量补齐全栈构建与 Ego Lite 过程条、步骤级脱敏截图抽屉、6 类全栈/Ego Lite 恢复横幅、独立预览源安全入口及管理中心 8 项探针行 |
+| **A-1** | `deploy/mn01/access/service.py` (`configure` L131–L179, L338) & `setup.py` (`services` L87–L151) | `configure()` 仅写入 `ORCHESTRAIL_DATABASE_URL`（PG16 `28446`）、`ORCHESTRAIL_AI_*` 与 `api` 专用的 `ORCHESTRAIL_OIDC_*`；完全未注入 GitLab、Docker、RustFS/MinIO、Temporal 环境变量；`setup.py` 以 `env -i PATH=/usr/bin:/bin` 拉起 5 个 launchd 服务，**缺失 `/usr/local/bin`**（导致找不到 `docker` CLI，对比 `check197.py:48` 显式补了 `/usr/local/bin`） | 在 `28443` 专用配置目录通过 `0600` 私有文件受控注入 4 项运行时配置（保持 `service.py` 拒绝外部环境污染的防线），并将独立执行节点/API 的 `PATH` 补齐受控 `docker` 可执行路径；将 28443 专用凭证目录与旧 `pilot-9e8760afe0c2` 解耦归位 |
+| **A-2** | `deploy/mn01/access/service.py` (`protect` L193–L249, `main` L279) | `protect()` 与 `main()` 存在 `if app.state.pilot: raise RuntimeError`，一旦注入 `ORCHESTRAIL_GITLAB_BASE_URL` 激活 `LiveGitLab` 服务即拒绝启动；`protect()` 中间件对 `/v2/quarantine*` 与所有非 `/deliveries/simulate` 的 `/deliveries/*` 硬返回 `403` | 取消硬拒绝 `app.state.pilot` 的临时锁；按受控策略放开真实交付与独立安全员隔离复查路由，同时保留严格的 `Host` / `Origin` / `Sec-Fetch-Site` / 禁 `X-Actor-Id` 与按角色鉴权拦截（普通开发者仍由服务端返回 `403 ROLE_FORBIDDEN` / `QUARANTINE_OWNER_FORBIDDEN`） |
+| **A-3** | `deploy/mn01/access/direct197.py` (`permitted_write` L275–L328) & `native197.py` (`permitted` L239–L277) | `direct197.permitted_write()` 硬锁仅允许 `delivery_mode == "SIMULATION"`、固定标题/目标/A1 及 `/deliveries/simulate`；`native197.permitted()` 硬断言 `db.info.get("pilot") is None`、且环境变量不得含 `ORCHESTRAIL_GITLAB_BASE_URL` / `ORCHESTRAIL_TEMPORAL` | 将 `direct197` 演示模板门控与 7/7 全栈运行时配置解耦：保留 DryRun/演示开关可撤销（`disable-direct`），同时支持按项目配置显式放开 `REAL` 交付、多任务目标与真实基础设施环境（详见 [F1](#6-开工前待主人拍板的-4-项核心决策f1f4)） |
+| **A-4** | `deploy/mn01/access/check197.py` (L68–L92) & `src/orchestrail_v2/infra/gitlab.py` (`LiveGitLab.verify`, `observer`) | `check197.py:85` 暴露出 `developer196` 尚未注册进 `ORCHESTRAIL_GITLAB_USERS`；`LiveGitLab.verify()` 强校验：① 两仓项目级 Bot 令牌精确 scope `["api","write_repository"]`、`access_level=30`、403 非管理员核验；② `ORCHESTRAIL_GITLAB_USERS` 中本人账户为 `active`/`non-bot`/Developer+；③ 支持单组级或收窄后的项目级双观察令牌（`ORCHESTRAIL_GITLAB_OBSERVER_ORDER_API`/`SHOP_WEB`） | 完成 28443 本人身份到内部 GitLab 账号的实名映射（`ORCHESTRAIL_GITLAB_USERS`），接入可信自签 CA（`ORCHESTRAIL_GITLAB_CA_BUNDLE`）与项目级受控令牌，并复用 `LiveGitLab.verify()` 在预检和每次写入前执行 D2 权限复核 |
+| **A-5** | `src/orchestrail_v2/infra/storage.py` & `infra/review.py` & `deploy/mn01/access/manage` | `storage.py` 严格执行“单进程单一 S3 身份”：普通 API/Worker 仅持 `CLEAN_*` 读写 `evidence-clean`，隔离桶入库与清理必须经 `ORCHESTRAIL_REVIEW_SOCKET` 桥接独立 `review.py`（`ORCHESTRAIL_STORAGE_ROLE=review` + `QUARANTINE_*`）；当前 28443 仅管理 5 个 launchd 服务，**缺失独立的 `review` 受限复查常驻服务** | 为 28443 补齐第 6 个独立常驻服务 `review`（专用 Unix Socket `0600` + 仅持 `QUARANTINE_*`，绝不混入 `CLEAN_*`），接通 RustFS 1.1.0（`127.0.0.1:19000`）双桶权限隔离与跨桶 `AccessDenied` 核验；在 28443 PG 角色初始化中按需支持独立安全员与治理/运维只读角色（与 `DEVELOPER` 物理互斥） |
+| **A-6** | `src/orchestrail_v2/infra/runtime.py` (`DockerRuntimeAdapter`) & `infra/preflight.py` (`PROBES`, `dashboard`) & `deploy/mn01/access/edge.conf` | 未注入 `ORCHESTRAIL_DOCKER_IMAGE` 导致 `lab.serve()` 退回 Python 回环服务而非真 Docker 非 Root 独立网络容器；`preflight.dashboard()` 仅返回 6 项管理面组件（不含独立 `execution_node` / `browser_runner` 状态），`edge.conf` 仅托管单机自签 30 天证书 | 注入锁定摘要的 `ORCHESTRAIL_DOCKER_IMAGE` 启用真 Docker 非 Root 独立网络容器预览与 24h 原版重启；补齐可信 TLS 证书轮换与 CA 分发清单；在 `infra.preflight` 实现 CLI 7/7 全绿 + 管理面 `7+1` 脱敏探针 |
 
-### 1.2 `ego-browser`（Ego Lite v2.3.1）实查规范与工程接入硬约束
+### 1.2 Track B：控制面 API 与独立执行节点（Execution Node）解耦
 
-经只读查阅本机 `ego-browser` 技能规范（`SKILL.md` v2.3.1 与 `ego-browser skill` 输出指南），将以下 **8 条平台原生约束**直接编码为 `EgoLiteBrowserRunner` 的硬门禁，严禁违背：
+当前 `28443` 常驻链路为 **`控制面 API → PG Outbox → 同机 mn01 Worker 本地 engine.tick() 死循环 → 本地 Worktree + Engineer CLI`**，存在 **5 处深层耦合接缝**，阻碍稳定性、安全隔离与跨机扩展：
 
-1. **绝非 Playwright API**：`ego-browser nodejs` 仅支持其自有小而精的 API（`createTaskSpace` / `useTaskSpace` / `claimTaskSpace` / `takeOverTaskSpace` / `listTaskSpaces`、`task.page(label)` / `task.pages()` / `task.tabs()` / `task.handOff()` / `task.finish({ keep })`、`page.goto` / `page.snapshot` / `page.click` / `page.fill` / `page.selectOption` / `page.waitForSelector` / `page.waitForURL` / `page.waitForFunction` / `page.evaluate` / `page.fetch` / `page.screenshot` / `page.cdp`）。**严禁生成或调用** `locator()`、`getByRole()`、`context()`、`expect()`、`route()` 或 `waitForTimeout()`；且注意 `task.page(label)` 返回句柄恒为 truthy，不得用于存在性判断。
-2. **选择器受限子集**：仅允许使用快照引用（`@ref`）、`css=...`（支持 `:has-text("...")` / `:text-is("...")`，不可放入 `:not()` / `:is()` / 逗号列表）、`role:<role>[name="..."]`、`text=...`、`href:`、`xpath=...` 与尾部 `>> nth=N`。编译 `executable_steps` 时须做白名单语法校验，非法选择器在执行前以 `422 EXECUTABLE_STEPS_INVALID` 拦截。
-3. **无 Shell 环境变量继承 & 绝对路径强制**：`ego-browser nodejs` 脚本以 ES Module 运行，**不继承父进程环境变量**且不在 shell 当前工作目录执行。所有受测预览 URL、脱敏步骤输入与截图落盘路径均须以受控 JSON 字面量或专用只读临时文件绝对路径注入脚本（严禁注入 API Key、GitLab Token、DB 密码或控制面 Cookie）。
-4. **单轮单一空间与强制收尾**：每轮测试使用唯一隔离 TaskSpace 名称（如 `orchestrail-<run_id>-r<round_no>`），复用 `p1` 标签页跳转，最多不超过 5 个标签页；无论测试通过或功能失败，结束后必须发起独立收尾轮次调用 `await task.finish({ keep: [] })` 关闭自动化创建的标签页（**例外**：发生用户接管 `user_control` 或未预期运行时中断时不得强行 `finish` 销毁现场）。
-5. **严禁触碰用户个人标签页与全局存储**：若尾行状态输出中某页带 `(user)` 标记（`openedBy: "unknown"`），**严禁关闭或干扰**；严禁自动执行全局清理 Cookie / Cache / Storage（遵守 `references/clearing-state.md` 边界），测试数据隔离优先依赖独立预览源 + 专用自动化 Profile（或独立端口源 `origin`）。
-6. **用户接管（`user_control`）即刻停手不盲重试**：当尾行状态或空间归属报告 `user_control` / `agentDelegatedToUser` 时，Runner 立即停止脚本执行，上报 `EGO_LITE_USER_TAKEOVER`（归类 `ENV_INTERRUPTED`，**不自动重试、不扣 3 轮自动修复次数**），待用户处理完毕并在界面显式点击“交回并续测”后通过 `takeOverTaskSpace` 恢复。
-7. **CLI 阻断不静默回退**：若 `ego-browser nodejs` 返回 `Failed to start ego lite`、`Failed to connect` 或沙箱/权限错误，严格按 `SKILL.md` 与诚实边界上报 `503 EGO_LITE_UNAVAILABLE`（归类 `ENV_INTERRUPTED`，引导核查 Ego Lite 守护进程或 MCP 接入），**严禁静默切换为 Playwright、内置浏览器或 Computer Use 冒充 Ego Lite 通过**。
-8. **CDP 调试与防泄漏边界**：调用 `page.cdp()` 时严禁传 `sessionId` 参数；仅在显式开启脱敏控制台采集时先调 `egoAutomated.disable` 再启 `Runtime.enable`，且所有采集到的 DOM 文本、网络响应与控制台消息均须先经脱敏扫描后再入库，绝不把原始页面载荷写入时间线或审计表。
+| 序号 | 仓库精确锚点（`17c7993` 已核实） | 现行紧耦合瓶颈 | 解耦至「控制面 → Temporal → 独立执行节点」要点 |
+| --- | --- | --- | --- |
+| **B-1** | `deploy/mn01/access/service.py` (L282–L292) | `worker` 进程与 `api` 同目录、直连同一 PG Unix Socket `28446`、共享同一本地目录 `ORCHESTRAIL_LAB`，以 `while True: engine.tick(factory); time.sleep(2)` 本地轮询，明确写死 `# Dedicated local consumer only. No Temporal connection, no shared queue.` | 将 `worker` 升级为独立运行的受控执行节点进程（支持独立进程/独立容器/独立主机），连接 Temporal `127.0.0.1:17233` 消费专属节点队列与调度队列；取消控制面与执行节点对同一本地文件系统的隐式共享假设 |
+| **B-2** | `src/orchestrail_v2/api/worker.py` (`ExecutionWorkflow` L11–L94) | `ExecutionWorkflow` 仅做 2 秒一次的全局轮询包装（循环调用 `pending` → 串行 `advance`），实质上仍由单个 Worker 全量扫表执行，未按 `run_id` 建立独立 Workflow 实例，无法做单 Run 超时、心跳、取消信号与并行槽位隔离 | 升级为按 `run_id` 维度的 **`TaskRunWorkflow`** + 节点定向 Task Queue（`orchestrail-node-<node_id>`）：控制面通过 Temporal Client 按 `command_key` 幂等发起/发信号给对应 `TaskRunWorkflow`，Activity 内执行细粒度阶段心跳与取消响应，严格保持 **`V2-005` 原节点粘性绑定**（不静默把脏 Worktree 漂移到另一节点） |
+| **B-3** | `src/orchestrail_v2/api/outbox.py` (`Receiver`, `dispatch` L27–L199) | `outbox.py` 已实现 `Receiver.accept(command_key, kind, payload)` 两阶段围栏（`PENDING → DISPATCHING → ACKED`），但 `engine.advance()` 硬编码传 `LOCAL` 绕过了外部 `Receiver`；且 `PLAN` 阶段由控制面/同机直接调用本地 `lab.TEMPLATE` | 落地 `TemporalOutboxReceiver` 实现 `Receiver` 协议：PG Outbox 仍作为业务命令落账与防丢对账真相源，由控制面中继器幂等投递至 Temporal（以 `command_key` 作 `workflow_id` 防重），回填 `workflow_exec_id`；`attempt_fence_token`、`repo_write_grants(revision_id)` 与乐观锁 `state_version` 仍由 PG 事务原子裁决（严守 [V2-007](../decisions/open-decisions.md#v2-007)、[V2-013](../decisions/open-decisions.md#v2-013)） |
+| **B-4** | `src/orchestrail_v2/api/engine.py` (`NODE`, `CAPS`, `heartbeat`, `online`, `bind`) & `persistence/models.py` (`Node`) | `NODE` 为静态单常量；`execution_nodes` 仅存 `(id, capabilities, heartbeat)` 三列，缺乏节点状态机（`ONLINE` / `DRAINING` / `OFFLINE`）、并发槽位（`max_concurrency` / `active_runs`）、能力细分（Docker / Engineer CLI / Playwright / Ego Lite）、优雅下线及租约回收 | 扩展 `execution_nodes` 模型与节点控制协议：新增节点启动注册、定时心跳（带实时槽位与驱动健康）、优雅下线 `DRAINING`（拒新 Run、等在途 Run 收尾）、超时离线检测与活动租约回收告警（失联取消仍严格遵循 [V2-057](../decisions/architecture-decisions.md#v2-057) 运维独立留据，绝不凭超时放行） |
+| **B-5** | `src/orchestrail_v2/api/evidence.py` (`preview` L34–L87) & `api/lifecycle.py` (`provision`, `stop`) | **隐蔽最大跨机耦合点**：控制面 API 的 `/preview/{lease_id}/*` 直接在 API 进程内调用 `lab.serve(...)` 和 `DockerRuntimeAdapter`（假定 API 进程可直接读 Worktree 磁盘并访问 `/var/run/docker.sock`） | 解耦控制面与预览运行时：独立执行节点维护容器预览端口并上报受控内网代理地址；控制面 API 仅负责本人鉴权、撤权校验、租约状态检查与内网反代转发（mTLS / 短效签名租约头），API 进程本身不再直连 Docker Socket 或共享本地 Worktree 磁盘，为跨机扩展打平协议 |
 
-### 1.3 外部可见变化（前后对比）
+### 1.3 Track C：Ego Lite（`ego-browser` v2.3.1）浏览器自测驱动接入
 
-| 维度 | 当前现状（基线 `17c7993`） | 接入全栈 Node + Ego Lite 后用户可见变化 |
-| --- | --- | --- |
-| **可改代码与运行应用** | 仅支持 `order.json` + `index.html` 两个静态文件，禁用全部 JS/CSS | 支持真实全栈 Node 双仓/多文件项目（后端 API + 前端 SPA/交互页面），在隔离环境中真实编译、启服、跑单测与联调 |
-| **浏览器自动化测试** | 默认无 JS Playwright 读单个 `<output>`，忽略用户确认的多条测试步骤 | 按本人确认的测试用例通过真实 Ego Lite（`ego-browser` v2.3.1）逐条操作页面与接口，产出每步实际结果与脱敏关键步骤截图 |
-| **测试过程与故障分流** | 仅显示粗粒度 `TEST` 与整轮状态；异常笼统归为 `ENV_INTERRUPTED` | 清晰展示 `构建 → 启服探活 → Ego Lite 执行 → 脱敏入库` 进度；精准区分构建/功能失败（进入修复）、服务/浏览器/用户接管中断（不扣次）与缺证隔离（不扣次） |
-| **本人三合一验收预览** | 同源静态只读页面，无法交互点击或提交表单 | 在与控制面 Cookie/Origin 物理隔离的独立预览源中亲自交互试用完整前后端功能，并保持 24h 独立时钟与原版本快照重启 |
-| **管理中心运维探针** | 6 项基础设施探针 | 扩展至 8 项脱敏探针（新增 `node_runtime` 与 `ego_lite`），管理员一眼确认节点构建链与 Ego Lite 就绪度 |
+对比当前自测代码（`src/orchestrail_v2/api/lab.py:201–304` 与 `api/test_activity.py`）与本机实查的 `ego-browser` SKILL.md（v2.3.1）：
 
-> **V1 复用参考核对（按 [v1-reuse-map.md](../references/v1-reuse-map.md) 规则）**：参考 V1 固定提交 `e450d1ce9235c5ecd7eb1efe1c78c3a41a8de0ef` 中容器化执行沙箱与只读检查隔离思路；因 V1 未落地 Ego Lite 驱动与独立预览源短效交换鉴权，本阶段所有 `FullstackRuntimePort`、`BrowserRunnerPort` 与 `PreviewOriginGateway` 均在 V2 架构下全新抽象并受 V2 的 `Task → TaskRevision → Run`、停写栅栏与双桶脱敏约束。
+- **现行代码接缝**：
+  1. `lab.probe(url)` 默认调用 **Playwright Chromium**（`pw.chromium.launch(channel=os.getenv("ORCHESTRAIL_BROWSER", "chrome"))`，禁用 JS 并仅放行 `url + "/"`）；仅当 `ORCHESTRAIL_BROWSER == "ego"` 时进入受限 `ego_probe()`；
+  2. `ego_probe()` 仅允许两段硬编码静态 HTML、固定读 `<output>`、无 `BrowserRunnerPort` 抽象、未暴露项目/任务级驱动选择、未处理 `user_control` 接管与专用 Profile 锁冲突，且 `test_activity.py` 把所有异常笼统归为 `ENV_INTERRUPTED` 且缺乏 `ego_lite` 专属探针与脱敏证据元数据。
+- **`ego-browser` v2.3.1 实查硬约束（直接写入 `EgoLiteRunner` 门禁）**：
+  1. **非 Playwright API**：仅调用 `ego-browser nodejs` 原生 TaskSpace/Page API（`createTaskSpace`/`useTaskSpace`/`claimTaskSpace`/`takeOverTaskSpace`/`listTaskSpaces`、`task.page(label)`、`task.handOff()`、`task.finish({ keep: [] })`、`page.goto`/`snapshot`/`click`/`fill`/`selectOption`/`waitForSelector`/`waitForURL`/`waitForFunction`/`evaluate`/`fetch`/`screenshot`/`cdp`），**严禁调用** `locator()`/`getByRole()`/`context()`/`expect()`/`route()`/`waitForTimeout()`，且 `task.page(label)` 恒 truthy 不可判存在；
+  2. **选择器受限子集**：仅允许 `@ref`、`css=`（`:has-text`/`:text-is` 不可进 `:not()`/`:is()`/逗号列表）、`role:<role>[name="..."]`、`text=`、`href:`、`xpath=` 与 `>> nth=N`；
+  3. **无 Shell 环境变量继承 & 绝对路径强制**：脚本以 ES Module 运行且不继承 `process.env`、不在 shell cwd 执行；所有 URL 与临时截图绝对路径须受控序列化传入，严禁写入任何 API Key / GitLab Token / DB 凭据；
+  4. **单轮单一空间 + 强制收尾 + 严禁触碰主人日常数据**：使用独立测试 Profile（`profileId` 创建时指定）与隔离 TaskSpace（`orchestrail-<run_id>-r<round_no>`），**严禁读取主人日常 Cookie、严禁操作或关闭 `(user)` 标签页、严禁执行全局清库（遵循 `references/clearing-state.md`）**；正常/失败结束后必发起收尾轮次调用 `task.finish({ keep: [] })`；
+  5. **用户接管礼让不重试**：检测到 `user_control` / `agentDelegatedToUser` 立即停手、不销毁现场、**不自动重试**，上报 `409 EGO_LITE_USER_TAKEOVER`（`ENV_INTERRUPTED`，**0 扣 3 轮自动修复次数**），待本人处理后显式点击交回并通过 `takeOverTaskSpace` 续测；
+  6. **零静默降级**：当任务显式选用 `ego_lite` 而 `ego-browser nodejs` 返回 `Failed to start ego lite` / `Failed to connect` / 沙箱阻断时，严格上报 `503 EGO_LITE_UNAVAILABLE`（`ENV_INTERRUPTED`，0 扣次，提示核查 Ego Lite 守护进程或 MCP 接入），**严禁静默降级至 Playwright 或 Computer Use 冒充通过**；
+  7. **CDP 边界与双桶脱敏**：`page.cdp()` 禁传 `sessionId`；截屏、DOM 与接口摘录全量经 `ai/redaction.py` + `lab.SENSITIVE` 扫描，敏感命中即入 `evidence-quarantine` 并阻塞交付确认（[V2-011](../decisions/open-decisions.md#v2-011)）。
 
 ---
 
-## 2. 全栈 Node 执行与 Ego Lite 自动化测试架构设计（候选实现）
+## 2. 三主线协同架构设计（候选实现）
 
 ```mermaid
 flowchart TB
-  subgraph CP["V2 控制面与受控闸门（PostgreSQL 16 + Temporal / Local Worker）"]
-    PLAN["只读规划 PLANNER\n生成方案 + 人类步骤 + 可选 executable_steps"]
-    CONF["本人确认（V2-042 / V2-046）\n方案 + 用例 + 仓库写授权交集"]
-    CODE["受控改码 CODER\n多文件补丁 + attempt_fence_token 三次复核"]
-    REV["独立只读审查 REVIEWER\n全量多文件 diff + 人工改动 + 脱敏测试报告"]
-    ACC["三合一验收（V2-010 / V2-089）\n独立预览源 + 脱敏报告 + 必要 MR"]
+  subgraph Edge["28443 内网可信入口（Nginx TLS + 本人设备确认 OIDC）"]
+    WEB["R3 效能工作台前端\nDryRun/REAL 防呆 · 7+1 探针 · 节点与驱动态"]
   end
 
-  subgraph NODE["执行节点受控运行时（src/orchestrail_v2/runtime/ & browser/）"]
-    WS["WorkspaceAdapter\n多文件防逃逸 Worktree（O_NOFOLLOW / 无 remote）"]
-    RT["FullstackRuntimePort\n隔离构建 npm ci --ignore-scripts + 启动前后端 + 种子快照"]
-    PGW["独立预览源反代网关\nDedicated Preview Origin + 短效交换码 + 本人鉴权"]
-    EGO["BrowserRunnerPort\nEgoLiteRunner（ego-browser v2.3.1）\nPlaywrightCIRunner / DeterministicStub"]
-    RED["双桶脱敏门禁（V2-011 / V2-100）\n文本 / DOM / API / 截图元数据扫描"]
+  subgraph ControlPlane["控制面 API（无 Docker Socket / 无共享 Worktree 磁盘假设）"]
+    API["FastAPI Control Plane\n权限/撤权 · 乐观锁 · 交付绑定 · 预览鉴权反代"]
+    PG[("PostgreSQL 16\n业务真相 SSOT · Outbox · execution_nodes\nattempt_fence_token · repo_write_grants · fix_round_ledger")]
+    RELAY["Outbox → Temporal Relay\ncommand_key 幂等投递 · 对账补发"]
+    GIT["内置受控 Git 交付服务\nGitLab CE 19443（D2 项目令牌 + 本人映射）"]
   end
 
-  PLAN --> CONF --> CODE --> WS --> RT
-  RT --> PGW
-  RT --> EGO
-  EGO --> RED --> REV --> ACC
-  PGW --> ACC
+  subgraph Sched["Temporal 1.27.2（127.0.0.1:17233）"]
+    WF["TaskRunWorkflow（按 run_id 隔离）\n节点定向队列 orchestrail-node-<node_id>"]
+  end
+
+  subgraph ExecNode["独立受控执行节点（首波同机独立进程/容器，预留跨机协议）"]
+    WKR["Execution Node Worker\n注册/心跳 · 并发槽位 · DRAINING 优雅下线"]
+    SANDBOX["受控 Worktree + Docker 沙箱容器\n非 Root 独立网络 · 24h 原版快照"]
+    ENG["真实 AI 执行器\nEngineer CLI（三 Profile 隔离 + 费用账本）"]
+    BRW["BrowserRunnerPort\nplaywright_chromium（默认） | ego_lite（隔离 Profile） | deterministic_stub"]
+  end
+
+  subgraph Storage["RustFS 1.1.0 物理双桶（127.0.0.1:19000）"]
+    CLEAN["evidence-clean（CLEAN_*）"]
+    REV["独立 review.sock 服务 → evidence-quarantine（QUARANTINE_*）"]
+  end
+
+  WEB --> API
+  API <--> PG
+  API --> RELAY --> WF --> WKR
+  API --> GIT
+  WKR <--> PG
+  WKR --> SANDBOX
+  WKR --> ENG
+  WKR --> BRW
+  SANDBOX --> CLEAN
+  SANDBOX --> REV
+  API -. "受控内网预览反代（按 lease.node_id）" .-> SANDBOX
 ```
 
-### 2.1 多文件全栈仓库工作区与受控改码升级（`src/orchestrail_v2/runtime/workspace.py`）
+### 2.1 Track A 关键工程方案：28443 全栈 7/7 接线与 DryRun / REAL 开关
 
-1. **双画像共存（100% 兼容既有基线）**：
-   - `data_only_static`（默认）：完全沿用现有 `lab.FILES`、`sandbox_demo/` 与全部 321/112 既有回归，零改动现有断言；
-   - `fullstack_node`（按项目或试点开关启用）：由项目级只读清单 `ProjectRuntimeManifest`（控制面托管配置，**严禁由 Agent 从仓库代码修改自身运行权限**）声明：
-     - 各仓角色（`BACKEND_NODE` / `FRONTEND_NODE` / `INTEGRATION_ONLY`）；
-     - 可写路径白名单（glob，例如 `order-api`: `["src/**/*.ts", "src/**/*.js", "test/**/*.ts", "package.json"]`、`shop-web`: `["src/**/*.tsx", "src/**/*.ts", "src/**/*.css", "index.html"]`），显式排除 `.git/**`、`node_modules/**`、`.env*`、`scripts/**`、锁文件防篡改规则及所有符号链接；
-     - 改码配额护栏：单次提交最多变更文件数（默认 `≤ 20`）、单文件最大字节数（默认 `≤ 128 KiB`）、总补丁大小上限（默认 `≤ 512 KiB`）。
-2. **内置标准全栈 Node 双仓演示模板（F1 推荐方案）**：
-   - 新增 `sandbox_fullstack_demo/`（与现有 `sandbox_demo/` 物理分离）：
-     - `order-api/`：零外部重量依赖的 Node.js HTTP/Express API 服务（提供 `/health`、`/api/orders` 列表/分页/筛选与状态更新接口，使用隔离内存或每 Run 独立临时 SQLite 文件并支持确定性种子快照）；
-     - `shop-web/`：Vite + React + TypeScript 前端应用（真实订单查询、分页、状态筛选、空态与表单交互，构建为静态产物或由隔离前端服务代理至同网络 `order-api`）；
-     - `mall-gateway` 继续保留为 `INTEGRATION_ONLY` 只读联调仓，供验证逐仓写授权交集与零越权写入。
-3. **多文件受控落盘与停写栅栏**：
-   - `CodeChangeOutput.files[]` 支持同一 `repo_key` 下多条 `{repo_key, path, op: "upsert"|"delete", content?}`（兼容旧格式省略 `op` 默认 `upsert`）；
-   - `ai_steps.apply()` 不再折叠为 `{repo_key: content}`，而是按 `(repo_key, rel_path)` 逐文件校验白名单、无 `..`、无符号链接、无 `git remote`、无硬编码密钥/恶意构建钩子；任何一条不合规即整体回滚 `rollback_tree()` 并返回 `422 PATCH_PATH_FORBIDDEN`（**零写盘、不扣 3 轮自动修复次数**）；
-   - `guard(fence_token)` 保持写入前/落盘中/提交前三次复核，确保接手/取消/紧急停用零双写。
+1. **受控凭据与服务拓扑**：
+   - 将 28443 的 launchd 服务从 5 个扩展为 **6 个**：`db`（PG16 `28446`）、`issuer`（OIDC `28003`）、`review`（独立受限复查进程，仅持 `QUARANTINE_*`，绑定 `run/review.sock` `0600`）、`api`（仅持 `CLEAN_*` + OIDC + GitLab 交付/观察令牌 + Temporal Client）、`node-worker`（独立执行节点进程，持 `CLEAN_*` + Docker 路径 + Temporal Worker + Engineer CLI + 浏览器驱动）、`web`（Nginx `28443`）；
+   - 全部外部依赖凭据以 `0600` 文件受控挂载于 `~/Orchestrail196/private/infra/`，严禁落入代码库、DB、SSE 或前端响应。
+2. **7/7 常驻预检闭环**：
+   - CLI `infra.preflight` 核验全部 7 项核心组件（`postgres`、`gitlab`、`docker`、`minio`、`temporal`、`oidc`、`ai_executor`）均达 **`READY`**（退出码 `0`）；
+   - 管理中心 `GET /v2/admin/infra-readiness` 在既有 6 项（`gitlab`、`docker`、`minio`、`temporal`、`oidc`、`ai_executor`）基础上增量输出 `execution_node` 与 `browser_runner`（`ego_lite` / `playwright_chromium`），实现 **`7+1` 全栈观测**。
+3. **DryRun（`SIMULATION`）与 `REAL` 受控切换开关（对应 F1）**：
+   - 保留 `deliveries.ck_delivery_mode_guard` 表级护栏不变（`SIMULATION` 恒满足 `real_remote_writes=0 AND NOT can_enter_acceptance`）；
+   - 新增项目级受控开关 `project.admission["real_delivery_allowed"]`（默认 `false` 即 DryRun），仅在项目显式启用且 `LiveGitLab.verify()` 通过本人 GitLab 映射与 D2 权限核验时，才允许创建 `delivery_mode == "REAL"` 的任务修订并放行 `/deliveries/execute`；未启用时真实交付直接返回 `422 REAL_DELIVERY_NOT_ENABLED`，绝不静默降级为模拟完成。
 
-### 2.2 全栈 Node 隔离构建、启服与独立预览源安全隔离（`src/orchestrail_v2/runtime/`）
+### 2.2 Track B 关键工程方案：独立执行节点协议与 Temporal 调度
 
-1. **受控构建与资源隔离（`FullstackRuntimePort`）**：
-   - 依赖安装：在隔离构建容器内使用节点预置只读离线依赖缓存（`npm_config_offline=true`、`npm ci --ignore-scripts --prefer-offline`），严禁构建期执行不可信 `postinstall` 脚本或访问未批准公网源；
-   - 运行容器：继承 `DockerRuntimeAdapter` 非 Root（`65534:65534`）、`--cap-drop ALL`、`--security-opt no-new-privileges`、每 Run 独立 bridge 网络 `net-run-<run_id>`，针对 Node 运行时将配额升级为可配置白名单（默认 `--memory 512m`、`--cpus 1.0`、`--pids-limit 128`、只读根文件系统 + 受控 tmpfs `/tmp` 与隔离数据卷）；
-   - 服务拓扑与探活：按清单启动 `order-api`（先探活 `/health` `200`，超时默认 `30s`）与 `shop-web`（反向代理 `/api/*` 至同网络 `order-api` 并探活 `/` `200`，超时默认 `30s`）；服务日志经脱敏截断（严禁进入时间线/审计原样落库）。
-2. **独立预览源安全隔离（解决同源 XSS 接缝，对应 F2）**：
-   - 为避免受测全栈应用的真实 JS 接触控制面 Session Cookie 或调用 `/v2/*` API，采用 **Dedicated Preview Origin**（例如独立本地/内网预览端口 `https://<host>:<preview_port>` 或子域 `preview-<lease>.<domain>`）：
-     1. 本人在控制面点击 `[打开受测业务系统 ↗]` 时，前端调用 `POST /v2/preview-leases/{lease_id}/exchange-token`（强校验任务本人 + 租约 `READY` + 未撤权 + 具备 `preview` 访问权），控制面签发 60 秒一次性不透明短码 `exchange_code`；
-     2. 浏览器在新标签页打开独立预览源交换入口，预览网关回查控制面核销 `exchange_code` 后种下仅绑定该 `lease_id` 与独立预览源的 `HttpOnly; Secure; SameSite=Strict` 预览 Cookie（且限制 `Path=/` 仅面向该租约上游，绝不携带控制面凭证）；
-     3. 预览网关仅放行该租约对应的前端静态资源与白名单业务 API 方法（`GET/POST/PUT/PATCH/DELETE`），并在每次请求前复核租约仍为 `READY`、未到期且本人未被撤权（撤权后 50ms 级即时失效返回 `403`）；
-     4. 既有 `data_only_static` 模式下的同源 `/preview/{lease_id}/` + `CSP: default-src 'none'; sandbox` 保持 100% 不变。
-3. **24h 原版本重启快照增强（`V2-010` / `V2-089` / D4）**：
-   - `snapshot_manifest_ref` 升级记录 `commits`、`lockfile_digests`、`build_digests`、`runtime_image`、`env_config_digest`、`seed_data_digest`；
-   - 24h 到期停服仅销毁运行容器与网络，保留不可变构建产物与种子数据快照；重启时按原快照重建同版本前后端服务与初始种子数据，任何校验失配、节点离线或声明依赖共享外部测试库（`shared_external_db: true`）均硬阻塞返回 `422 SNAPSHOT_RESTORE_UNAVAILABLE`。
+1. **节点生命周期与状态机**：
+   - 节点启动时调用控制面 `POST /v2/internal/nodes/register` 注册 `node_id`、部署形态（`LOCAL_ISOLATED` / `REMOTE_NODE`）、能力集（`repos`、`docker`、`cli_agent:engineer`、`browser:playwright_chromium`、`browser:ego_lite`、`snapshot`）、最大并发槽位 `max_concurrency`、专属 Temporal 队列名 `orchestrail-node-<node_id>` 及受控内网预览反代端点；
+   - 每 15 秒通过 `POST /v2/internal/nodes/{node_id}/heartbeat` 上报 `active_runs` 与驱动健康状态；连续超 90 秒无心跳标记为 `OFFLINE`；
+   - 运维/管理员可通过 `POST /v2/admin/execution-nodes/{node_id}/drain` 将节点置为 `DRAINING`（优雅下线）：停止向该节点派发新 Run，已绑定的在途 Run 继续完成或安全暂停，全部归零后可安全停机升级。
+2. **Temporal + PG Outbox 双保险调度**：
+   - 控制面写事务原子插入 `outbox_commands`（状态 `PENDING`）并推进 `state_version`；
+   - Outbox Relay 读取 `PENDING` 命令，先置 `DISPATCHING`，再调用 Temporal Client 以 `workflow_id = "run-" + run_id` 启动或发信号至 `TaskRunWorkflow`（定向投递到绑定节点的 `orchestrail-node-<node_id>` 队列），成功后落账 `ACKED` 与 `workflow_exec_id`；
+   - 若 Temporal 派发超时或不可达，标记 `TEMPORAL_DISPATCH_FAILED`（不推进业务阶段、不扣修复次数），由对账重试器按 `command_key` 幂等补发；
+   - 所有实质状态迁移、停写栅栏 `attempt_fence_token` 复核、写授权交集 `repo_write_grants(revision_id)` 校验及 `fix_round_ledger` 扣次均保持在 PG 控制面事务中原子执行，杜绝双脑漂移。
+3. **跨机预览解耦与租约回收**：
+   - API 的 `/preview/{lease_id}/*` 不再直接调用本地 `DockerRuntimeAdapter`，而是按 `lease.node_id` 查找已注册节点的受控内网端点转发（附带短效签名租约头与本人鉴权校验）；
+   - 节点心跳超时切为 `OFFLINE` 时，已绑定该节点的活动 Run 显式标记 `EXECUTION_NODE_OFFLINE`（不静默漂移），24h 租约到期由控制面维护任务与节点恢复后的租约清理钩子双向回收孤儿容器。
 
-### 2.3 Ego Lite 多步浏览器执行器与三类结果分流（`src/orchestrail_v2/browser/`）
+### 2.3 Track C 关键工程方案：`BrowserRunnerPort` 与 Ego Lite 接入
 
-1. **统一端口 `BrowserRunnerPort` 三引擎显式分层**：
-   - `ego_lite`（真实执行模式）：通过受控子进程调用 `ego-browser nodejs`，严格落实 §1.2 全部 8 条规则（专用自动化 Profile / 隔离 TaskSpace、受限选择器白名单、无环境变量继承、绝对路径截图、尾行状态解析、`user_control` 即刻停手、结束必调 `task.finish({ keep: [] })`）；
-   - `playwright_ci`（离线 CI 契约测试模式）：仅在显式配置 `ORCHESTRAIL_BROWSER=playwright_ci` 时运行于无头 CI，**测试报告中显式标明 `runner_mode: "playwright_ci"`，绝不冒充 `ego_lite`**；
-   - `deterministic_stub`（默认离线确定性模式）：保证既有 321/112 测试零依赖秒级全绿。
-2. **人机双视图测试用例与执行编译（对应 F4）**：
-   - 保留现有 `steps: string[]` 人类可读步骤（100% 兼容现有前端与 `V2-042`/`V2-046`）；
-   - 可选附带 `executable_steps[]`（由 `PLANNER` 生成、允许在首次确认与开测前补步骤时同步校核），覆盖 `NAVIGATE`、`CLICK`、`FILL`、`SELECT`、`WAIT_FOR`、`ASSERT_TEXT`、`ASSERT_API`、`SCREENSHOT` 8 种受控原子动作，确保每轮复测与验收退回复现完全确定性、可追溯。
-3. **精确三类故障分流与计次护栏（`V2-069`–`V2-071`）**：
-
-| 故障情景 | 语义错误码 | 归类 | 自动重试 | 是否扣减 3 轮自动修复次数 |
-| --- | --- | --- | --- | --- |
-| Node 编译/TS/打包或单测失败 | `NODE_BUILD_FAILED` | `FUNCTIONAL_FAILURE` | 否（进 `FIX`） | **仅当 Agent 进入 `FIX` 并实际写盘改码时扣 1 次** |
-| Ego Lite 页面断言或业务接口断言不符预期 | `FUNCTIONAL_FAILURE` | `FUNCTIONAL_FAILURE` | 否（进 `FIX`） | **仅当 Agent 进入 `FIX` 并实际写盘改码时扣 1 次** |
-| 前后端服务启动崩溃 / 健康探活超时 | `SERVICE_BOOT_FAILED` | `ENV_INTERRUPTED` | 同中断最多 1 次 | **否（0 次）** |
-| `ego-browser` 启动失败 / 断连 / CLI 被阻断 | `EGO_LITE_UNAVAILABLE` | `ENV_INTERRUPTED` | 同中断最多 1 次（**严禁切 Playwright**） | **否（0 次）** |
-| 用户接管 Ego Lite 任务空间（`user_control`） | `EGO_LITE_USER_TAKEOVER` | `ENV_INTERRUPTED` | **否（0 次，立即停手礼让）** | **否（0 次）** |
-| 关键步骤未产出截图 / 截图或响应命中敏感隐私入隔离桶 | `EVIDENCE_INCOMPLETE` / `QUARANTINE_EVIDENCE_BLOCKED` | `EVIDENCE_INCOMPLETE` | 原版本补采 1 次 | **否（0 次）** |
-| 多文件补丁路径越界 / 违反白名单 | `PATCH_PATH_FORBIDDEN` | 改码前拒绝 | 否（进可恢复阻塞或重问） | **否（0 次）** |
-
-### 2.4 双桶脱敏证据链增强与 `infra.preflight` 扩展
-
-- **证据脱敏覆盖升级**：每条用例的关键步骤截图、步骤实际值（DOM 文本摘要）、受测 API 响应摘要均关联 `(revision_id, run_id, round_no, ac_id, step_id, tested_commits_hash)`；复用 `ai/redaction.py` + `lab.SENSITIVE` 扫描文本、DOM 摘录、API 响应与截图 OCR/元数据（存在敏感命中则原件入 `evidence-quarantine`、阻塞交付确认并按 `V2-100` 走原版补采或独立安全员只读复查）。
-- **`infra.preflight` 新增 2 项脱敏探针**：
-  - `node_runtime`：检查受控 Node/npm 可执行版本（如 Node `>= 20`）、离线依赖缓存目录只读可用性与容器镜像（或受控沙箱）就绪度，**不暴露宿主目录敏感路径或私有 npm token**；
-  - `ego_lite`：检查 `ego-browser --version` / 轻量健康探测与版本匹配（如 `v2.3.1`），**绝不打开窗口、绝不读取用户书签/历史/Cookie、绝不触碰用户标签页**。
+1. **三引擎显式分层（对应 F3）**：
+   - `playwright_chromium`（默认）：保留现有 Playwright Chromium 无头自动测试路径，支持项目与任务无桌面依赖稳定运行；
+   - `ego_lite`（显式切换）：经独立 `src/orchestrail_v2/browser/ego_lite.py` 封装 `ego-browser nodejs` v2.3.1，按[§1.3 7 条硬约束](#13-track-cego-liteego-browser-v231浏览器自测驱动接入)执行、采集脱敏关键截图并在结束时 `task.finish({ keep: [] })`；
+   - `deterministic_stub`（离线 CI）：保障离线自动化测试与回归套件零外部浏览器依赖 0 跳过。
+2. **隔离 Profile / TaskSpace 与用户接管恢复（对应 F4）**：
+   - 强制按策略隔离浏览器会话（默认 `ISOLATED_EPHEMERAL`：独立测试 Profile + 唯一 TaskSpace，严禁读写主人日常 Cookie 与 `(user)` 页）；若检测到 Profile 已被占用锁死返回 `409 EGO_LITE_PROFILE_LOCKED`；
+   - 当受测系统需要人工登录或用户主动接管 TaskSpace 时，立即停止自动操作并返回 `409 EGO_LITE_USER_TAKEOVER`（`ENV_INTERRUPTED`，不自动重试、**0 扣 3 轮自动修复次数**），待本人处理完毕在页面点击交回后通过 `takeOverTaskSpace` 从中断处续测。
+3. **证据脱敏与修复账本兼容**：
+   - 所有浏览器截屏、页面文本摘录与接口响应均经 `ai/redaction.py` + `lab.SENSITIVE` 扫描分流至 RustFS `evidence-clean` / `evidence-quarantine`；
+   - 仅功能断言失败进入 `FIX` 且 Agent 首次实际写盘改码时扣 1 轮修复次数（上限 3 轮跨仓共享）；`EGO_LITE_UNAVAILABLE`、`EGO_LITE_USER_TAKEOVER`、`EGO_LITE_PROFILE_LOCKED`、`EXECUTION_NODE_OFFLINE`、`TEMPORAL_DISPATCH_FAILED` 与证据补采全部严格 `counts_against_fix_limit: false`。
 
 ---
 
-## 3. 三波拆包、目录防冲突边界与合并顺序
+## 3. 分波开发计划、前后端并行派发契约与目录隔离
 
-### 3.1 拆包与依赖拓扑
+### 3.1 分波拓扑
 
 ```mermaid
 flowchart LR
   SPEC["本批次 4 份规格文档\n计划 + UX + UI + API 契约"] --> DEC{"主人拍板 F1–F4"}
-  DEC --> WF1["Wave F-1（后端）\nWorkspaceAdapter + 全栈 Node 模板\n+ FullstackRuntimePort + 独立预览源 + 快照升级"]
-  WF1 --> WF2["Wave F-2（后端）\nBrowserRunnerPort（Ego Lite v2.3.1）\n+ 多步测试与三分类 + 脱敏证据 + preflight + openapi.json"]
-  WF2 --> WF3["Wave F-3（前端 + 联调）\n用例步骤视图 + 全栈/Ego 进度与截图抽屉\n+ 独立预览源入口 + 管理中心 8 项探针 + 真机双视口验收"]
-  WF3 --> GATE["门禁 G-FS\n离线全绿 0 跳过 + 真机 Node+Ego Lite 闭环 + 红线全 0"]
+  DEC --> W1["Wave N-1 · Track A（运维/后端）\n28443 全栈 7/7 接线 + review.sock 独立进程\n+ GitLab 本人映射 + DryRun/REAL 开关"]
+  W1 --> W2["Wave N-2 · Track B（后端）\nexecution_nodes 协议 + Temporal TaskRunWorkflow\n+ Outbox Relay + 预览节点反代解耦"]
+  W1 --> W3["Wave N-3 · Track C（后端，可与 W2 并行）\nBrowserRunnerPort（Playwright / Ego Lite / Stub）\n+ 隔离 Profile/接管流 + 7+1 探针 + 导出 openapi.json"]
+  W2 --> W4["Wave N-4 · 前端工作台（与 W2/W3 契约并行联调）\n7+1 探针矩阵 + 节点/Temporal 状态条\n+ 浏览器驱动徽章/Ego 接管抽屉 + 脱敏截图视图"]
+  W3 --> W4
+  W4 --> GATE["门禁 G-FSN\n321+112 离线 0 跳过 + 28443 7/7 READY\n+ 独立节点与 Ego Lite 实机闭环"]
 ```
 
-### 3.2 目录隔离与单文件规模红线
+### 3.2 前后端与运维目录防冲突边界
 
 | 角色 / 波次 | 允许新建与修改路径 | 严禁触碰路径 | 工程红线 |
 | --- | --- | --- | --- |
-| **规划与契约（本分支）** | `docs/plans/v2-fullstack-node-egolite-plan.md`、`docs/design/v2-fullstack-node-egolite-ux-flows.md`、`docs/design/v2-fullstack-node-egolite-ui-spec.md`、`docs/architecture/api-contract-v2-fullstack-egolite.md`、`docs/README.md` | `src/**`、`frontend/**`、`tests/**`、`contracts/**`、`migrations/**`、`deploy/**`、`IMPLEMENTATION_STATE.md` | 全仓 Markdown 相对链接 0 断链；不改 `main`、不推远端 |
-| **Wave F-1（BE 全栈运行时）** | `src/orchestrail_v2/runtime/**`（新建）、`sandbox_fullstack_demo/**`（新建）、`src/orchestrail_v2/api/`（`lab.py`, `engine.py`, `ai_steps.py`, `lifecycle.py`, `evidence.py`, `outbox.py`, `execution.py`）、`src/orchestrail_v2/ai/port.py`、`src/orchestrail_v2/infra/runtime.py`、`tests/test_fullstack_*.py` | `frontend/**`、`docs/decisions/architecture-decisions.md`、`deploy/mn01/**` | 单文件 `≤ 500` 行；`data_only_static` 默认路径零破坏 |
-| **Wave F-2（BE Ego Lite 与契约）** | `src/orchestrail_v2/browser/**`（新建）、`src/orchestrail_v2/api/`（`test_activity.py`, `execution_reads.py`, `acceptance.py`, `errors.py`, `events.py`, `schemas.py`, `wave2_types.py`, `pilot_types.py`, `inputs.py`, `contract.py`）、`src/orchestrail_v2/infra/preflight.py`、`contracts/openapi.json`、`tests/test_egolite_*.py` | `frontend/**`、`deploy/mn01/**` | 重新导出 `contracts/openapi.json` 保持 56 既有路径 100% 向后兼容；单文件 `≤ 500` 行 |
-| **Wave F-3（FE 工作台与验收）** | `frontend/src/api/`（`fullstackTypes.ts` 新建，`wave2Types.ts`, `wave3Types.ts`, `writeTypes.ts`, `infraReadiness.ts`, `errorCatalog.ts`, `client.ts`, `writeClient.ts`）、`frontend/src/components/`（新建 `FullstackTestProgressPanel.tsx`、`EvidenceScreenshotDrawer.tsx`、`EgoLiteRecoveryBanner.tsx`，增量更新 `TestRoundsSection.tsx`、`TestcaseCardItem.tsx`、`AcceptanceLeaseCard.tsx`、`AcceptanceWorkspacePanel.tsx`、`AdminInfraReadinessPanel.tsx`）、`frontend/src/sse/taskEventStream.ts`、`frontend/src/__tests__/fullstackEgoLite.test.tsx`、`frontend/e2e/fullstack-egolite.spec.ts` | `src/**`、`migrations/**`、`tests/**`、`contracts/openapi.json` | 仅消费 `contracts/openapi.json` 与本批次契约；单组件 `≤ 400` 行；严格继承 `DESIGN.md`（v0.1） |
-
-### 3.3 本期明确不做（严禁范围蔓延）
-
-1. 不替代或篡改 `mn01` 门禁 G3 剩余 4 项人工现场核验，不改动现有 `deploy/mn01/` 现场运行配置；
-2. 不支持 Python/Java/Go 等非 Node 运行时栈（留待后续运行时插件扩展）；
-3. 不允许 AI 执行器直接运行不受控 `npm install` 外网拉包、任意 shell 命令或直接访问外部生产数据库；
-4. 不在 `ego_lite` 模式下静默降级至 Playwright 或 Computer Use，不操作用户个人 `(user)` 标签页或清理浏览器全局 Profile；
-5. 不开放平台自动合并 MR 或生产部署（严守 [V2-019](../decisions/architecture-decisions.md#v2-019)）。
+| **规格与契约（本分支）** | `docs/plans/v2-fullstack-node-egolite-plan.md`、`docs/design/v2-fullstack-node-egolite-ux-flows.md`、`docs/design/v2-fullstack-node-egolite-ui-spec.md`、`docs/architecture/api-contract-v2-fullstack-egolite.md`、`docs/README.md` | `src/**`、`frontend/**`、`tests/**`、`deploy/**`、`contracts/**`、`migrations/**`、`IMPLEMENTATION_STATE.md` | 仅修改 `docs/`；全仓 Markdown 相对链接 0 断链；不改 `main`、不推远端 |
+| **Wave N-1（Track A 28443 7/7 接线）** | `deploy/mn01/access/`（`service.py`, `setup.py`, `manage`, `edge.conf`, `check197.py`, `direct197.py`, `native197.py`）、`src/orchestrail_v2/infra/`（`preflight.py`, `gitlab.py`, `storage.py`, `review.py`, `runtime.py`）、`tests/test_mn01_*.py` | `frontend/**`、`docs/decisions/architecture-decisions.md` | 严禁将任何私密凭据写入仓库或环境变量默认模板；保持 `review` 与 `api/worker` 的 S3 单身份物理隔离 |
+| **Wave N-2（Track B 独立执行节点解耦）** | `src/orchestrail_v2/node/**`（新建节点注册/心跳/槽位/预览代理模块）、`src/orchestrail_v2/api/`（`worker.py`, `outbox.py`, `engine.py`, `evidence.py`, `execution.py`, `execution_reads.py`, `lifecycle.py`, `events.py`, `errors.py`, `schemas.py`, `wave2_types.py`, `contract.py`）、`src/orchestrail_v2/persistence/models.py`、`migrations/versions/0006_execution_node_browser.py`、`tests/test_execution_node*.py` | `frontend/**`、`src/orchestrail_v2/browser/**` | 单文件 `≤ 500` 行；PG 控制面 SSOT 与 `attempt_fence_token` 不得削弱 |
+| **Wave N-3（Track C Ego Lite 浏览器驱动）** | `src/orchestrail_v2/browser/**`（新建 `port.py`, `playwright_runner.py`, `ego_lite.py`, `stub.py`）、`src/orchestrail_v2/api/`（`lab.py`, `test_activity.py`, `inputs.py`, `tasks.py`, `views.py`）、`src/orchestrail_v2/infra/preflight.py`、`contracts/openapi.json`、`tests/test_browser_runner*.py` | `frontend/**`、`src/orchestrail_v2/node/**` | 导出 `contracts/openapi.json` 保持既有 56 路径 100% 兼容；单文件 `≤ 500` 行 |
+| **Wave N-4（前端效能工作台增量）** | `frontend/src/api/`（`executionNodeTypes.ts` 新建，`infraReadiness.ts`, `errorCatalog.ts`, `wave2Types.ts`, `types.ts`, `client.ts`, `writeClient.ts`）、`frontend/src/components/`（新建 `ExecutionNodeStatusBar.tsx`、`BrowserRunnerStatusStrip.tsx`、`EgoLiteTakeoverDrawer.tsx`、`EvidenceScreenshotDrawer.tsx`，增量更新 `AdminInfraReadinessPanel.tsx`、`TestRoundsSection.tsx`、`ExecutionControlPanel.tsx`、`TaskDetailBanners.tsx`）、`frontend/src/sse/taskEventStream.ts`、`frontend/src/__tests__/fullstackNodeEgoLite.test.tsx`、`frontend/e2e/fullstack-node-egolite.spec.ts` | `src/**`、`migrations/**`、`tests/**`、`deploy/**`、`contracts/openapi.json` | 单组件 `≤ 400` 行；按需懒加载维持 **0 条 >500 kB chunk 告警**；继承 R3 效能工作台规范 |
 
 ---
 
-## 4. 分层验证策略、控频红线与门禁退出清单（门禁 G-FS）
+## 4. 严格范围排除清单（严禁范围蔓延）
 
-### 4.1 四层验证矩阵与控频红线
+1. **严格排除 3 项已正式后移至 V2-4 的边界能力（2026-12-25 拍板）**：
+   - **[V2-096](../decisions/architecture-decisions.md#v2-096)（`F-08`）**：外部来源只读摘要主动刷新（首版仅保留手工登记与重复拆单提示）；
+   - **[V2-056](../decisions/architecture-decisions.md#v2-056)（`F-20`）**：取消过程中保存重做草稿（首版仅允许取消安全结束后再填重做建议）；
+   - **[V2-058](../decisions/architecture-decisions.md#v2-058)（`F-10`）**：开发中改版由 Agent 逐项沿用旧改动（首版新版统一基于核定基线重新规划实现）。
+2. **不替代门禁 G3 剩余 4 项人工现场核验**：本主线完成后须分别验收门禁 `G-FSN`；门禁 G3 4 项人工现场缺证（观察令牌收窄、独立安全员现场复查隔离样本与只读审计扫描、真实 GitLab `WRITE_UNKNOWN` 现场对账、真实 GitLab 原 MR 四分支真人批准写入）仍按主人安排独立闭环。
+3. **不越权自动合并/部署**：严守 [V2-019](../decisions/architecture-decisions.md#v2-019)，不向平台增加自动 Merge MR 或生产发布能力。
+4. **不引入 Node.js 全栈业务模板重构**：本阶段聚焦基础设施 7/7 接线、控制面/独立执行节点解耦与 Ego Lite 浏览器自测驱动，业务仓库模板沿用现有受控双仓结构并保持 321/112 零回归。
 
-| 层级 | 触发时机 | 后端验证命令 | 前端验证命令 | 控频红线 |
+---
+
+## 5. 分层验证策略与门禁验收清单（门禁 G-FSN）
+
+### 5.1 四层验证矩阵与控频红线
+
+| 层级 | 触发时机 | 后端 / 运维验证命令 | 前端验证命令 | 控频红线 |
 | --- | --- | --- | --- | --- |
 | **L0 静态检查** | 每次代码改动后 | `uv run ruff check src tests` + OpenAPI 兼容 diff 校验 + 全仓相对链接校验 | `npm --prefix frontend run typecheck` | 秒级检查，可高频运行 |
-| **L1 局部快测（离线）** | 单模块完成后 | `uv run pytest tests/test_fullstack_workspace.py tests/test_egolite_runner_unit.py -q`（Fake Node 运行时 + Fake `ego-browser` CLI 桩） | `npm --prefix frontend test -- fullstackEgoLite` | 开发期严禁频繁触发真实容器构建或真实桌面浏览器弹窗 |
-| **L2 离线契约与故障注入** | 每波收口前 | `uv run pytest tests/test_fullstack_runtime_contract.py tests/test_egolite_fault_injection.py -q`（验证路径越界 `PATCH_PATH_FORBIDDEN`、构建失败归功能失败、启服失败与 `EGO_LITE_UNAVAILABLE` 0 扣次、`EGO_LITE_USER_TAKEOVER` 不自动重试、独立预览源 Cookie 隔离、24h 快照不可还原 `422`、8 项 `infra-readiness` 脱敏） | Playwright 契约 E2E（覆盖用例步骤视图、全栈阶段条、脱敏截图抽屉、Ego Lite 中断/接管横幅、管理中心 8 项探针 + `1440×900` / `390×844` 截图与键盘 A11y） | 每波收口集中运行一次 |
-| **L3 合并全量门禁 + 真机全栈实测** | 合入主干前 | ① 默认离线模式全量 `uv run pytest -v`（**确保既有 321+ 后端测试 0 跳过全绿**）；② 在具备 Node 20+ 与真实 `ego-browser` v2.3.1 的执行节点跑通 1 次完整端到端演练（全栈 Node 双仓多文件规划→确认→改码→真实构建启服→真 Ego Lite 多步测试与截图脱敏→独立审查→独立预览源 24h 重启演练） | `npm --prefix frontend run build`（维持 0 条 >500 kB chunk 告警）+ 全量 `112+` Vitest + 全量 Playwright E2E | 真机 Ego Lite 演练仅在 L3 验收或显式手动触发运行，结束必须断言 0 残留自动化标签页与 0 残留容器 |
+| **L1 局部快测（离线）** | 单模块完成后 | `uv run pytest tests/test_execution_node_unit.py tests/test_browser_runner_unit.py -q`（Fake Temporal Client + Fake 节点心跳 + Fake `ego-browser` CLI 桩） | `npm --prefix frontend test -- fullstackNodeEgoLite` | 开发期严禁反复重启真实容器或拉起真机桌面浏览器 |
+| **L2 离线契约与故障注入** | 每波收口前 | `uv run pytest tests/test_execution_node_contract.py tests/test_browser_runner_faults.py -q`（验证节点离线 `EXECUTION_NODE_OFFLINE` 不漂移、`DRAINING` 拒新 Run、Temporal 派发失败对账补发、`EGO_LITE_UNAVAILABLE` 零静默降级、`EGO_LITE_USER_TAKEOVER` 不自动重试、`EGO_LITE_PROFILE_LOCKED` 锁冲突、0 修复扣次、双桶脱敏与 `7+1` 探针） | Playwright 契约 E2E（覆盖 `7+1` 探针矩阵、节点与 Temporal 状态条、Playwright/Ego Lite 驱动徽章、Ego Lite 接管抽屉、脱敏截图预览、DryRun/REAL 防呆 + `1440×900` / `390×844` 双视口） | 每波收口集中运行一次 |
+| **L3 合并全量门禁 + `mn01` 28443 实测** | 合入主干前 | ① 默认离线模式全量 `uv run pytest -v`（**确保既有 321+ 后端测试含 PG 16.16 0 跳过全绿**）；② 在 `mn01` 28443 验证 `manage preflight` 达 **7/7 READY**、独立执行节点经 Temporal 1.27.2 + Docker 跑通闭环、且真机 `ego-browser` v2.3.1 在独立隔离 Profile 跑通 1 次自测并 `task.finish({ keep: [] })` 零残留 | `npm --prefix frontend run build`（**0 条 >500 kB chunk 告警**）+ 全量 `112+` Vitest + 全量 Playwright E2E + 双视口键盘 A11y 检查 | 真机与 `mn01` 演练仅在 L3 验收阶段执行，且演练前核对零影响原 11 容器与 `main` |
 
-### 4.2 门禁 G-FS 退出核验清单（待实现后逐项验收）
+### 5.2 门禁 G-FSN 退出核验清单（待实现后逐项签核）
 
-- [ ] **离线零回归**：默认 `data_only_static` + `deterministic` 模式下，全量既有 **321+ 后端测试（含 PG 16.16）+ 112+ 前端 Vitest + 全部契约/合并态 E2E** 100% 通过且 **0 跳过**、**0 条 >500 kB chunk 告警**、`contracts/openapi.json` 既有 56 路径 100% 向后兼容。
-- [ ] **多文件受控改码安全红线**：`CODER` 多文件补丁严格受白名单目录、文件数/字节数上限、`O_NOFOLLOW`、`guard(fence_token)` 与 `repo_write_grants(revision_id)` 约束；仅联调仓 `mall-gateway` 零写入；越界路径或符号链接 100% 返回 `PATCH_PATH_FORBIDDEN` 且零写盘、零扣次。
-- [ ] **独立预览源安全隔离**：自动化测试证明受测全栈应用运行真实 JS 且完成 API 写操作时，无法读取控制面 Session Cookie，也无法直接调用控制面 `/v2/*`；本人撤权后独立预览源立即失效返回 `403`；24h 停服后按原构建与种子快照重启数据逐字节一致，不可还原返回 `422 SNAPSHOT_RESTORE_UNAVAILABLE`。
-- [ ] **Ego Lite 真实运行与故障分流红线**：真实 `ego-browser` v2.3.1 跑通全栈多步测试并产出脱敏步骤截图，结束 `task.finish({ keep: [] })` 零残留标签页、零触碰 `(user)` 页、零清理用户 Profile；故障注入证明 `EGO_LITE_UNAVAILABLE` 绝不静默降级 Playwright，`EGO_LITE_USER_TAKEOVER` 立即停手不自动重试，两者与 `SERVICE_BOOT_FAILED`/`EVIDENCE_INCOMPLETE` 的 `fix_rounds_used` 增量均为 `0`。
-- [ ] **双桶脱敏与探针零泄露**：全量扫描 DB、API 响应、SSE 帧、`GET /v2/admin/infra-readiness`（8 项）与前端 DOM，确认敏感数据命中即入 `evidence-quarantine` 且 **0 条凭据/密钥/隔离原件泄露**。
+- [ ] **离线零回归**：默认离线模式下全量 **321+ 后端测试（含 PG 16.16 与 Alembic 迁移 `0006` 升降级复验）+ 112+ 前端 Vitest + 全量 E2E** 100% 通过且 **0 跳过**、**0 条 >500 kB chunk 告警**、`contracts/openapi.json` 既有 56 路径 / 42 错误码 / 6 SSE 帧 100% 兼容。
+- [ ] **Track A（28443 7/7 READY）**：`28443` 常驻入口通过 `infra.preflight` 全部 **7/7 READY**（PG16、OIDC、CLI_AGENT、GitLab CE 19443 + 本人映射、Docker 非 Root 镜像、RustFS 双桶 + 独立 `review.sock` 跨桶 `AccessDenied`、Temporal 1.27.2）；DryRun（`SIMULATION`）与 `REAL` 切换开关生效且 DryRun 保持 `real_remote_writes == 0`。
+- [ ] **Track B（独立执行节点解耦）**：控制面 API 与独立执行节点通过 PG Outbox + Temporal `TaskRunWorkflow` + 节点定向队列跑通 `PLAN → DEV → TEST → REVIEW` 闭环；验证 `ONLINE / DRAINING / OFFLINE` 状态机、并发槽位、API 无直接 Docker Socket 依赖的预览转发、节点离线不静默漂移及 `attempt_fence_token` 零双写。
+- [ ] **Track C（Ego Lite 驱动与隔离红线）**：`playwright_chromium` 默认无头与 `ego_lite` 显式切换双路径验证通过；真机 `ego-browser` v2.3.1 使用独立测试 Profile / TaskSpace 跑通并 0 残留标签页、0 读取主人日常 Cookie、0 触碰 `(user)` 页；故障注入证明 `EGO_LITE_UNAVAILABLE` 绝不静默切 Playwright、`EGO_LITE_USER_TAKEOVER` 停手不自动重试，全部浏览器/节点异常 `fix_rounds_used` 增量均为 `0`。
+- [ ] **安全与脱敏红线**：全量扫描 DB、API 响应、SSE 帧、`GET /v2/admin/infra-readiness` 与前端 DOM，确认 **0 条凭据/密钥/隔离原件/主人 Cookie 泄露**，且 V2-4 后移 3 项（`V2-096`/`V2-056`/`V2-058`）负向验证保持关闭。
 
 ---
 
-<a id="5-开工前待主人拍板的-4-项核心决策f1f4"></a>
+<a id="6-开工前待主人拍板的-4-项核心决策f1f4"></a>
 
-## 5. 开工前待主人拍板的 4 项核心决策（F1–F4）
+## 6. 开工前待主人拍板的 4 项核心决策（F1–F4）
 
-> 以下 4 项决策直接决定全栈 Node 靶标形态、预览安全边界、Ego Lite 执行红线与排期启动节奏，均标记为**待拍板**；建议主人逐项拍板后即按 `Wave F-1 → F-2 → F-3` 启动实施。
+> 以下 4 项决策直接锁定 Track A/B/C 的安全边界、默认行为与落地节奏，当前均处于**待拍板**状态；主人逐项确认后即可按 `Wave N-1 → Wave N-2/N-3 → Wave N-4` 启动实施。
 
 | 编号 | 决策议题 | 状态 | 推荐方案（选项 A） | 备选方案（选项 B / C）与取舍对比 |
 | --- | --- | --- | --- | --- |
-| **F1** | **全栈 Node 靶标项目形态与多文件改码边界** | **待拍板** | **选项 A（推荐）：先落地内置标准全栈 Node 双仓演示模板（`order-api` Node HTTP/Express + 隔离数据 + `shop-web` Vite/React/TS）+ 通用 `WorkspaceAdapter` / `ProjectRuntimeManifest`**，在白名单目录与文件配额下跑通多文件受控改码，同时完整保留既有 `data_only_static` 双文件模式保障 321+112 离线 CI 零回归；架构平滑扩展至真实业务 Node 仓 | **选项 B**：跳过内置全栈模板，直接接入指定真实业务 Node 仓库——贴近生产，但强依赖内网仓库/私有依赖源/测试库，离线与沙箱 CI 难以复验。<br>**选项 C**：仅建单仓 Monorepo 全栈 Node 模板——实现略简，但无法验证双仓跨仓联调、`repo_write_grants` 逐仓授权与仅联调仓零写入红线。 |
-| **F2** | **全栈 Node 构建运行隔离与受测业务系统预览安全隔离模型** | **待拍板** | **选项 A（推荐）：按 Run 隔离容器/受控沙箱构建与启服（`npm ci --ignore-scripts` 离线缓存、非 Root、资源配额）+ 独立预览源（Dedicated Preview Origin，独立端口或子域）+ 短效交换码换独立源 `HttpOnly; SameSite=Strict` 预览 Cookie**，彻底杜绝受测应用 JS 窃取控制面会话；`data_only_static` 仍保留原同源 `/preview/{lease_id}/` 静态路由兼容 | **选项 B**：沿用控制面同源 `/preview/{lease_id}/*` 并放宽 CSP 允许受测应用执行 JS——改动最小，但存在严重同源 XSS / 会话劫持风险，违背隔离红线。<br>**选项 C**：仅允许在真 Docker 守护进程下运行全栈预览、禁止本地受控沙箱回退——安全面最收紧，但无 Docker 环境的开发机无法本地单步联调。 |
-| **F3** | **Ego Lite（`ego-browser` v2.3.1）驱动策略、Profile 隔离与异常分流红线** | **待拍板** | **选项 A（推荐）：`BrowserRunnerPort` 显式分层（`ego_lite` 真机模式 / `playwright_ci` 仅无头 CI / `deterministic_stub` 离线默认）+ 专用自动化 Profile 或隔离 TaskSpace + 严禁静默降级**；当任务要求 `ego_lite` 而服务不可达或 CLI 被阻断时报 `503 EGO_LITE_UNAVAILABLE`（`ENV_INTERRUPTED`、0 扣次），遇用户接管时报 `409 EGO_LITE_USER_TAKEOVER`（立即停手不重试、0 扣次），报告如实标注引擎与版本 | **选项 B**：`ego_lite` 失败时自动静默降级至 Headless Playwright 并标为通过——提高自动通过率，但违背 `ego-browser` 规范与诚实口径，掩盖桌面浏览器问题。<br>**选项 C**：移除 Playwright/离线桩，强制全部 CI 节点安装桌面 Ego Lite——无法在标准无头 CI 容器稳定回归。 |
-| **F4** | **多步可执行测试用例结构、脱敏门禁及三波派发节奏** | **待拍板** | **选项 A（推荐）：人机双视图用例（保留人类可读 `steps: string[]` 100% 兼容 + 新增可选结构化 `executable_steps[]` 供 Ego Lite 确定性执行与关键步骤截图锚点）+ 文本/DOM/API/截图元数据双桶脱敏门禁**；拍板后立即按 **`Wave F-1 → Wave F-2 → Wave F-3`** 顺序启动开发并独立过门禁 G-FS（与门禁 G3 剩余 4 项人工补证解耦并行） | **选项 B**：不定义 `executable_steps`，测试阶段完全由 LLM 自由探索操控 Ego Lite——规划期更简，但复测与退回不可确定性复现、无法精准绑定 `V2-046` 步骤补充且成本与波动高。<br>**选项 C**：本轮仅合入 4 份规划与契约文档，暂缓派发开发波次，待 `mn01` 门禁 G3 剩余 4 项人工现场补证全部关闭后再统一启动。 |
+| **F1** | **28443 接齐 7/7 全栈基础设施后的默认交付模式** | **待拍板** | **选项 A（推荐）：默认保留 `SIMULATION`（DryRun），按项目与任务受控显式切换 `REAL`**——接齐 7/7 后默认零远端写入保障日常体验安全，仅在已配置本人 GitLab 映射且项目显式开启 `real_delivery_allowed` 时允许本人新建 `REAL` 任务走真实交付与三合一验收 | **选项 B**：接齐 7/7 后将演示双仓默认直接切换为 `REAL` 真实交付——省去切换步骤，但日常试跑极易在靶标 GitLab 产生多余测试分支与 MR。<br>**选项 C**：仅开放 7/7 预检与全栈运行态观测，彻底锁定全部 `REAL` 写入直到门禁 G3 剩余 4 项人工现场核验全部关闭。 |
+| **F2** | **独立执行节点（Execution Node）落地节奏** | **待拍板** | **选项 A（推荐）：首波在 `mn01` 同机以独立 Temporal Worker + Docker 沙箱执行节点先跑通完整解耦闭环，同时落齐标准跨机协议（注册/心跳/槽位/优雅下线/受控内网预览代理）**——零新增硬件阻塞即可验证真实解耦与 Temporal 调度，后续扩容第二台执行机无需返工协议 | **选项 B**：首波直接跨两台宿主机部署控制面 API 与独立执行节点——一步验证真实跨机网络，但强依赖第二台机器准入、内网防火墙与跨机证书签发，拉长首波闭环周期。<br>**选项 C**：维持现有同机 `engine.tick()` 本地轮询，仅接入 Temporal 而不拆独立执行节点协议——无法消除 API 直连 Docker/Worktree 的跨机耦合。 |
+| **F3** | **`ego-lite` 浏览器自测驱动定位与回退策略** | **待拍板** | **选项 A（推荐）：默认保持 `playwright_chromium` 无头自动测试，按项目/任务显式切换 `ego_lite`；当任务选用 `ego_lite` 且不可用时明确受阻（`503 EGO_LITE_UNAVAILABLE`、`ENV_INTERRUPTED`、0 扣次），绝不静默降级**——兼顾无头高稳定与桌面真实浏览器诚实口径 | **选项 B**：将 `ego_lite` 设为全部任务默认浏览器自测驱动——覆盖度最高，但无桌面会话或 Ego Lite 维护时会导致常规任务大面积受阻。<br>**选项 C**：`ego_lite` 不可用时自动静默降级至 Playwright Chromium 并标记测试通过——违背 `ego-browser` 规范与事实诚实边界，易掩盖桌面环境差异。 |
+| **F4** | **`ego-lite` 会话与安全隔离策略** | **待拍板** | **选项 A（推荐）：强制使用专用独立测试 Profile 与独立 TaskSpace（`ISOLATED_EPHEMERAL`），严禁读取主人日常 Cookie 与 `(user)` 标签页；当受测业务系统需要登录态时暂停自动化并触发 `409 EGO_LITE_USER_TAKEOVER`（0 扣次），由本人接管登录后显式交回续测**——最高安全隔离且完全贴合 `ego-browser` 协作设计 | **选项 B**：在严格项目白名单下允许受控复用指定专用测试账号 Profile（`NAMED_TEST_PROFILE`，仍与主人日常 Profile 物理隔离）——减少重复登录步骤，但需额外维护测试账号凭据轮换与并发 Profile 锁冲突（`EGO_LITE_PROFILE_LOCKED`）。<br>**选项 C**：允许直接复用主人日常浏览器 Profile 与已有登录态——**安全风险过高（可触及个人业务会话与敏感页面），明确不推荐**。 |

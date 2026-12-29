@@ -25,10 +25,10 @@
 | 文档 | 用途 |
 | --- | --- |
 | [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的签核状态、技术栈锁定、G2 实测留证边界与评审记录 |
-| [全栈 Node 与 Ego Lite 实施计划](plans/v2-fullstack-node-egolite-plan.md) | 基于 `17c7993` 只读代码接缝审计与 `ego-browser` v2.3.1 规范，定义多文件全栈 Node 隔离运行时、独立预览源、`BrowserRunnerPort`（Ego Lite）、三波拆包与 F1–F4 待拍板决策（`oil-plan` 交付物） |
-| [全栈 Node 与 Ego Lite 交互流程](design/v2-fullstack-node-egolite-ux-flows.md) | 定义全栈 Node 用例确认、构建启服与 Ego Lite 测试观察流、六类中断与用户接管恢复路径、独立预览源三合一验收与 24h 原版重启流程（`oil-ux` 交付物） |
-| [全栈 Node 与 Ego Lite 增量界面规范](design/v2-fullstack-node-egolite-ui-spec.md) | 继承 `DESIGN.md` 定义运行时与测试引擎视觉强区隔、全栈构建与 Ego Lite 阶段条、步骤级脱敏截图抽屉、管理中心 8 项探针与双视口 A11y 检查项（`oil-ui` 交付物） |
-| [全栈 Node 与 Ego Lite API 与错误码契约](architecture/api-contract-v2-fullstack-egolite.md) | 衔接 `contracts/openapi.json`（`17c7993`），定义全栈构建/Ego Lite 可选扩展字段、独立预览源短效交换端点、无正文 `test_runtime_updated` SSE 帧与 7 个新增语义错误码 |
+| [全栈基础设施接线、独立执行节点解耦与 Ego Lite 实施计划](plans/v2-fullstack-node-egolite-plan.md) | 基于 `17c7993` 只读代码接缝审计与 `ego-browser` v2.3.1 规范，定义 28443 全栈 `7/7` 基础设施接线（Track A）、控制面与独立执行节点解耦及 Temporal 调度（Track B）、Ego Lite 浏览器自测驱动（Track C）、分波计划与 F1–F4 待拍板决策（`oil-plan` 交付物） |
+| [全栈基础设施、独立执行节点与 Ego Lite 交互流程](design/v2-fullstack-node-egolite-ux-flows.md) | 定义 `7/7` 基础设施就绪与缺失自愈流、独立执行节点派发/Temporal 调度与节点离线恢复流、Playwright vs Ego Lite 切换与受阻接管流、以及 DryRun 与 REAL 全链路防呆（`oil-ux` 交付物） |
+| [全栈基础设施、独立执行节点与 Ego Lite 增量界面规范](design/v2-fullstack-node-egolite-ui-spec.md) | 继承 `DESIGN.md` 与 R3-03 现代效能工作台规范（单组件 ≤ 400 行、0 条 >500 kB 告警），定义管理中心 `7+1` 探针矩阵与节点表、执行节点/Temporal 状态条、浏览器驱动徽章与 Ego Lite 接管抽屉、脱敏截图视图与双视口 A11y（`oil-ui` 交付物） |
+| [全栈基础设施、独立执行节点与 Ego Lite API 契约](architecture/api-contract-v2-fullstack-egolite.md) | 衔接 `contracts/openapi.json`（`17c7993`），定义执行节点注册/心跳/优雅下线、Temporal 调度投影、`browser_runner` 配置与证据字段、`7+1` 探针、无正文 `execution_node_updated` SSE 帧与 7 个新增语义错误码 |
 | [真实 AI 执行器实施计划](plans/v2-real-ai-executor-plan.md) | 定义可插拔真实 AI 执行器架构（`AIExecutorPort`、三 Profile 隔离、OpenAI 兼容 API / 受控本地 CLI 驱动、预算与脱敏守卫）、双仓实测验收与 A1–A3 待拍板决策（`oil-plan` 交付物） |
 | [真实 AI 体验与增量界面规范](design/v2-real-ai-ux-ui-spec.md) | 继承 `DESIGN.md` 定义规划/改码/审查实时执行进度卡、软硬预算消耗条与不扣修复次数的异常恢复态、管理中心 `ai_executor` 脱敏行与双视口 A11y 检查项（`oil-ux` + `oil-ui` 交付物） |
 | [真实 AI API 与错误码契约](architecture/api-contract-real-ai-executor.md) | 衔接 `contracts/openapi.json`（`79171c8`），定义向后兼容的 AI 执行扩展字段、`ai_executor` 脱敏探针、无正文 `ai_execution_updated` SSE 帧与新增语义错误码 |
