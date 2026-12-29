@@ -49,11 +49,11 @@ export function TaskRevisionBar({
     nextRevisionDraft?.goal ?? currentRevision?.goal ?? '',
   );
   const [draftReason, setDraftReason] = useState(nextRevisionDraft?.change_reason ?? '');
-  const [draftRunner, setDraftRunner] = useState<BrowserRunnerMode>(() =>
-    currentRevision?.browser_runner
-      ? normalizeBrowserRunnerMode(currentRevision.browser_runner)
-      : 'playwright_chromium',
-  );
+  const currentRevRunner: BrowserRunnerMode = currentRevision?.browser_runner
+    ? normalizeBrowserRunnerMode(currentRevision.browser_runner)
+    : 'playwright_chromium';
+  const [draftRunner, setDraftRunner] = useState<BrowserRunnerMode>(currentRevRunner);
+  const [draftRunnerExplicit, setDraftRunnerExplicit] = useState(false);
   const [draftProfilePolicy] = useState<BrowserProfilePolicy>(() =>
     currentRevision?.browser_profile_policy
       ? normalizeBrowserProfilePolicy(currentRevision.browser_profile_policy)
@@ -122,6 +122,11 @@ export function TaskRevisionBar({
     });
   };
 
+  useEffect(() => {
+    setDraftRunner(currentRevRunner);
+    setDraftRunnerExplicit(false);
+  }, [currentRevision?.id, currentRevRunner]);
+
   const handleConfirmSwitch = async () => {
     setLocalError(null);
     const criteria = parseCriteria();
@@ -130,6 +135,12 @@ export function TaskRevisionBar({
       setConfirmSwitchOpen(false);
       return;
     }
+    const browserFields =
+      draftRunner === 'ego_lite'
+        ? { browser_runner: draftRunner, browser_profile_policy: draftProfilePolicy }
+        : draftRunner !== 'playwright_chromium' || draftRunnerExplicit || currentRevRunner === 'ego_lite'
+          ? { browser_runner: draftRunner, browser_profile_policy: null }
+          : {};
     await onSwitchNewRevision({
       expected_state_version: task.state_version,
       mode: 'SWITCH_NEW_REVISION',
@@ -137,9 +148,7 @@ export function TaskRevisionBar({
       acceptance_criteria: criteria,
       change_reason: draftReason.trim() || '切入下一需求版本重规划',
       delivery_mode: currentRevision?.delivery_mode === 'REAL' ? 'REAL' : 'SIMULATION',
-      ...(draftRunner === 'ego_lite'
-        ? { browser_runner: draftRunner, browser_profile_policy: draftProfilePolicy }
-        : {}),
+      ...browserFields,
     });
     setConfirmSwitchOpen(false);
     setDraftOpen(false);
@@ -238,20 +247,8 @@ export function TaskRevisionBar({
       ) : null}
 
       {draftOpen && !isViewingHistory ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDraftOpen(false);
-          }}
-        >
-          <section
-            className="modal-card modal-card-lg stack-12"
-            role="dialog"
-            aria-modal="true"
-            data-testid="next-revision-draft-editor"
-            aria-label="下一版需求草稿编辑器"
-          >
+        <div className="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setDraftOpen(false); }}>
+          <section className="modal-card modal-card-lg stack-12" role="dialog" aria-modal="true" data-testid="next-revision-draft-editor" aria-label="下一版需求草稿编辑器">
             <div className="section-bar" style={{ marginBottom: 0 }}>
               <h3 className="subsection-title">
                 下一版需求草稿（<span className="mono">v{nextRevNo}</span>）
@@ -310,7 +307,10 @@ export function TaskRevisionBar({
                 className="input mono"
                 data-testid="next-rev-browser-select"
                 value={draftRunner}
-                onChange={(e) => setDraftRunner(e.target.value as BrowserRunnerMode)}
+                onChange={(e) => {
+                  setDraftRunner(e.target.value as BrowserRunnerMode);
+                  setDraftRunnerExplicit(true);
+                }}
               >
                 <option value="playwright_chromium">playwright_chromium（默认无头）</option>
                 <option value="ego_lite">ego_lite（独立测试 Profile · 零触碰日常会话）</option>
@@ -351,20 +351,8 @@ export function TaskRevisionBar({
       ) : null}
 
       {confirmSwitchOpen ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          data-testid="switch-revision-confirm-modal"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmSwitchOpen(false);
-          }}
-        >
-          <div
-            className="modal-card stack-16"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="switch-rev-modal-title"
-          >
+        <div className="modal-backdrop" role="presentation" data-testid="switch-revision-confirm-modal" onClick={(e) => { if (e.target === e.currentTarget) setConfirmSwitchOpen(false); }}>
+          <div className="modal-card stack-16" role="dialog" aria-modal="true" aria-labelledby="switch-rev-modal-title">
             <h2 id="switch-rev-modal-title" className="section-title">
               确认正式切换到需求版本 v{nextRevNo}？
             </h2>
