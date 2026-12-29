@@ -1,3 +1,4 @@
+from .drivers.engineer import MODEL
 import httpx
 from .drivers.live import gateway, cli, Failure
 from .port import config, PlannerProfile, CoderProfile, ReviewerProfile, MODES
@@ -10,6 +11,13 @@ def probe():
         return False
     if not all(m for _, m in profiles):
         raise KeyError
+    if ("cli_agent", MODEL) in profiles:
+        from .drivers.engineer import ready
+
+        if not ready():
+            return False
+        profiles = [pair for pair in profiles if pair != ("cli_agent", MODEL)]
+        modes = {k for k, _ in profiles}
     if "openai_compat" in modes:
         with httpx.Client(**gateway(), timeout=5) as client:
             response = client.get("models")

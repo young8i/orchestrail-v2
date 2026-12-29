@@ -111,9 +111,13 @@ def env(key, default=""):
 
 
 def config(profile):
+    from .drivers.engineer import MODEL
+
     role = profile.role.removeprefix("INDEPENDENT_")
     driver = env(role + "_EXECUTOR", env("EXECUTOR", "deterministic"))
     model = "deterministic-v1" if driver == "deterministic" else env(role + "_MODEL", env("MODEL"))
+    if driver == "cli_agent" and model == MODEL:
+        return driver, model
     if (
         (model == "deterministic-v1" and driver != "deterministic")
         or not re.fullmatch(r"[\w.-]{1,128}", model)

@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { normalizeApiError } from './errors';
 import {
   clearPostLoginReturnPath,
@@ -172,6 +173,13 @@ function buildUnauthenticatedSession(params: {
 export class DefaultAuthClient implements AuthClient {
   private readonly fetchImpl: typeof fetch;
   private readonly allowSandboxFallback: boolean;
+  private readonly mn01 = import.meta.env.VITE_MN01_ACCESS === 'true';
+  private readonly devicePolicy = {
+    loginUrl: '/v2/auth/oidc/start?device=mn01',
+    sandboxAuthAllowed: false,
+    authProviderMode: 'oidc' as const,
+    oidcConfigured: true,
+  };
   private readonly meEndpoint: string;
   private readonly healthEndpoint: string;
   private readonly loginEndpoint: string;
@@ -181,7 +189,7 @@ export class DefaultAuthClient implements AuthClient {
 
   constructor(options: DefaultAuthClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
-    this.allowSandboxFallback = options.allowSandboxFallback ?? true;
+    this.allowSandboxFallback = !this.mn01 && (options.allowSandboxFallback ?? true);
     this.meEndpoint = options.meEndpoint ?? '/v2/me';
     this.healthEndpoint = options.healthEndpoint ?? '/v2/health';
     this.loginEndpoint = options.loginEndpoint ?? '/v2/auth/login';
@@ -190,7 +198,9 @@ export class DefaultAuthClient implements AuthClient {
       options.defaultSandboxActorId && SANDBOX_ACTORS[options.defaultSandboxActorId]
         ? options.defaultSandboxActorId
         : 'wang';
-    this.session = this.buildSandboxSession(this.sandboxActorId);
+    this.session = this.mn01
+      ? buildUnauthenticatedSession({ milestone: 'V2-3', ...this.devicePolicy })
+      : this.buildSandboxSession(this.sandboxActorId);
   }
 
   private buildSandboxSession(actorId: string): AuthSession {
@@ -247,6 +257,7 @@ export class DefaultAuthClient implements AuthClient {
             loginUrl: parsed.loginUrl,
             sandboxAuthAllowed: policy.sandboxAuthAllowed,
             authProviderMode: policy.authProviderMode,
+            ...(this.mn01 ? this.devicePolicy : {}),
             unauthenticatedCode: null,
             unauthenticatedMessage: null,
           };
@@ -269,6 +280,7 @@ export class DefaultAuthClient implements AuthClient {
           sandboxAuthAllowed: policy.sandboxAuthAllowed,
           authProviderMode: policy.authProviderMode,
           oidcConfigured: policy.oidcConfigured,
+          ...(this.mn01 ? this.devicePolicy : {}),
           code: errInfo.code,
           message: errInfo.message,
         });
@@ -289,11 +301,13 @@ export class DefaultAuthClient implements AuthClient {
       loginUrl: OIDC_START_URL,
       sandboxAuthAllowed: true,
       authProviderMode: 'sandbox',
+      ...(this.mn01 ? this.devicePolicy : {}),
     });
     return this.session;
   }
 
   async loginWithCookie(userId: string): Promise<AuthSession> {
+    if (this.mn01) throw new Error('仅允许 mn01 本人确认登录');
     const res = await this.fetchImpl(this.loginEndpoint, {
       method: 'POST',
       credentials: 'include',
