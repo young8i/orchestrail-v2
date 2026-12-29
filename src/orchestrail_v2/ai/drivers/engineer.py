@@ -10,6 +10,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from typing import Any
 
 from . import engineer_trace as trace
 from ..port import PLANNER, CODER, REVIEW, FENCE, INVALID, UNAVAILABLE
@@ -272,6 +273,154 @@ def request(driver, payload):
 
 
 def decode(data: bytes, *, detailed=False, driver=None):
+    return decode_stream(data, detailed=detailed, driver=driver)
+
+
+_ANSI_FINAL = frozenset(chr(i) for i in range(0x40, 0x7F))
+_NON_JSON_LIMIT = 4096
+_SAFE_TEXT_CONTROL = frozenset("\t\r\n")
+_CLASSIFICATION_TERMS = (
+    ("HELP", ("usage:", "--help", "unknown option", "unknown argument")),
+    ("AUTH", ("please log in", "please login", "authentication required", "unauthorized")),
+    ("ERROR", ("error:", "fatal:", "exception:", "traceback", "failed:")),
+)
+
+
+def _strip_ansi(text: str) -> tuple[str, int]:
+    """Remove bounded terminal control sequences without retaining their contents."""
+    output: list[str] = []
+    removed = 0
+    index = 0
+    while index < len(text):
+        if text[index] != "\x1b":
+            output.append(text[index])
+            index += 1
+            continue
+        if index + 1 >= len(text):
+            raise ValueError
+        kind = text[index + 1]
+        if kind == "[":
+            cursor = index + 2
+            while cursor < len(text) and text[cursor] not in _ANSI_FINAL:
+                cursor += 1
+            if cursor >= len(text):
+                raise ValueError
+            index = cursor + 1
+        elif kind == "]":
+            cursor = index + 2
+            while cursor < len(text):
+                if text[cursor] == "\x07":
+                    index = cursor + 1
+                    break
+                if text[cursor] == "\x1b" and cursor + 1 < len(text) and text[cursor + 1] == "\\":
+                    index = cursor + 2
+                    break
+                cursor += 1
+            else:
+                raise ValueError
+        else:
+            # Two-byte terminal controls such as save/restore cursor are safe to
+            # discard. Unknown longer controls are rejected by the JSON parser.
+            index += 2
+        removed += 1
+        if removed > 256:
+            raise ValueError
+    return "".join(output), removed
+
+
+def _safe_non_json(fragment: str) -> bool:
+    if not fragment or len(fragment) > _NON_JSON_LIMIT:
+        return False
+    if any(char in "{}[]" for char in fragment):
+        return False
+    return all(ord(char) >= 0x20 or char in _SAFE_TEXT_CONTROL for char in fragment)
+
+
+def _classify_non_json(fragment: str) -> str:
+    value = fragment.casefold()
+    for label, terms in _CLASSIFICATION_TERMS:
+        if any(term in value for term in terms):
+            return label
+    return "PROMPT"
+
+
+def _stream_values(data: bytes, diagnostics: dict[str, Any]) -> list[object]:
+    from .live import unique
+
+    if len(data) > MAX_BYTES:
+        diagnostics["failure"] = "SIZE"
+        raise ValueError
+    try:
+        text = data.decode()
+        text, ansi = _strip_ansi(text)
+    except (UnicodeDecodeError, ValueError):
+        diagnostics["failure"] = "ENCODING"
+        raise ValueError from None
+    diagnostics["ansi_sequences"] = ansi
+
+    def reject(_):
+        raise ValueError
+
+    decoder = json.JSONDecoder(object_pairs_hook=unique, parse_constant=reject)
+    values: list[object] = []
+    position = 0
+    prefix = False
+    suffix = False
+    non_json: list[str] = []
+    while position < len(text):
+        while position < len(text) and text[position].isspace():
+            position += 1
+        if position >= len(text):
+            break
+        if text[position] not in "[{":
+            opening = [i for i in (text.find("{", position), text.find("[", position)) if i >= 0]
+            end = min(opening) if opening else len(text)
+            fragment = text[position:end]
+            if not _safe_non_json(fragment):
+                diagnostics["failure"] = "NON_JSON"
+                raise ValueError
+            # A banner must terminate before a JSON value. This prevents
+            # extracting an embedded object from arbitrary prose.
+            if end < len(text) and not fragment.endswith(("\n", "\r")):
+                diagnostics["failure"] = "NON_JSON"
+                raise ValueError
+            if values:
+                suffix = True
+            else:
+                prefix = True
+            non_json.append(fragment)
+            position = end
+            if end == len(text):
+                break
+            continue
+        try:
+            value, position = decoder.raw_decode(text, position)
+        except (json.JSONDecodeError, ValueError):
+            diagnostics["failure"] = "JSON"
+            raise ValueError from None
+        values.append(value)
+        if len(values) > 128:
+            diagnostics["failure"] = "COUNT"
+            raise ValueError
+    diagnostics.update(
+        values=len(values),
+        prefix_non_json=prefix,
+        suffix_non_json=suffix,
+        non_json_class=(_classify_non_json(" ".join(non_json)) if non_json else "NONE"),
+    )
+    if not values or diagnostics["non_json_class"] in {"HELP", "AUTH", "ERROR"}:
+        diagnostics["failure"] = diagnostics["non_json_class"] if non_json else "EMPTY"
+        raise ValueError
+    return values
+
+
+def decode_stream(data: bytes, *, detailed=False, driver=None, diagnostics=None):
+    """Decode Engineer output with bounded JSON-value framing.
+
+    JSON events may be NDJSON, pretty-printed objects, or consecutive values.
+    Benign text at the stream edges is counted, while help, authentication and
+    error prompts are rejected. No unframed text is ever treated as model output.
+    """
     from .live import unique
 
     def reject(_):
@@ -280,16 +429,17 @@ def decode(data: bytes, *, detailed=False, driver=None):
     def parse(raw):
         return json.loads(raw, object_pairs_hook=unique, parse_constant=reject)
 
-    if len(data) > MAX_BYTES:
-        raise ValueError
-    events = [parse(line) for line in data.decode().split("\n") if line]
+    stats: dict[str, Any] = diagnostics if diagnostics is not None else {}
+    events = _stream_values(data, stats)
     if not 3 <= len(events) <= 128 or not all(
         isinstance(e, dict) and isinstance(e.get("part"), dict) for e in events
     ):
+        stats["failure"] = "EVENTS"
         raise ValueError
     sid = events[0].get("sessionID")
     mid = events[0]["part"].get("messageID")
     if not all(isinstance(x, str) and 0 < len(x) <= 128 for x in (sid, mid)):
+        stats["failure"] = "IDENTITY"
         raise ValueError
     chunks = []
     for index, e in enumerate(events):
@@ -311,6 +461,7 @@ def decode(data: bytes, *, detailed=False, driver=None):
             or sid != part.get("sessionID")
             or mid != part.get("messageID")
         ):
+            stats["failure"] = "EVENT_SEQUENCE"
             raise ValueError
         if expected == "text":
             if not isinstance(part.get("text"), str):
@@ -323,6 +474,7 @@ def decode(data: bytes, *, detailed=False, driver=None):
         or not isinstance(tokens, dict)
         or set(tokens) != {"input", "output", "cache", "reasoning"}
     ):
+        stats["failure"] = "USAGE"
         raise ValueError
     cache = tokens["cache"]
     if not isinstance(cache, dict) or set(cache) != {"read", "write"}:
@@ -353,7 +505,29 @@ def decode(data: bytes, *, detailed=False, driver=None):
         driver.usage = usage
     if completion > 4096:
         raise ValueError
-    output = parse("".join(chunks))
+    try:
+        output_text, _ = _strip_ansi("".join(chunks))
+        output = parse(output_text)
+    except (UnicodeDecodeError, ValueError):
+        stats["failure"] = "OUTPUT"
+        raise ValueError from None
     if not isinstance(output, dict):
+        stats["failure"] = "OUTPUT"
         raise ValueError
+    stats["failure"] = "NONE"
     return dict(output=output, usage=usage)
+
+
+def decode_chunks(chunks, *, detailed=False, driver=None, diagnostics=None):
+    """Bound the in-memory stream before applying the framed decoder."""
+    data = bytearray()
+    stats = diagnostics if diagnostics is not None else {}
+    for chunk in chunks:
+        if not isinstance(chunk, (bytes, bytearray, memoryview)):
+            stats["failure"] = "CHUNK"
+            raise ValueError
+        if len(data) + len(chunk) > MAX_BYTES:
+            stats["failure"] = "SIZE"
+            raise ValueError
+        data.extend(chunk)
+    return decode_stream(bytes(data), detailed=detailed, driver=driver, diagnostics=stats)
