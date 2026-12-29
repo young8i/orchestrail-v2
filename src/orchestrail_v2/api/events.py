@@ -105,14 +105,16 @@ class InvalidationBroker:
                     if owner
                     else {}
                 )
-                return rows, todos, owner
+                from ..node.state import notification
 
-        previous = None
+                return rows, todos, owner, notification(db, task)
+
+        previous = last_node = None
         try:
             while True:
                 sub.ready.clear()
                 try:
-                    rows, todos, owner = await run_in_threadpool(snapshot)
+                    rows, todos, owner, node = await run_in_threadpool(snapshot)
                 except HTTPException:
                     sub.revoked = True
                 if sub.revoked:
@@ -168,8 +170,27 @@ class InvalidationBroker:
                         tag=tag,
                         title="任务时间线已更新",
                     )
+                if node and node != last_node and len(rows) < 100:
+                    # Revalidate at the boundary after yielding backlog, including replay.
+                    try:
+                        _, _, _, node = await run_in_threadpool(snapshot)
+                    except HTTPException:
+                        sub.revoked = True
+                    if sub.revoked:
+                        yield invalidation(task_id)
+                        return
+                    if node and node != last_node:
+                        from .control import fingerprint
+
+                        public = {k: v for k, v in node.items() if k != "_version"}
+                        yield frame("node-" + fingerprint(node)[:24], "execution_node_updated",
+                                    task_id=task_id, **public)
+                        last_node = node
                 if previous is not None:
                     for decision, version in todos.items():
+                        if sub.revoked:
+                            yield invalidation(task_id)
+                            return
                         old = previous.get(decision)
                         # A terminal todo changes once. Later task updates must not
                         # announce that historical decision as a fresh action.

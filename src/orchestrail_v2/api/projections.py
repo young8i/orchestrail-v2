@@ -235,7 +235,7 @@ def detail(db, t, selected, editable, decisions):
         diff_summary="已核对人工改动仓库数 " + str(len(d["manual"])),
         last_operation_id=d.get("operation"),
     )
-    if can_edit:
+    if can_edit and r.dispatch_mode == "LOCAL_TICK":
         paths = [lab.tree(r.id, k) for k in requested]
         hand.update(
             workspace_path=str(paths[0]) if len(paths) == 1 else str(paths[0].parent),

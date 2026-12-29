@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from ..ai import wire as ai
+from ..node.wire import ExecutionNodeUpdated
 from . import inputs as i, wave2_types as w2
 from pydantic import AfterValidator, BaseModel
 
@@ -135,7 +136,7 @@ class ViewedTask(Task):
     review_required: bool | None
 
 
-class Revision(i.DraftFields):
+class Revision(i.DraftFields, i.BrowserOptions):
     model_config = {"extra": "ignore"}
     delivery_mode: i.Mode | None
     workflow_release_id: str | None
@@ -362,6 +363,7 @@ class LeaseNotification(BaseModel):
 
 
 SSE_DATA = {
+    "execution_node_updated": ExecutionNodeUpdated,
     "ai_execution_updated": ai.AIExecutionNotification,
     "delivery_repo_updated": RepoNotification,
     "acceptance_lease_updated": LeaseNotification,

@@ -11,9 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from pathlib import Path
 
-import httpx
-
-from playwright.sync_api import sync_playwright
+from ..browser.playwright_runner import probe as probe
 
 from ..ai.redaction import SENSITIVE as SENSITIVE
 
@@ -178,6 +176,16 @@ def blob(bucket, key, data=None, *, delete=False):
 
 
 SERVERS = {}
+_HELD = {}
+
+
+def release(lease):
+    server = _HELD.pop(lease, None)
+    if server:
+        SERVERS.pop(lease, None)
+        server.shutdown()
+        server.server_close()
+
 
 
 @contextmanager
@@ -207,98 +215,33 @@ def serve(lease, files, *, run=None, keep=False, existing=False, image=None):
         def log_message(self, *args):
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        url = f"http://127.0.0.1:{server.server_port}"
-        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
-        SERVERS[lease] = url
+    if existing and lease in _HELD:
+        server = _HELD[lease]
+        if server.run_id != run or server.files != files:
+            raise ValueError("unexpected handoff binding")
         try:
-            yield url
+            yield SERVERS[lease]
         finally:
+            if not callable(keep) or not keep():
+                release(lease)
+        return
+    if existing and callable(keep):
+        raise ValueError("original handoff service unavailable")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.run_id, server.files = run, files
+    url = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    SERVERS[lease] = url
+    try:
+        yield url
+    finally:
+        if callable(keep) and keep():
+            _HELD[lease] = server
+        else:
             SERVERS.pop(lease, None)
             server.shutdown()
-
-
-def probe(url):
-    api = httpx.get(url + "/api/order", trust_env=False).raise_for_status().json()
-    if os.getenv("ORCHESTRAIL_BROWSER") == "ego":
-        return ego_probe(url, api)
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            channel=os.getenv("ORCHESTRAIL_BROWSER", "chrome"),
-            env={k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ},
-        )
-        page = browser.new_page(java_script_enabled=False)
-        page.route(
-            "**/*",
-            lambda route: route.continue_() if route.request.url == url + "/" else route.abort(),
-        )
-        page.goto(url)
-        actual = page.locator("output").text_content(timeout=3000)
-        raw = json.dumps([api, actual], ensure_ascii=False).encode()
-        ok = api == {"status": "paid"} and actual == "paid"
-        # Only capture a reconstructed allowlisted result, never arbitrary checkout pixels.
-        clean = browser.new_page()
-        clean.set_content("<h1>Order</h1><output>" + ("paid" if ok else "mismatch") + "</output>")
-        try:
-            trusted = (
-                (TEMPLATE / "shop-web" / "index.html")
-                .read_text()
-                .strip()
-                .replace("pending", "paid")
-            )
-            shot = (
-                page.screenshot()
-                if ok and httpx.get(url + "/", trust_env=False).text.strip() == trusted
-                else clean.screenshot()
-            )
-        except Exception:
-            shot = None
-        browser.close()
-        return ok, raw, shot
+            server.server_close()
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def ego_probe(url, api):
-    """Run only our reviewed, static template in the desktop browser."""
-    import tempfile
-    from uuid import uuid4
-
-    name = "Orchestrail " + uuid4().hex
-    html = httpx.get(url + "/", trust_env=False).raise_for_status().content
-    template = (TEMPLATE / "shop-web" / "index.html").read_bytes().strip()
-    if html not in (template, template.replace(b"pending", b"paid")):
-        raise ValueError("untrusted desktop page")
-
-    def run(script):
-        return subprocess.run(
-            ["ego-browser", "nodejs"],
-            input=script,
-            text=True,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=45,
-        ).stdout
-
-    with tempfile.TemporaryDirectory() as tmp:
-        shot = Path(tmp) / "result.png"
-        result = run(f"""
-const task=await createTaskSpace({json.dumps(name)});
-const page=task.page("p1");
-await page.goto({json.dumps(url + "/")});
-const value=await page.evaluate(()=>document.querySelector("output").textContent);
-console.log("STATUS:"+value);
-await page.screenshot({{path:{json.dumps(str(shot))}}});
-""")
-        if "STATUS:" not in result:
-            raise RuntimeError("browser unavailable")
-        run(f"const task=await useTaskSpace({json.dumps(name)});await task.finish({{keep:[]}});")
-        actual = "paid" if "STATUS:paid" in result else "pending"
-        return (
-            api == {"status": "paid"} and actual == "paid",
-            json.dumps([api, actual], ensure_ascii=False).encode(),
-            shot.read_bytes() if shot.exists() else None,
-        )

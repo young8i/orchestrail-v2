@@ -24,6 +24,7 @@ class Receiver(Protocol):
 
 _PREPARED = object()
 LOCAL = object()
+NODE_ACTIVITY = object()
 _WAIT_FOR_RECEIPT = object()
 
 
@@ -32,11 +33,15 @@ def dispatch(factory, command_id, receiver: Receiver | None = None):
         factory,
         command_id,
         receiver,
-        prepare=receiver is not None and receiver is not LOCAL,
+        prepare=receiver not in (None, LOCAL, NODE_ACTIVITY),
     )
     if result is _PREPARED:
         # Re-read live permissions, halt and bindings after committing the fence.
-        return _dispatch(factory, command_id, receiver, prepare=False)
+        result = _dispatch(factory, command_id, receiver, prepare=False)
+        if isinstance(result, dict) and result.get("code") == "TEMPORAL_DISPATCH_FAILED":
+            from ..node.state import raise_block
+            raise_block(result)
+        return result
     if result is _WAIT_FOR_RECEIPT:
         # Preserve the synchronous offline receipt contract without holding a lock.
         for _ in range(100):
@@ -64,9 +69,14 @@ def _dispatch(factory, command_id, receiver, *, prepare):
         p = db.get(m.ProjectRow, row.project_id, with_for_update={"read": True})
         t = db.get(task, row.id, with_for_update=True)
         cmd = db.get(c, command_id, with_for_update=True)
-        if cmd.dispatch_status == "DISPATCHING" and (receiver is None or receiver is LOCAL):
+        consuming = receiver is NODE_ACTIVITY
+        local = receiver is LOCAL or consuming
+        if consuming:
+            if cmd.consumed_at or cmd.dispatch_status != "ACKED":
+                return
+        elif cmd.dispatch_status == "DISPATCHING" and (receiver is None or local):
             return
-        if cmd.dispatch_status not in ("PENDING", "DISPATCHING"):
+        elif cmd.dispatch_status not in ("PENDING", "DISPATCHING"):
             return cmd.ack_receipt_json
         if (
             cmd.run_id != t.active_run_id
@@ -104,8 +114,19 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             or run.revision_id != t.current_revision_id
         ):
             return
+        from ..node import registry
+        from . import engine
+        temporal = run.dispatch_mode == "TEMPORAL"
+        if consuming:
+            if not (temporal and run.node_id == engine.NODE and engine.online(db, run)
+                    and run.workflow_id == "run-" + run.id and not run.last_node_error):
+                return
+        elif temporal != bool(getattr(receiver, "temporal", False)):
+            return
+        elif temporal and not registry.live(db, run):
+            return
         if cmd.payload_json.get("repo_baselines", repos(p)) != repos(p) and not (
-            receiver is LOCAL and cmd.command_type == "DEVELOP"
+            local and cmd.command_type == "DEVELOP"
         ):
             return
         if (cmd.command_type == "PLAN") != (run.status == "PLANNING"):
@@ -124,7 +145,7 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 or decision.target_ref != cmd.payload_json["plan_version_id"]
             ):
                 return
-        if receiver is LOCAL and cmd.command_type == "DEVELOP":
+        if local and cmd.command_type == "DEVELOP":
             plan = db.get(m.PlanVersionRow, decision.target_ref)
             if (
                 not plan
@@ -139,18 +160,18 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             cmd.command_type == "PLAN"
             and db.scalar(select(m.Usage.id).filter_by(run_id=run.id, status="RUNNING"))
             and receiver is not None
-            and receiver is not LOCAL
+            and not local
         ):
             return
         if prepare:
             cmd.dispatch_status = "DISPATCHING"
             return _PREPARED
-        if receiver is LOCAL:
+        if local:
             from .engine import bind
 
             if cmd.command_type == "DEVELOP" and not bind(db, t, run, cmd, p):
                 return
-            receipt = dict(
+            receipt = cmd.ack_receipt_json if consuming else dict(
                 command_key=cmd.command_key,
                 workflow_exec_id=run.workflow_exec_id,
                 real_remote_writes=0,
@@ -162,6 +183,24 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 business_code_writes=0,
                 real_remote_writes=0,
             )
+        elif temporal:
+            from ..node.state import error
+
+            try:
+                receipt = receiver.accept(cmd.command_key, cmd.command_type, dict(
+                    node_id=run.node_id, run_id=run.id, namespace=run.temporal_namespace,
+                ))
+                if receipt["command_key"] != cmd.command_key or not receipt["workflow_exec_id"]:
+                    raise ValueError()
+            except Exception:
+                run.last_node_error = error("TEMPORAL_DISPATCH_FAILED", node_id=run.node_id,
+                    command_key=cmd.command_key, task_queue=registry.queue(run.node_id),
+                    outbox_status="DISPATCHING")
+                return run.last_node_error
+            run.workflow_id = "run-" + run.id
+            run.workflow_exec_id = receipt["workflow_exec_id"]
+            run.last_dispatched_at = m.utcnow()
+            run.last_node_error = None
         else:
             receipt = receiver.accept(
                 cmd.command_key,
@@ -179,7 +218,7 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             if receipt.get("command_key") != cmd.command_key or not receipt.get("workflow_exec_id"):
                 raise ValueError("Incorrect command receipt")
             run.workflow_exec_id = receipt["workflow_exec_id"]
-        if cmd.command_type == "PLAN" and (receiver is LOCAL or receiver is None):
+        if cmd.command_type == "PLAN" and (local or receiver is None):
             keys = cmd.payload_json["repo_baselines"]
             pending = db.scalar(
                 select(m.Usage.id).filter_by(
@@ -212,6 +251,8 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 cmd,
                 receipt,
             )
+        if local:
+            cmd.consumed_at = m.utcnow()
         cmd.dispatch_status = "ACKED"
         cmd.ack_receipt_json = receipt
         return receipt

@@ -3,6 +3,7 @@
 from ..ai import wire as ai
 from typing import Literal
 from datetime import datetime
+from ..node import wire as nw
 from pydantic import BaseModel
 
 
@@ -42,6 +43,13 @@ class StepResult(BaseModel):
 
 
 class ExecutionView(ai.UsageView):
+    node_id: str | None = None
+    node_status: nw.ExecutionNodeStatus | None = None
+    temporal_dispatch: nw.TemporalDispatchRef | None = None
+    browser_runner_mode: nw.BrowserRunnerMode | None = None
+    browser_profile_policy: nw.BrowserProfilePolicy | None = None
+    last_node_error: nw.NodeExecutionError | None = None
+    last_browser_error: nw.BrowserExecutionError | None = None
     role_profile: ai.RoleProfile | None = None
     sanitized_trace_steps: list[ai.SanitizedTraceStep] = []
     ai_budget: ai.AIBudgetSnapshot | None = None
@@ -91,6 +99,8 @@ class ACResult(BaseModel):
 
 
 class Round(BaseModel):
+    executed_node_id: str | None = None
+    browser_run: nw.BrowserRunEvidence | None = None
     round_no: int
     run_id: str
     tested_commits_map: dict[str, str]

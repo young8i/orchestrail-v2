@@ -1,5 +1,4 @@
 import os
-import httpx
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -7,9 +6,10 @@ from sqlalchemy import select
 from orchestrail_v2.persistence import models as m
 
 from . import engine, lab
+from ..node import preview as proxy
 from . import inputs as i
 from .auth import assert_task_read_access, roles
-from .control import WRITE, Tx, event, expired, fingerprint, uid
+from .control import WRITE, Tx, event, expired, uid
 from .errors import fail
 from .execution import Actor
 from .plans import invalid
@@ -46,50 +46,41 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
             not lease
             or lease.status != "READY"
             or expired(lease.expires_at)
-            or path not in ("", "api/order", "api/order/2", "api/order/3", "api/order/4")
+            or path not in proxy.PATHS
         ):
             fail(404)
         t, owner = assert_task_read_access(db, actor, lease.task_id)
         if not owner:
             fail(403)
-        x = db.get(m.Execution, lease.run_id)
-        if (
-            lease.node_id != engine.NODE
-            or not x
-            or not engine.online(db, db.get(m.TaskRunRow, lease.run_id))
-        ):
+        run = db.get(m.TaskRunRow, lease.run_id)
+        proxy.validate(lease, run)
+        if not engine.online(db, run) or not db.get(m.Execution, run.id):
             fail(404)
         if path.startswith("api/order/") and not lease.snapshot_manifest_ref.startswith("snap://"):
             fail(404)
-        if lease.snapshot_manifest_ref.startswith("snap://"):
-            from .lifecycle import restore, snapshot_image
-            from .control import owner_access
+        from .control import owner_access
 
-            owner_access(db, actor, t)
+        owner_access(db, actor, t)
+        project = db.get(m.ProjectRow, t.project_id)
+        if (project.admission or {}).get("read_allowed", True) is not True:
+            fail(403, "PERMISSION_REVOKED")
+        if lease.snapshot_manifest_ref.startswith("snap://"):
             if not request.app.state.pilot or not (
                 db.get(m.ProjectRow, t.project_id).admission or {}
             ).get("preview", True):
                 fail(403, "ACCEPTANCE_ACCESS_MISSING", missing_access_items=["preview"])
-            files = restore(db, lease, restart=False)
-            if "/" + path not in files:
-                fail(404)
-            with lab.serve(
-                lease.id, files, run=lease.run_id, existing=True, image=snapshot_image(db, lease)
-            ) as url:
-                res = httpx.get(url + "/" + path, trust_env=False, follow_redirects=False)
-            if res.content != files["/" + path] or lab.SENSITIVE.search(res.text):
-                fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
-            return Response(res.content, media_type=res.headers["content-type"], headers=HEADERS)
-        commits = next(
-            (a["tested_commits_map"] for a in x.data["reports"] if a["lease_id"] == lease_id), None
-        )
-        if not commits or fingerprint(commits) != lease.tested_commits_hash:
-            fail(404)
-        with lab.serve(lease.id, engine.files(lease.run_id, commits), run=lease.run_id) as url:
-            res = httpx.get(url + "/" + path, trust_env=False, follow_redirects=False)
-        if lab.SENSITIVE.search(res.text):
-            fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
-        return Response(res.content, media_type=res.headers["content-type"], headers=HEADERS)
+        data = proxy.read(db, run, lease, path)
+        return Response(data, media_type="application/json" if path else "text/html", headers=HEADERS)
+
+
+def restricted_text(a):
+    from ..ai.redaction import contains_credentials
+
+    raw = read(a)
+    if a.kind == "SCREENSHOT":
+        return "敏感截图已隔离"
+    text = raw.decode("utf-8", "replace")
+    return "敏感内容已隔离" if contains_credentials(text) else text
 
 
 def read(a):
@@ -117,6 +108,8 @@ def clean(artifact_id: i.Id, request: Request, actor: Actor):
         from .lifecycle import retention
 
         t = db.get(m.TaskRow, a.task_id)
+        if not t or t.org_id != actor["org_id"] or a.org_id != t.org_id:
+            fail(404)
         history = retention(db, t)
         if actor["id"] == t.owner_user_id and not (
             db.get(m.ProjectRow, t.project_id).admission or {}
@@ -243,7 +236,7 @@ def quarantine(artifact_id: i.Id, request: Request, actor: Actor, copy: bool = F
                 tested_commits_hash=a.tested_commits_hash,
                 sanitization_reason="自动扫描命中敏感字段",
                 sensitive_categories=["SENSITIVE_TEXT"],
-                restricted_preview_text=read(a).decode("utf8"),
+                restricted_preview_text=restricted_text(a),
                 replacement_artifact_id=replacement,
                 replacement_summary="同提交同步骤脱敏截图" if replacement else None,
                 status="PENDING_REVIEW",

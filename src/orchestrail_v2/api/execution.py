@@ -12,7 +12,7 @@ from . import inputs as i
 from . import lab, wave2_types as wire
 from .auth import get_current_actor
 from .control import WRITE, Tx, check_halt, event, fingerprint, state, uid
-from .errors import fail
+from .errors import fail, responses
 from .plans import active, invalid
 from .tasks import repos, start
 
@@ -170,6 +170,10 @@ def request_handover(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
             "AI_RETRYABLE_BLOCKED",
             "AI_BUDGET_HARD_LIMIT_BLOCKED",
         )
+        if r.last_browser_error:
+            from ..node.state import raise_block
+
+            raise_block(r.last_browser_error)
         if x.phase.startswith("AI_") and x.data["ai_resume"] not in ("DEVELOP", "FIX"):
             invalid()
         if not x.data["commits"] and x.phase.startswith("AI_"):
@@ -250,7 +254,7 @@ def return_handover(task_id: i.Id, body: Return, w: Tx) -> wire.StepResult:
     return w.run("return", body, apply, task_id=task_id)
 
 
-@router.post("/tasks/{task_id}/operations")
+@router.post("/tasks/{task_id}/operations", responses=responses(503))
 def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Started:
     def apply():
         db, t, a = w.db, w.task, body.action
@@ -284,12 +288,18 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
         x = db.get(m.Execution, r.id)
         from ..ai import ledger
 
+        if a == "RETRY":
+            from ..node.recovery import recover
+            if recover(w, r, x):
+                return response(w)
         if t.stage_label in (*ledger.BLOCKS.values(), ledger.RETRY) and (
             a == "RETRY" or (not x and a == "CLOSE_FAILED")
         ):
             ledger.recover(w, r, x, a)
             return response(w)
-        if not x and a == "CANCEL" and r.node_id == "CONTROL_ONLY" and not r.workflow_exec_id:
+        if not x and a == "CANCEL" and (
+            (r.node_id == "CONTROL_ONLY" and not r.workflow_exec_id) or r.dispatch_mode == "TEMPORAL"
+        ):
             from .tasks import stop_local
 
             stop_local(db, t)

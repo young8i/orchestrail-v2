@@ -2,7 +2,8 @@
 
 import json
 import os
-from datetime import timedelta
+from ..node import registry
+from ..node.local import pending as pending
 
 from fastapi import HTTPException
 from sqlalchemy import select, text, update
@@ -30,12 +31,13 @@ CAPS = set(lab.FILES) | {"browser", "snapshot"}
 
 def heartbeat(factory):
     with factory.begin() as db:
-        db.merge(m.Node(id=NODE, heartbeat=m.utcnow(), capabilities=sorted(CAPS)))
+        row = db.get(m.Node, NODE, with_for_update=True)
+        if not row or not row.org_id:
+            db.merge(m.Node(id=NODE, heartbeat=m.utcnow(), capabilities=sorted(CAPS)))
 
 
 def online(db, r):
-    n = db.get(m.Node, r.node_id)
-    return n and not expired(n.heartbeat + timedelta(seconds=90)) and CAPS.issubset(n.capabilities)
+    return registry.live(db, r)
 
 
 def bind(db, t, r, c, p):
@@ -48,11 +50,15 @@ def bind(db, t, r, c, p):
         return False
     if db.get(m.Execution, r.id):
         return True
-    r.node_id = NODE
-    if not online(db, r):
-        r.node_id = "CONTROL_ONLY"
+    if r.node_id not in (NODE, "CONTROL_ONLY"):
         return False
-    r.workflow_exec_id = c.command_key
+    old, r.node_id = r.node_id, NODE
+    if not online(db, r):
+        r.node_id = old
+        return False
+    t.execution_node_id = db.get(m.TaskRevisionRow, r.revision_id).execution_node_id = NODE
+    if r.dispatch_mode == "LOCAL_TICK":
+        r.workflow_exec_id = c.command_key
     x = m.Execution(
         run_id=r.id,
         phase="DEVELOP",
@@ -82,6 +88,8 @@ def bind(db, t, r, c, p):
 
 
 def actions(x):
+    if x.phase == "ENV_INTERRUPTED" and x.data.get("browser_blocked"):
+        return ["RETRY", "CANCEL"]
     if x.phase == "WAITING_ACCEPTANCE":
         return [
             "NEXT_REVISION_DRAFT",
@@ -345,13 +353,13 @@ def release_run(db, t, r, x, proof):
     transition(db, t, x, "CANCELLED")
 
 
-def step(factory, run_id, expected=None):
+def step(factory, run_id, expected=None, *, temporal=False):
     from ..ai.runtime import execute
 
-    return execute(factory, _step(factory, run_id, expected))
+    return execute(factory, _step(factory, run_id, expected, temporal))
 
 
-def _step(factory, run_id, expected):
+def _step(factory, run_id, expected, temporal):
     with factory.begin() as db:
         if db.bind.dialect.name == "sqlite":
             db.execute(text("BEGIN IMMEDIATE"))
@@ -369,6 +377,7 @@ def _step(factory, run_id, expected):
         x = db.get(m.Execution, run_id)
         if (
             not x
+            or (r.dispatch_mode == "TEMPORAL") != temporal
             or t.active_run_id != run_id
             or (expected is not None and expected != t.state_version)
             or r.node_id != NODE
@@ -379,6 +388,8 @@ def _step(factory, run_id, expected):
         v = db.get(m.TaskRevisionRow, r.revision_id)
         if x.phase == "CANCELLING":
             return release_run(db, t, r, x, "node:" + NODE)
+        if r.last_browser_error or r.last_node_error:
+            return
         if x.phase == "STOPPING_AGENT_FOR_HANDOVER":
             owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
             if (
@@ -452,39 +463,6 @@ def finish_review(db, t, p, r, x, v, review):
         from .simulation import approve_ready
 
         approve_ready(db, t, p, r, x)
-
-
-def pending(factory):
-    from . import drill190
-
-    drill = drill190.isolated(factory)
-    if drill:
-        return drill190.pending(factory, drill)
-    heartbeat(factory)
-    with factory.begin() as db:
-        from .evidence import purge_replaced
-
-        from .lifecycle import maintenance
-
-        maintenance(db)
-        purge_replaced(db)
-        lease = m.TestServiceLeaseRow
-        db.execute(
-            update(lease)
-            .where(lease.status == "READY", lease.expires_at <= m.utcnow())
-            .values(status="STOPPED_EXPIRED")
-        )
-        commands = db.scalars(select(m.OutboxRow.id).filter_by(dispatch_status="PENDING")).all()
-        runs = db.execute(
-            select(m.TaskRow.active_run_id, m.TaskRow.state_version)
-            .join(m.TaskRunRow, m.TaskRunRow.id == m.TaskRow.active_run_id)
-            .join(m.Execution, m.Execution.run_id == m.TaskRunRow.id)
-            .where(
-                m.TaskRunRow.node_id == NODE,
-                m.TaskRunRow.status.in_(["RUNNING", "CANCELLING"]),
-            )
-        ).all()
-        return [dict(command=c) for c in commands] + [dict(run_id=r, expected=v) for r, v in runs]
 
 
 def advance(factory, item):

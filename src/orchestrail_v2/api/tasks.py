@@ -8,8 +8,9 @@ from orchestrail_v2.domain.models import ACTIVE_RUN_STATUSES
 from orchestrail_v2.persistence import models as m
 
 from . import inputs as i
+from ..node.registry import reserve, selected
 from .control import WRITE, Tx, check_halt, enqueue, event, expired, halts, state, uid
-from .errors import fail
+from .errors import fail, responses
 from .governance import CURRENT, limits, release
 
 router = APIRouter(prefix="/v2/tasks", responses=WRITE)
@@ -142,6 +143,7 @@ def create(body: i.Create, w: Tx) -> i.DraftResult:
             source_refs_json=refs,
             pinned_policy_release_id="",
         )
+        selected(w, r, body)
         w.db.add_all(
             [
                 r,
@@ -166,6 +168,7 @@ def patch(task_id: i.Id, body: i.Patch, w: Tx) -> i.DraftResult:
         r = w.db.get(m.TaskRevisionRow, t.current_revision_id)
         if t.stage_label not in DRAFT or r.pinned_policy_release_id or t.active_run_id:
             fail(409, "APPROVAL_BINDING_INVALIDATED")
+        selected(w, r, body)
         t.title = body.title or t.title
         r.goal = body.goal or r.goal
         if body.acceptance_criteria is not None:
@@ -250,10 +253,17 @@ def stop_local(db, t):
     if run.status not in ACTIVE_RUN_STATUSES | {"COMPLETED", "CANCELLED", "FAILED"}:
         fail(409, "ACTIVE_RUN_CONFLICT")
     if run.status in ACTIVE_RUN_STATUSES:
+        if run.dispatch_mode == "TEMPORAL":
+            from ..node.registry import live, offline
+            if not live(db, run):
+                fail(503, "EXECUTION_NODE_OFFLINE", **offline(run.node_id, db.get(m.Node, run.node_id), run.id))
         if (
             run.status not in ("PLANNING", "WAITING_PLAN", "RUNNING")
-            or run.workflow_exec_id
-            or run.node_id != "CONTROL_ONLY"
+            or (run.dispatch_mode == "TEMPORAL" and (
+                run.status == "RUNNING" or db.get(m.Execution, run.id)
+                or db.scalar(select(m.Usage.id).filter_by(run_id=run.id, status="RUNNING"))
+            ))
+            or (run.dispatch_mode != "TEMPORAL" and (run.workflow_exec_id or run.node_id != "CONTROL_ONLY"))
         ):
             fail(409, "ACTIVE_RUN_CONFLICT")
         run.status = "CANCELLED"
@@ -317,6 +327,7 @@ def start(w, r):
         r.pinned_policy_release_id = release(db, p).id
         r.workflow_release_id = CURRENT.id
     n = (db.scalar(select(func.max(m.TaskRunRow.run_no)).filter_by(task_id=t.id)) or 0) + 1
+    binding = reserve(w, r)
     t.active_run_id = uid()
     t.stage_label = "PLANNING"
     db.add(
@@ -325,7 +336,9 @@ def start(w, r):
             task_id=t.id,
             revision_id=r.id,
             run_no=n,
-            node_id="CONTROL_ONLY",
+            **binding,
+            browser_runner=r.browser_runner,
+            browser_profile_policy=r.browser_profile_policy,
             status="PLANNING",
             summary="只读规划",
         )
@@ -347,7 +360,7 @@ def started(w, r):
     )
 
 
-@router.post("/{task_id}/revisions", status_code=202)
+@router.post("/{task_id}/revisions", status_code=202, responses=responses(503))
 def submit(task_id: i.Id, body: i.Submit, w: Tx) -> i.Started:
     def apply():
         t = w.task
@@ -375,6 +388,7 @@ def submit(task_id: i.Id, body: i.Submit, w: Tx) -> i.Started:
             fail(409, "ACTIVE_RUN_CONFLICT")
         r.goal = body.goal
         r.delivery_mode = body.delivery_mode
+        selected(w, r, body)
         r.acceptance_criteria_json = json.dumps(refs_ac(body))
         r.source_refs_json = {
             **(r.source_refs_json or {}),

@@ -58,6 +58,32 @@ def configure_schema(app, sandbox):
                 "counts_as_success": False,
             },
         }
+        from pydantic import TypeAdapter
+        from ..node import wire
+
+        for name in ("ExecutionNodeStatus", "NodeDeploymentMode", "DispatchMode",
+                     "BrowserRunnerMode", "BrowserProfilePolicy"):
+            schema["components"]["schemas"][name] = TypeAdapter(getattr(wire, name)).json_schema()
+        schema["x-execution-node-egolite"] = {
+            "dispatch": ["LOCAL_TICK", "TEMPORAL"],
+            "profile": "ISOLATED_EPHEMERAL",
+            "cursor": "Ignore node-* for Last-Event-ID. Refresh the authorized execution snapshot.",
+            "errors": "Async blocks appear in last_node_error or last_browser_error. GET execution?raise_on_block=true returns the HTTP error envelope.",
+            "retry": "Owner operations RETRY only for Ego Lite. Temporal delivery is reconciled by command_key.",
+            "heartbeat_seconds": 15, "offline_seconds": 90,
+        }
+        schema["components"]["securitySchemes"]["NodeSignature"] = {
+            "type": "apiKey", "name": "X-Node-Signature", "in": "header",
+            "description": "Per-node HMAC over method, node id, path, Unix seconds, nonce and body. Requires X-Node-Id, X-Node-Time, X-Node-Nonce.",
+        }
+        for path, operations in schema["paths"].items():
+            if path.startswith("/v2/internal/nodes/"):
+                post = operations["post"]
+                post["security"] = [{"NodeSignature": []}]
+                for header in ("X-Node-Id", "X-Node-Time", "X-Node-Nonce"):
+                    post.setdefault("parameters", []).append(
+                        {"name": header, "in": "header", "required": True, "schema": {"type": "string"}}
+                    )
     if sandbox:
         schema["components"]["securitySchemes"]["SandboxActor"] = {
             "type": "apiKey",
@@ -67,7 +93,7 @@ def configure_schema(app, sandbox):
         }
         for path, item in schema["paths"].items():
             for operation in item.values():
-                if "security" in operation and path != "/v2/auth/logout":
+                if "security" in operation and path != "/v2/auth/logout" and not path.startswith("/v2/internal/"):
                     operation["security"].append({"SandboxActor": []})
     stream = schema["paths"]["/v2/tasks/{task_id}/events"]["get"]
     stream["x-sse-events"] = {}

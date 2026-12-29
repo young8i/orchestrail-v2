@@ -221,6 +221,9 @@ class Write:
                 )
             if ("OPS" if action == "safe-stop" else "INDEPENDENT_SECURITY") not in assigned:
                 fail(403, "ROLE_FORBIDDEN")
+        elif action == "node-drain":
+            if not {"OPS", "PLATFORM_ADMIN"}.intersection(locked_roles(db, self.actor)):
+                fail(403, "ROLE_FORBIDDEN")
         elif action in ("halt", "budget"):
             if "PLATFORM_ADMIN" not in locked_roles(db, self.actor) and (
                 not project_id or "PROJECT_MANAGER" not in locked_roles(db, self.actor, project_id)
@@ -365,17 +368,18 @@ class Write:
                 task_id=self.task.id if self.task else None,
                 action=action,
                 reason=(getattr(body, "reason", None) or getattr(body, "change_reason", None))
-                if action in ("halt", "budget", "policy", "resolve", "submit", "supplement")
+                if action in ("halt", "budget", "policy", "resolve", "submit", "supplement", "node-drain")
                 else None,
                 record=dict(
                     http_status=status,
+                    node_id=self.request.path_params.get("node_id"),
                     payload_hash=payload,
                     real_remote_writes=getattr(self, "writes", 0),
                     business_code_writes=0,
                     repos=getattr(body, "repo_keys", None)
                     or getattr(getattr(body, "payload", None), "confirmed_repos", []),
                     parameters=body.model_dump(mode="json")
-                    if action in ("halt", "budget", "policy")
+                    if action in ("halt", "budget", "policy", "node-drain")
                     else None,
                 ),
             )

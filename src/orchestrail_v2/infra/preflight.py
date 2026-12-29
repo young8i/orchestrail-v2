@@ -134,6 +134,8 @@ def check(name, sandbox=False):
     mode, keys, probe = PROBES[name]
     if name == "ai_executor":
         mode = ai_mode().upper()
+    if name == "temporal" and os.getenv("ORCHESTRAIL_DISPATCH_MODE") == "TEMPORAL":
+        keys = "TEMPORAL TEMPORAL_NAMESPACE"
     result = ["UNREACHABLE"]
 
     def run():
@@ -188,8 +190,22 @@ def main():
     return int(any(row["status"] != "READY" for row in data.values()))
 
 
-def dashboard(sandbox, *, execution=True):
-    components = report(True, sandbox)
+def dashboard(sandbox, *, execution=True, db=None, org=None):
+    from ..node import registry
+
+    rows = registry.items(db, org) if execution and db is not None else []
+    components = {
+        k: check(k, sandbox).model_dump(mode="json")
+        for k in PROBES if k not in ("postgres", "docker")
+    }
+    now = datetime.now(UTC)
+    # The control process has no Docker socket. Only the node can attest the image.
+    ready = any(n["status"] == "ONLINE" and n["docker_ready"] for n in rows)
+    components["docker"] = InfraCheck(
+        mode="DOCKER" if rows else "LOOPBACK", checked_at=now,
+        status="READY" if ready else ("DEGRADED" if rows else "NOT_CONFIGURED"),
+        summary="节点已核验沙箱镜像" if ready else "无可用节点上报镜像",
+    ).model_dump(mode="json")
     # Temporal's namespace and the bundled local probe don't prove that a
     # managed node has registered or advertised a healthy browser runner.
     if execution or not sandbox:
@@ -200,10 +216,29 @@ def dashboard(sandbox, *, execution=True):
             components[key] = InfraCheck(
                 mode=mode, status="NOT_CONFIGURED", checked_at=datetime.now(UTC), summary=summary
             ).model_dump(mode="json")
+    if execution and (rows or registry.mode() == "TEMPORAL"):
+        stats = registry.summary(rows)
+        runners = registry.available(rows)
+        managed = registry.mode() == "TEMPORAL"
+        live = ready and managed and components["temporal"]["status"] == "READY"
+        components["execution_node"] = InfraCheck(
+            checked_at=now, mode="TEMPORAL_NODE" if managed else "LOCAL_TICK",
+            status="READY" if live else "DEGRADED",
+            summary="在线 {online} 台 · 下线中 {draining} 台 · 离线 {offline} 台 · 槽位 {used_slots}/{total_slots}".format(**stats),
+        ).model_dump(mode="json")
+        components["browser_runner"] = InfraCheck(
+            checked_at=now,
+            mode="EGO_LITE_ENABLED" if registry.EGO in runners else "PLAYWRIGHT_DEFAULT"
+            if registry.PLAY in runners else "STUB" if any(registry.STUB in n["browser_runners"] for n in rows) else "PLAYWRIGHT_DEFAULT",
+            status="READY" if runners else "DEGRADED",
+            summary="可用驱动 " + "、".join(runners) if runners else "尚无已核验的真实驱动",
+        ).model_dump(mode="json")
     statuses = {
         v["status"] for k, v in components.items() if k != "ai_executor" or v["status"] != "READY"
     }
     overall = next(iter(statuses)) if len(statuses) == 1 else "DEGRADED"
+    if rows and components["ai_executor"]["mode"] == "DETERMINISTIC" and overall == "READY":
+        overall = "DEGRADED"
     return dict(
         components=components,
         overall_status=overall,

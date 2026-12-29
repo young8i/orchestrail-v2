@@ -525,6 +525,26 @@
         "title": "AddRepo",
         "type": "object"
       },
+      "AdminExecutionNodesResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionNodeSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ExecutionNodesSummaryStats"
+          }
+        },
+        "required": [
+          "items",
+          "summary"
+        ],
+        "title": "AdminExecutionNodesResponse",
+        "type": "object"
+      },
       "Artifact": {
         "properties": {
           "evidence_missing_reason": {
@@ -833,6 +853,200 @@
         ],
         "title": "BizImpact",
         "type": "object"
+      },
+      "BrowserExecutionError": {
+        "properties": {
+          "auto_retry_suppressed": {
+            "default": true,
+            "title": "Auto Retry Suppressed",
+            "type": "boolean"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "counts_against_fix_limit": {
+            "const": false,
+            "title": "Counts Against Fix Limit",
+            "type": "boolean"
+          },
+          "interrupted_ac_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interrupted Ac Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Policy"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "runner_mode": {
+            "enum": [
+              "playwright_chromium",
+              "ego_lite",
+              "deterministic_stub"
+            ],
+            "title": "Runner Mode",
+            "type": "string"
+          },
+          "task_space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Space Name"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "retryable",
+          "counts_against_fix_limit",
+          "runner_mode"
+        ],
+        "title": "BrowserExecutionError",
+        "type": "object"
+      },
+      "BrowserProfilePolicy": {
+        "enum": [
+          "ISOLATED_EPHEMERAL",
+          "NAMED_TEST_PROFILE"
+        ],
+        "type": "string"
+      },
+      "BrowserRunEvidence": {
+        "properties": {
+          "finished_cleanly": {
+            "title": "Finished Cleanly",
+            "type": "boolean"
+          },
+          "profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Policy"
+          },
+          "quarantined_count": {
+            "title": "Quarantined Count",
+            "type": "integer"
+          },
+          "runner_mode": {
+            "enum": [
+              "playwright_chromium",
+              "ego_lite",
+              "deterministic_stub"
+            ],
+            "title": "Runner Mode",
+            "type": "string"
+          },
+          "runner_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner Version"
+          },
+          "sanitized_screenshot_count": {
+            "title": "Sanitized Screenshot Count",
+            "type": "integer"
+          },
+          "task_space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Space Name"
+          },
+          "user_takeover_detected": {
+            "title": "User Takeover Detected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "runner_mode",
+          "user_takeover_detected",
+          "finished_cleanly",
+          "sanitized_screenshot_count",
+          "quarantined_count"
+        ],
+        "title": "BrowserRunEvidence",
+        "type": "object"
+      },
+      "BrowserRunnerMode": {
+        "enum": [
+          "playwright_chromium",
+          "ego_lite",
+          "deterministic_stub"
+        ],
+        "type": "string"
       },
       "Budget": {
         "additionalProperties": false,
@@ -1303,6 +1517,37 @@
             "title": "Acceptance Criteria",
             "type": "array"
           },
+          "browser_profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Profile Policy"
+          },
+          "browser_runner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playwright_chromium",
+                  "ego_lite",
+                  "deterministic_stub"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Runner"
+          },
           "extra_sources": {
             "default": [],
             "items": {
@@ -1690,6 +1935,17 @@
       "Details": {
         "additionalProperties": true,
         "properties": {
+          "active_runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Runs"
+          },
           "actor_id": {
             "anyOf": [
               {
@@ -1711,6 +1967,20 @@
               }
             ],
             "title": "Allow Sandbox Auth"
+          },
+          "allowed_runners": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Runners"
           },
           "auth_mode": {
             "anyOf": [
@@ -1734,6 +2004,17 @@
             ],
             "title": "Auto Retries Attempted"
           },
+          "auto_retry_suppressed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Retry Suppressed"
+          },
           "business_code_writes": {
             "anyOf": [
               {
@@ -1744,6 +2025,17 @@
               }
             ],
             "title": "Business Code Writes"
+          },
+          "command_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Key"
           },
           "counts_against_fix_limit": {
             "anyOf": [
@@ -1866,6 +2158,39 @@
             ],
             "title": "Hard Limit Usd"
           },
+          "interrupted_ac_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interrupted Ac Id"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "locked_by_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By Hint"
+          },
           "login_url": {
             "anyOf": [
               {
@@ -1876,6 +2201,17 @@
               }
             ],
             "title": "Login Url"
+          },
+          "mcp_fallback_hint": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Fallback Hint"
           },
           "missing_items": {
             "items": {
@@ -1895,6 +2231,17 @@
             ],
             "title": "Model Id"
           },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
           "oidc_login_url": {
             "anyOf": [
               {
@@ -1905,6 +2252,28 @@
               }
             ],
             "title": "Oidc Login Url"
+          },
+          "outbox_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outbox Status"
+          },
+          "profile_policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Policy"
           },
           "projected_next_usd": {
             "anyOf": [
@@ -1927,6 +2296,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "requested_runner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Runner"
           },
           "retry_after_seconds": {
             "anyOf": [
@@ -1972,6 +2352,28 @@
             ],
             "title": "Run Id"
           },
+          "runner_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner Mode"
+          },
+          "safe_stop_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safe Stop Available"
+          },
           "scope_id": {
             "anyOf": [
               {
@@ -2016,6 +2418,28 @@
             ],
             "title": "Spent Usd"
           },
+          "task_queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Queue"
+          },
+          "task_space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Space Name"
+          },
           "trigger_stage": {
             "anyOf": [
               {
@@ -2057,6 +2481,13 @@
         "title": "Details",
         "type": "object"
       },
+      "DispatchMode": {
+        "enum": [
+          "LOCAL_TICK",
+          "TEMPORAL"
+        ],
+        "type": "string"
+      },
       "DraftResult": {
         "properties": {
           "missing_admission_items": {
@@ -2095,6 +2526,64 @@
           "missing_admission_items"
         ],
         "title": "DraftResult",
+        "type": "object"
+      },
+      "DrainExecutionNodeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "DRAIN",
+              "RESUME"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "DrainExecutionNodeRequest",
+        "type": "object"
+      },
+      "DrainExecutionNodeResponse": {
+        "properties": {
+          "active_runs": {
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ONLINE",
+              "DRAINING",
+              "OFFLINE"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "status",
+          "active_runs",
+          "operation_id"
+        ],
+        "title": "DrainExecutionNodeResponse",
         "type": "object"
       },
       "Duplicate": {
@@ -2242,6 +2731,9 @@
               "READ_ONLY_MILESTONE_V2_1",
               "AI_PROVIDER_RATE_LIMITED",
               "AI_PROVIDER_UNAVAILABLE",
+              "EXECUTION_NODE_OFFLINE",
+              "TEMPORAL_DISPATCH_FAILED",
+              "EGO_LITE_UNAVAILABLE",
               "STALE_STATE_VERSION",
               "STALE_TODO_VERSION",
               "IDEMPOTENCY_PAYLOAD_MISMATCH",
@@ -2255,6 +2747,9 @@
               "PREVIOUS_MR_EXTERNAL_COMMITS",
               "PREVIOUS_MR_STATE_UNKNOWN",
               "AI_FENCE_REJECTED",
+              "EXECUTION_NODE_DRAINING",
+              "EGO_LITE_USER_TAKEOVER",
+              "EGO_LITE_PROFILE_LOCKED",
               "ADMISSION_BLOCKED",
               "MANDATORY_CHECK_LOCKED",
               "WRITE_GRANT_MISSING",
@@ -2270,6 +2765,7 @@
               "UNMERGED_MR_DEPENDENCY_REQUIRED",
               "AI_OUTPUT_SCHEMA_INVALID",
               "AI_BUDGET_HARD_LIMIT_EXCEEDED",
+              "BROWSER_RUNNER_NOT_ALLOWED",
               "SOFT_BUDGET_APPROVAL_REQUIRED",
               "INTERNAL_ERROR"
             ],
@@ -2471,6 +2967,14 @@
         "title": "ExecutionControl",
         "type": "object"
       },
+      "ExecutionNodeStatus": {
+        "enum": [
+          "ONLINE",
+          "DRAINING",
+          "OFFLINE"
+        ],
+        "type": "string"
+      },
       "ExecutionNodeSummary": {
         "properties": {
           "active_runs": {
@@ -2548,6 +3052,101 @@
           "last_heartbeat_at"
         ],
         "title": "ExecutionNodeSummary",
+        "type": "object"
+      },
+      "ExecutionNodeUpdated": {
+        "properties": {
+          "browser_runner_mode": {
+            "enum": [
+              "playwright_chromium",
+              "ego_lite",
+              "deterministic_stub"
+            ],
+            "title": "Browser Runner Mode",
+            "type": "string"
+          },
+          "dispatch_mode": {
+            "enum": [
+              "LOCAL_TICK",
+              "TEMPORAL"
+            ],
+            "title": "Dispatch Mode",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_status": {
+            "enum": [
+              "ONLINE",
+              "DRAINING",
+              "OFFLINE"
+            ],
+            "title": "Node Status",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state_version": {
+            "title": "State Version",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "run_id",
+          "node_id",
+          "node_status",
+          "dispatch_mode",
+          "browser_runner_mode",
+          "phase",
+          "state_version"
+        ],
+        "title": "ExecutionNodeUpdated",
+        "type": "object"
+      },
+      "ExecutionNodesSummaryStats": {
+        "properties": {
+          "draining": {
+            "title": "Draining",
+            "type": "integer"
+          },
+          "offline": {
+            "title": "Offline",
+            "type": "integer"
+          },
+          "online": {
+            "title": "Online",
+            "type": "integer"
+          },
+          "total_slots": {
+            "title": "Total Slots",
+            "type": "integer"
+          },
+          "used_slots": {
+            "title": "Used Slots",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "online",
+          "draining",
+          "offline",
+          "total_slots",
+          "used_slots"
+        ],
+        "title": "ExecutionNodesSummaryStats",
         "type": "object"
       },
       "ExecutionResult": {
@@ -2643,6 +3242,37 @@
             "title": "Available Actions",
             "type": "array"
           },
+          "browser_profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Profile Policy"
+          },
+          "browser_runner_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playwright_chromium",
+                  "ego_lite",
+                  "deterministic_stub"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Runner Mode"
+          },
           "confirmed_repos": {
             "default": [],
             "items": {
@@ -2712,6 +3342,26 @@
               }
             ]
           },
+          "last_browser_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserExecutionError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_node_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeExecutionError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "model_id": {
             "anyOf": [
               {
@@ -2723,6 +3373,17 @@
             ],
             "title": "Model Id"
           },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
           "node_online": {
             "anyOf": [
               {
@@ -2733,6 +3394,22 @@
               }
             ],
             "title": "Node Online"
+          },
+          "node_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ONLINE",
+                  "DRAINING",
+                  "OFFLINE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Status"
           },
           "optional_checks": {
             "additionalProperties": {
@@ -2795,6 +3472,16 @@
           "state_version": {
             "title": "State Version",
             "type": "integer"
+          },
+          "temporal_dispatch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemporalDispatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "token_usage": {
             "anyOf": [
@@ -3166,6 +3853,80 @@
           "external_mcp_required"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "Heartbeat": {
+        "additionalProperties": false,
+        "properties": {
+          "active_lease_ids": {
+            "items": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Active Lease Ids",
+            "type": "array"
+          },
+          "active_runs": {
+            "maximum": 256.0,
+            "minimum": 0.0,
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "browser_runners": {
+            "items": {
+              "enum": [
+                "playwright_chromium",
+                "ego_lite",
+                "deterministic_stub"
+              ],
+              "type": "string"
+            },
+            "title": "Browser Runners",
+            "type": "array"
+          },
+          "docker_ready": {
+            "title": "Docker Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "active_runs",
+          "docker_ready",
+          "browser_runners",
+          "active_lease_ids"
+        ],
+        "title": "Heartbeat",
+        "type": "object"
+      },
+      "HeartbeatAck": {
+        "properties": {
+          "desired_status": {
+            "enum": [
+              "ONLINE",
+              "DRAINING"
+            ],
+            "title": "Desired Status",
+            "type": "string"
+          },
+          "expired_lease_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expired Lease Ids",
+            "type": "array"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "desired_status",
+          "expired_lease_ids"
+        ],
+        "title": "HeartbeatAck",
         "type": "object"
       },
       "Impact": {
@@ -4039,6 +4800,127 @@
         "title": "Node",
         "type": "object"
       },
+      "NodeDeploymentMode": {
+        "enum": [
+          "LOCAL_ISOLATED",
+          "REMOTE_NODE"
+        ],
+        "type": "string"
+      },
+      "NodeExecutionError": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "counts_against_fix_limit": {
+            "const": false,
+            "title": "Counts Against Fix Limit",
+            "type": "boolean"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "retryable",
+          "counts_against_fix_limit"
+        ],
+        "title": "NodeExecutionError",
+        "type": "object"
+      },
+      "NodeHeartbeat": {
+        "additionalProperties": false,
+        "properties": {
+          "active_lease_ids": {
+            "items": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Active Lease Ids",
+            "type": "array"
+          },
+          "active_runs": {
+            "maximum": 256.0,
+            "minimum": 0.0,
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "browser_runners": {
+            "items": {
+              "enum": [
+                "playwright_chromium",
+                "ego_lite",
+                "deterministic_stub"
+              ],
+              "type": "string"
+            },
+            "title": "Browser Runners",
+            "type": "array"
+          },
+          "docker_ready": {
+            "title": "Docker Ready",
+            "type": "boolean"
+          },
+          "node_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active_runs",
+          "docker_ready",
+          "browser_runners",
+          "active_lease_ids",
+          "node_id"
+        ],
+        "title": "NodeHeartbeat",
+        "type": "object"
+      },
       "Objection": {
         "additionalProperties": false,
         "properties": {
@@ -4366,6 +5248,37 @@
               }
             ],
             "title": "Acceptance Criteria"
+          },
+          "browser_profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Profile Policy"
+          },
+          "browser_runner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playwright_chromium",
+                  "ego_lite",
+                  "deterministic_stub"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Runner"
           },
           "expected_state_version": {
             "maximum": 2147483647.0,
@@ -5383,6 +6296,114 @@
           "operation_id"
         ],
         "title": "RefreshResult",
+        "type": "object"
+      },
+      "Register": {
+        "additionalProperties": false,
+        "properties": {
+          "browser_runners": {
+            "items": {
+              "enum": [
+                "playwright_chromium",
+                "ego_lite",
+                "deterministic_stub"
+              ],
+              "type": "string"
+            },
+            "title": "Browser Runners",
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "deployment_mode": {
+            "enum": [
+              "LOCAL_ISOLATED",
+              "REMOTE_NODE"
+            ],
+            "title": "Deployment Mode",
+            "type": "string"
+          },
+          "docker_ready": {
+            "title": "Docker Ready",
+            "type": "boolean"
+          },
+          "max_concurrency": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 256.0,
+            "minimum": 0.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "node_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "preview_proxy_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Proxy Endpoint"
+          },
+          "temporal_task_queue": {
+            "title": "Temporal Task Queue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "deployment_mode",
+          "temporal_task_queue",
+          "capabilities",
+          "browser_runners",
+          "max_concurrency",
+          "docker_ready"
+        ],
+        "title": "Register",
+        "type": "object"
+      },
+      "Registration": {
+        "properties": {
+          "heartbeat_interval_seconds": {
+            "title": "Heartbeat Interval Seconds",
+            "type": "integer"
+          },
+          "lease_ttl_seconds": {
+            "title": "Lease Ttl Seconds",
+            "type": "integer"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ONLINE",
+              "DRAINING",
+              "OFFLINE"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "status",
+          "heartbeat_interval_seconds",
+          "lease_ttl_seconds"
+        ],
+        "title": "Registration",
         "type": "object"
       },
       "Rejection": {
@@ -6497,6 +7518,37 @@
             "title": "Acceptance Criteria",
             "type": "array"
           },
+          "browser_profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Profile Policy"
+          },
+          "browser_runner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playwright_chromium",
+                  "ego_lite",
+                  "deterministic_stub"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Runner"
+          },
           "change_reason": {
             "anyOf": [
               {
@@ -6654,6 +7706,16 @@
             "title": "Ac Results",
             "type": "array"
           },
+          "browser_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserRunEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "counts_against_fix_limit": {
             "title": "Counts Against Fix Limit",
             "type": "boolean"
@@ -6667,6 +7729,17 @@
             "default": 1,
             "title": "Env Retry Limit",
             "type": "integer"
+          },
+          "executed_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Node Id"
           },
           "lease_id": {
             "title": "Lease Id",
@@ -7656,6 +8729,37 @@
             "title": "Acceptance Criteria",
             "type": "array"
           },
+          "browser_profile_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ISOLATED_EPHEMERAL",
+                  "NAMED_TEST_PROFILE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Profile Policy"
+          },
+          "browser_runner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playwright_chromium",
+                  "ego_lite",
+                  "deterministic_stub"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Runner"
+          },
           "change_reason": {
             "anyOf": [
               {
@@ -7798,6 +8902,91 @@
           "tasks"
         ],
         "title": "Tasks",
+        "type": "object"
+      },
+      "TemporalDispatchRef": {
+        "properties": {
+          "dispatch_mode": {
+            "enum": [
+              "LOCAL_TICK",
+              "TEMPORAL"
+            ],
+            "title": "Dispatch Mode",
+            "type": "string"
+          },
+          "last_dispatched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Dispatched At"
+          },
+          "namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Namespace"
+          },
+          "outbox_status": {
+            "enum": [
+              "PENDING",
+              "DISPATCHING",
+              "ACKED",
+              "RECONCILING",
+              "FAILED"
+            ],
+            "title": "Outbox Status",
+            "type": "string"
+          },
+          "task_queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Queue"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          },
+          "workflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Run Id"
+          }
+        },
+        "required": [
+          "dispatch_mode",
+          "outbox_status"
+        ],
+        "title": "TemporalDispatchRef",
         "type": "object"
       },
       "Terminate": {
@@ -8908,6 +10097,12 @@
         "name": "orchestrail_session",
         "type": "apiKey"
       },
+      "NodeSignature": {
+        "description": "Per-node HMAC over method, node id, path, Unix seconds, nonce and body. Requires X-Node-Id, X-Node-Time, X-Node-Nonce.",
+        "in": "header",
+        "name": "X-Node-Signature",
+        "type": "apiKey"
+      },
       "SandboxActor": {
         "description": "仅 dev/test 且显式开启沙箱认证",
         "in": "header",
@@ -8995,7 +10190,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9005,7 +10200,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -9116,7 +10311,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9126,7 +10321,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -9233,7 +10428,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9243,7 +10438,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -9469,7 +10664,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9479,7 +10674,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -9589,7 +10784,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9599,7 +10794,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -9709,7 +10904,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9719,7 +10914,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -9751,6 +10946,242 @@
           }
         ],
         "summary": "Halt"
+      }
+    },
+    "/v2/admin/execution-nodes": {
+      "get": {
+        "operationId": "nodes_v2_admin_execution_nodes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExecutionNodesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Nodes"
+      }
+    },
+    "/v2/admin/execution-nodes/{node_id}/drain": {
+      "post": {
+        "operationId": "drain_v2_admin_execution_nodes__node_id__drain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrainExecutionNodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrainExecutionNodeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Drain"
       }
     },
     "/v2/admin/infra-readiness": {
@@ -9865,7 +11296,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9875,7 +11306,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -9966,7 +11397,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -9976,7 +11407,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -10038,7 +11469,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -10048,7 +11479,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -10154,7 +11585,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -10258,7 +11689,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -10268,7 +11699,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -10388,7 +11819,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -10474,7 +11905,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -10484,7 +11915,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -10616,7 +12047,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -10638,6 +12069,403 @@
           }
         ],
         "summary": "Inbox"
+      }
+    },
+    "/v2/internal/nodes/heartbeat": {
+      "post": {
+        "operationId": "heartbeat_v2_internal_nodes_heartbeat_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Node-Id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Time",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeHeartbeat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "NodeSignature": []
+          }
+        ],
+        "summary": "Heartbeat"
+      }
+    },
+    "/v2/internal/nodes/register": {
+      "post": {
+        "operationId": "register_v2_internal_nodes_register_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Node-Id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Time",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Register"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "NodeSignature": []
+          }
+        ],
+        "summary": "Register"
+      }
+    },
+    "/v2/internal/nodes/{node_id}/heartbeat": {
+      "post": {
+        "operationId": "beat_v2_internal_nodes__node_id__heartbeat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Time",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Heartbeat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "NodeSignature": []
+          }
+        ],
+        "summary": "Beat"
       }
     },
     "/v2/me": {
@@ -10749,7 +12577,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -10759,7 +12587,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -10881,7 +12709,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -10891,7 +12719,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -10988,7 +12816,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -11068,7 +12896,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -11078,7 +12906,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -11221,7 +13049,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -11231,7 +13059,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -11353,7 +13181,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -11363,7 +13191,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -11522,7 +13350,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -11620,7 +13448,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -11630,7 +13458,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -11743,7 +13571,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -11853,7 +13681,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -11863,7 +13691,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -11985,7 +13813,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -11995,7 +13823,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12095,7 +13923,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12105,7 +13933,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12227,7 +14055,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12237,7 +14065,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12369,7 +14197,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12379,7 +14207,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12501,7 +14329,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12511,7 +14339,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12645,7 +14473,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12655,7 +14483,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12801,7 +14629,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12811,7 +14639,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -12945,7 +14773,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -12955,7 +14783,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -13089,7 +14917,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -13099,7 +14927,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -13221,7 +15049,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -13231,7 +15059,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -13351,7 +15179,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -13383,6 +15211,9 @@
           "delivery_repo_updated": {
             "$ref": "#/components/schemas/RepoNotification"
           },
+          "execution_node_updated": {
+            "$ref": "#/components/schemas/ExecutionNodeUpdated"
+          },
           "permission_invalidated": {
             "$ref": "#/components/schemas/PermissionInvalidatedData"
           },
@@ -13409,6 +15240,16 @@
               "pattern": "^[^\\x00]+$",
               "title": "Task Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "raise_on_block",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Raise On Block",
+              "type": "boolean"
             }
           }
         ],
@@ -13461,7 +15302,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -13471,7 +15312,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -13492,6 +15333,16 @@
               }
             },
             "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
           }
         },
         "security": [
@@ -13593,7 +15444,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -13603,7 +15454,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -13725,7 +15576,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -13735,7 +15586,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -13857,7 +15708,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -13867,7 +15718,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14001,7 +15852,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14011,7 +15862,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14133,7 +15984,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14143,7 +15994,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14273,7 +16124,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14283,7 +16134,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14304,6 +16155,16 @@
               }
             },
             "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
           }
         },
         "security": [
@@ -14417,7 +16278,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14427,7 +16288,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14561,7 +16422,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14571,7 +16432,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14693,7 +16554,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14703,7 +16564,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14825,7 +16686,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14835,7 +16696,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -14935,7 +16796,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -14945,7 +16806,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15049,7 +16910,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -15059,7 +16920,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15193,7 +17054,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -15203,7 +17064,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15325,7 +17186,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -15335,7 +17196,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15356,6 +17217,16 @@
               }
             },
             "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
           }
         },
         "security": [
@@ -15469,7 +17340,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -15479,7 +17350,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15605,7 +17476,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -15615,7 +17486,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15715,7 +17586,7 @@
                 }
               }
             },
-            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED"
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
           },
           "422": {
             "content": {
@@ -15725,7 +17596,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "428": {
             "content": {
@@ -15845,7 +17716,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
           },
           "500": {
             "content": {
@@ -15913,7 +17784,10 @@
       "PARTIAL_DELIVERY_UNRECONCILED",
       "PREVIOUS_MR_EXTERNAL_COMMITS",
       "PREVIOUS_MR_STATE_UNKNOWN",
-      "AI_FENCE_REJECTED"
+      "AI_FENCE_REJECTED",
+      "EXECUTION_NODE_DRAINING",
+      "EGO_LITE_USER_TAKEOVER",
+      "EGO_LITE_PROFILE_LOCKED"
     ],
     "422": [
       "ADMISSION_BLOCKED",
@@ -15930,7 +17804,8 @@
       "SNAPSHOT_RESTORE_UNAVAILABLE",
       "UNMERGED_MR_DEPENDENCY_REQUIRED",
       "AI_OUTPUT_SCHEMA_INVALID",
-      "AI_BUDGET_HARD_LIMIT_EXCEEDED"
+      "AI_BUDGET_HARD_LIMIT_EXCEEDED",
+      "BROWSER_RUNNER_NOT_ALLOWED"
     ],
     "428": [
       "SOFT_BUDGET_APPROVAL_REQUIRED"
@@ -15942,8 +17817,23 @@
       "INTERNAL_ERROR"
     ],
     "503": [
-      "AI_PROVIDER_UNAVAILABLE"
+      "AI_PROVIDER_UNAVAILABLE",
+      "EXECUTION_NODE_OFFLINE",
+      "TEMPORAL_DISPATCH_FAILED",
+      "EGO_LITE_UNAVAILABLE"
     ]
+  },
+  "x-execution-node-egolite": {
+    "cursor": "Ignore node-* for Last-Event-ID. Refresh the authorized execution snapshot.",
+    "dispatch": [
+      "LOCAL_TICK",
+      "TEMPORAL"
+    ],
+    "errors": "Async blocks appear in last_node_error or last_browser_error. GET execution?raise_on_block=true returns the HTTP error envelope.",
+    "heartbeat_seconds": 15,
+    "offline_seconds": 90,
+    "profile": "ISOLATED_EPHEMERAL",
+    "retry": "Owner operations RETRY only for Ego Lite. Temporal delivery is reconciled by command_key."
   },
   "x-wave2": {
     "actions": {
