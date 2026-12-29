@@ -175,7 +175,7 @@ def exercise(root, stack):
     s.provision()
     s.configure("api")
     from orchestrail_v2.api.app import app
-    from orchestrail_v2.api import engine
+    from orchestrail_v2.api import engine, lab
     from orchestrail_v2.persistence import models as m
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
@@ -184,6 +184,27 @@ def exercise(root, stack):
         create_engine(s.database("worker")),
         expire_on_commit=False,
         info={"pilot": None},
+    )
+    from unittest.mock import patch
+    from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
+
+    check(app.state.pilot is None)
+    git = lab.git
+    remote_attempts = []
+
+    def local_only(path, *args):
+        if args[0] in ("push", "pull", "clone", "fetch", "ls-remote") or (
+            args[0] == "remote" and len(args) > 1
+        ):
+            remote_attempts.append(True)
+            raise AssertionError
+        return git(path, *args)
+
+    stack.enter_context(patch.object(lab, "git", local_only))
+    live_gitlab = stack.enter_context(
+        patch.object(
+            BuiltinGitLabDeliveryService, "__init__", side_effect=AssertionError
+        )
     )
     demo = LocalDemo()
     native = eng.provider
@@ -315,8 +336,74 @@ def exercise(root, stack):
             == data["reviews"][-1]["reviewed_commits_map"]
             == data["commits"]
         )
-        check(not db.scalar(select(m.DeliveryRow.id)))
-        print("review_matches_and_no_delivery", True, flush=True)
+        delivery = db.scalars(select(m.DeliveryRow)).one()
+        check(
+            delivery.mode == "SIMULATION"
+            and delivery.real_remote_writes == 0
+            and not delivery.can_enter_acceptance
+            and not db.scalar(
+                select(m.DecisionRow.id).where(
+                    m.DecisionRow.decision_type.in_(
+                        (
+                            "ACCEPTANCE_DECIDE",
+                            "OWNER_ACCEPTANCE",
+                            "DELIVERY_CONFIRM_REAL",
+                        )
+                    )
+                )
+            )
+        )
+        repos = db.scalars(select(m.DeliveryRepoRow)).all()
+        check(len(repos) == 2 and {row.repo_key for row in repos} == set(lab.FILES))
+        for row in repos:
+            tree = lab.tree(delivery.run_id, row.repo_key)
+            check(
+                row.delivery_id == delivery.id
+                and row.repo_status == "SIMULATED"
+                and row.merge_state == "SIMULATED_NO_MR"
+                and not (row.mr_ref or row.mr_url or row.verified_mr_ref)
+                and row.tested_commit
+                == data["commits"][row.repo_key]
+                == lab.git(tree, "rev-parse", "HEAD")
+                and row.target_head == lab.git(tree, "rev-parse", "main")
+                and not lab.git(tree, "remote")
+                and not lab.git(tree, "branch", "--list", "simulation")
+            )
+            attempts = db.scalars(
+                select(m.DeliveryAttemptRow).filter_by(delivery_repo_id=row.id)
+            ).all()
+            check(
+                len(attempts) == 2
+                and {a.effect_type for a in attempts} == {"PUSH", "MR"}
+            )
+            for attempt in attempts:
+                observation = db.scalars(
+                    select(m.DeliveryObservationRow).filter_by(attempt_id=attempt.id)
+                ).one()
+                check(
+                    attempt.attempt_status == "SIMULATED"
+                    and observation.remote_ref == "SIMULATION"
+                    and observation.merge_state == "SIMULATED_NO_MR"
+                )
+        check(not remote_attempts and not live_gitlab.called)
+        print(
+            "preview_before_after_simulation_match",
+            True,
+            "actual_acceptance",
+            False,
+            flush=True,
+        )
+        print(
+            "repos",
+            len(repos),
+            "real_remote_writes",
+            delivery.real_remote_writes,
+            "git_remote_attempts",
+            len(remote_attempts),
+            "live_clients",
+            live_gitlab.call_count,
+            flush=True,
+        )
     factory.kw["bind"].dispose()
 
 

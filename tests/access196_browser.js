@@ -61,6 +61,39 @@ try {
   const page=await fetch(preview)
   must(page.ok && page.headers.get('content-security-policy').includes("sandbox") && (await page.text()).includes('paid'))
   must((await (await fetch(preview+'api/order')).json()).status==='paid')
+  step='BOUND_VERSIONS'
+  const round=report.rounds.at(-1), tested=round.tested_commits_map
+  must(report.preview_lease.status==='ACTIVE' && /^\/preview\/[a-f0-9]{32}\/$/.test(preview))
+  must(preview==='/preview/'+round.lease_id+'/' && report.preview_lease.tested_commits_hash===round.tested_commits_hash)
+  must((await fetch(preview+'unknown')).status===404)
+  const review=(await request(task+'/reviews'))[0]
+  must(review.verdict==='PASS' && review.role_profile==='INDEPENDENT_REVIEWER' &&
+       review.heterogeneous_model===false && review.covers_manual_changes)
+  const keys=['order-api','shop-web']
+  must(Object.keys(tested).sort().join()===keys.join() &&
+       keys.every(k=>tested[k] && tested[k]===review.reviewed_commits_map[k]))
+  step='PREFLIGHT'
+  const pre=await request(task+'/delivery-preflight',{expected_state_version:end.state_version})
+  must(pre.ready && pre.delivery_mode==='SIMULATION' && pre.decision_id && pre.binding_hash &&
+       pre.checks_summary.automated_test==='PASS' && pre.checks_summary.independent_review==='PASS')
+  step='SIMULATE'
+  const result=await request(task+'/deliveries/simulate',{
+    expected_state_version:pre.state_version,decision_id:pre.decision_id,
+    preflight_id:pre.preflight_id,binding_hash:pre.binding_hash})
+  must(result.mode==='SIMULATION' && result.real_remote_writes===0 &&
+       result.can_enter_acceptance===false && result.counts_as_success===false)
+  must(result.repositories.map(r=>r.repo_key).sort().join()===keys.join() &&
+       result.repositories.every(r=>r.tested_commit===tested[r.repo_key] &&
+         r.status==='SIMULATED' && r.real_remote_writes===0 && r.mr_ref===null && r.mr_url===null))
+  step='TERMINAL'
+  const terminal=(await request(task)).execution_control.terminal_closure
+  must(terminal.kind==='SIMULATED' && terminal.counts_as_success===false)
+  const refused=await request(task+'/acceptance-workspace',null,422)
+  must(refused.error.code==='ACCEPTANCE_MR_NOT_VERIFIED')
+  step='TERMINAL_PREVIEW'
+  const after=(await request(task+'/test-reports')).preview_lease
+  must(after.preview_path===preview && after.status==='ACTIVE')
+  must((await fetch(preview)).ok && (await (await fetch(preview+'api/order')).json()).status==='paid')
   step='NATIVE_BLOCK'
   const blocked=await request('tasks',{project_id:'mall-core',title:'Authorization check',goal:'fixture'},201)
   const path='tasks/'+blocked.task_id
