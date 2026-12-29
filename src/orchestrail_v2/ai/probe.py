@@ -12,7 +12,12 @@ def probe():
     if not all(m for _, m in profiles):
         raise KeyError
     if ("cli_agent", MODEL) in profiles:
-        return False  # No attested read-only auth and tool isolation.
+        from .drivers.engineer import ready
+
+        if not ready():
+            return False
+        profiles = [pair for pair in profiles if pair != ("cli_agent", MODEL)]
+        modes = {k for k, _ in profiles}
     if "openai_compat" in modes:
         with httpx.Client(**gateway(), timeout=5) as client:
             response = client.get("models")

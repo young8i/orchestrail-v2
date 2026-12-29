@@ -208,9 +208,9 @@ class OpenAICompatExecutor:
 
 class CliAgentExecutor(OpenAICompatExecutor):
     def request(self, payload):
-        from .engineer import MODEL
+        from . import engineer
 
-        if self.model == MODEL or payload.get("model") == MODEL:
-            # Never route this reserved alias through an arbitrary CLI or a shell.
-            raise Failure(UNAVAILABLE, reason="ENGINEER_ISOLATION_UNVERIFIED")
+        if self.model == engineer.MODEL or payload.get("model") == engineer.MODEL:
+            self.sent = False
+            return engineer.request(self, payload)
         return cli(json.dumps(payload).encode(), self.timeout, self.valid)

@@ -28,7 +28,7 @@ def check(value):
         raise HTTPException(400, "invalid_request")
 
 
-def create(client_secret, device_key, *, registration=None):
+def create(client_secret, device_key, *, registration=None, device=None):
     issuer, client, callback, subject, org, role = registration or (
         ISSUER,
         CLIENT,
@@ -77,7 +77,7 @@ def create(client_secret, device_key, *, registration=None):
             {
                 "Cache-Control": "no-store",
                 "Referrer-Policy": "no-referrer",
-                "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+                "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             }
         )
         return result
@@ -86,7 +86,7 @@ def create(client_secret, device_key, *, registration=None):
     async def discovery():
         return dict(
             issuer=issuer,
-            authorization_endpoint=issuer + "/authorize",
+            authorization_endpoint=(device.origin + "/device" if device else issuer) + "/authorize",
             token_endpoint=issuer + "/token",
             jwks_uri=issuer + "/keys",
             response_types_supported=["code"],
@@ -133,15 +133,15 @@ def create(client_secret, device_key, *, registration=None):
         )
         check(re.fullmatch(r"[A-Za-z0-9_-]{43}", q["code_challenge"]))
         challenge = store(waiting, dict(q), 180)
+        if device:
+            return device.begin(challenge, request)
         return HTMLResponse(f"""<!doctype html><meta charset=utf-8><title>mn01 试点登记</title>
         <h2>本人登记与登录</h2><p>仅限本机 · mall-core · {label}</p>
         <p>请核对身份。继续将使用 macOS 本机身份验证，不会批准交付。</p>
         <a href="/presence/{challenge}">验证本人并登录</a><p>此请求 3 分钟有效。过期后请重新打开试点窗口。</p>""")
 
-    @app.post("/presence/{challenge}")
-    async def presence(challenge: str, request: Request):
+    def verify(challenge, supplied):
         check(re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge))
-        supplied = request.headers.get("X-Mn01-Presence", "")
         try:
             public = ec.EllipticCurvePublicKey.from_encoded_point(
                 ec.SECP256R1(), device_key.read_bytes()
@@ -158,6 +158,13 @@ def create(client_secret, device_key, *, registration=None):
         return RedirectResponse(
             callback + "?" + urlencode(dict(code=code, state=q["state"])), 303
         )
+
+    if device:
+        device.install(app, verify)
+    else:
+        @app.post("/presence/{challenge}")
+        async def presence(challenge: str, request: Request):
+            return verify(challenge, request.headers.get("X-Mn01-Presence", ""))
 
     @app.post("/token")
     async def token(request: Request):

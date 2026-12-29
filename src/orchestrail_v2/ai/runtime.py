@@ -237,8 +237,6 @@ def execute(factory, j):
                 raise Failure(FENCE)
             if not j.model or j.driver not in MODES or start >= end:
                 raise Failure(UNAVAILABLE)
-            if j.model == ENGINEER_MODEL:
-                raise Failure(UNAVAILABLE)
             if j.driver == "deterministic":
                 driver = DeterministicExecutor()
             else:
@@ -263,6 +261,8 @@ def execute(factory, j):
             error = Failure(UNAVAILABLE, reason="TIMEOUT")
         except Exception:
             error = Failure(UNAVAILABLE)
+        if j.model == ENGINEER_MODEL:
+            called = bool(getattr(driver, "sent", False))
         code = error.code if error else None
         delay = max(error.delay, 0.1 * 2**n) if error else 0
         retry = (
