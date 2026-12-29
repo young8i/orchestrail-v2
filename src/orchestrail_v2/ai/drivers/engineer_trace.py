@@ -50,6 +50,7 @@ class Trace:
     rows: list = field(default_factory=list)
     gate: Counter = field(default_factory=Counter)
     events: Counter = field(default_factory=Counter)
+    protocol: dict = field(default_factory=dict)
 
     def count(self, key):
         if key in _GATE:

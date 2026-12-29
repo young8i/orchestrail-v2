@@ -19,9 +19,14 @@ def event(kind, **values):
 
 
 def wire(*rows, pretty=False):
-    return ("\n" if not pretty else "\n\n").join(
-        json.dumps(row, ensure_ascii=False, indent=2 if pretty else None) for row in rows
-    ).encode()
+    return (
+        ("\n" if not pretty else "\n\n")
+        .join(
+            json.dumps(row, ensure_ascii=False, indent=2 if pretty else None)
+            for row in rows
+        )
+        .encode()
+    )
 
 
 def rows(text='{"plan_summary":"ok"}'):
@@ -44,7 +49,17 @@ def test_decode_chunks_accepts_pretty_values_ansi_and_edge_prompts():
         diagnostics=diagnostics,
     )
     assert result["output"] == {"plan_summary": "ok"}
-    assert diagnostics == {
+    assert {
+        k: diagnostics[k]
+        for k in (
+            "ansi_sequences",
+            "values",
+            "prefix_non_json",
+            "suffix_non_json",
+            "non_json_class",
+            "failure",
+        )
+    } == {
         "ansi_sequences": 2,
         "values": 3,
         "prefix_non_json": True,
@@ -93,7 +108,9 @@ def test_decode_stream_accepts_fifty_ndjson_events():
 def test_decode_stream_rejects_help_auth_error_and_plain_text(prefix, failure):
     diagnostics = {}
     with pytest.raises(ValueError):
-        engineer.decode_stream((prefix + "SECRET_DO_NOT_PERSIST").encode(), diagnostics=diagnostics)
+        engineer.decode_stream(
+            (prefix + "SECRET_DO_NOT_PERSIST").encode(), diagnostics=diagnostics
+        )
     assert diagnostics["failure"] == failure
     assert "SECRET_DO_NOT_PERSIST" not in repr(diagnostics)
 
@@ -112,7 +129,9 @@ def test_decode_stream_rejects_truncated_conflict_and_plan_object():
 
     diagnostics = {}
     with pytest.raises(ValueError):
-        engineer.decode_stream(b'{"plan_summary":"not an event"}', diagnostics=diagnostics)
+        engineer.decode_stream(
+            b'{"plan_summary":"not an event"}', diagnostics=diagnostics
+        )
     assert diagnostics["failure"] == "EVENTS"
 
 
@@ -124,7 +143,7 @@ def test_decode_stream_rejects_ansi_truncation_and_unframed_json():
 
     diagnostics = {}
     with pytest.raises(ValueError):
-        engineer.decode_stream(b"notice {\"type\":\"text\"}", diagnostics=diagnostics)
+        engineer.decode_stream(b'notice {"type":"text"}', diagnostics=diagnostics)
     assert diagnostics["failure"] == "NON_JSON"
 
 

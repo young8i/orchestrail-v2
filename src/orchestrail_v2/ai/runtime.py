@@ -260,7 +260,14 @@ def execute(factory, j):
             raw = method(j.context)
             try:
                 with engineer_trace.stage("SCHEMA"):
-                    output = validate(j.profile, j.context, raw)
+                    diagnostics = getattr(driver, "diagnostics", None)
+                    output = validate(j.profile, j.context, raw, diagnostics=diagnostics)
+                    if hasattr(driver, "check_proposal"):
+                        if diagnostics is not None:
+                            diagnostics.update(business_valid=False, failure="BUSINESS_VALIDATION")
+                        driver.check_proposal(j.context, output)
+                        if diagnostics is not None:
+                            diagnostics.update(business_valid=True, failure="NONE")
             except Exception:
                 raise Failure(INVALID) from None
             if time.monotonic() > end:

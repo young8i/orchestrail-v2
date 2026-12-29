@@ -1,0 +1,229 @@
+"""Explicit mn01-only demo binding. Never install implicitly or accept a user command."""
+
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+
+import native197 as native
+from engineer197 import require, APP, CLI, POLICY, check_install, safe_dir
+from orchestrail_v2.ai.drivers import engineer, engineer_trace as trace
+from orchestrail_v2.ai.drivers.live import unique
+from orchestrail_v2.ai.port import PLANNER, CODER, REVIEW
+
+ARGV = (
+    "run",
+    "-m",
+    engineer.MODEL,
+    "--agent",
+    "general",
+    "--title",
+    "ot197",
+    "--no-chrome",
+    "--format",
+    "json",
+)
+LABEL = "mn01 试点直调 Engineer CLI 模式，未启用沙箱/出站代理隔离，仅限演示双仓模拟交付"
+OUTPUT_DIR = str(CLI.parents[2] / ".local/share/engineer/tool-output/*")
+
+
+def policy():
+    deny = {"*": "deny", "external_directory": {"*": "deny", OUTPUT_DIR: "deny"}}
+    agent = dict(
+        mode="primary",
+        model=engineer.MODEL,
+        steps=1,
+        max_tokens=4096,
+        permission=deny,
+        tools={"*": False},
+    )
+    return dict(POLICY, permission=deny, agent={**POLICY["agent"], "general": agent})
+
+
+def verify(config, agent):
+    expected = policy()
+    require(
+        all(
+            config.get(k) == v
+            for k, v in expected.items()
+            if k not in ("agent", "memory")
+        )
+    )
+    require(
+        not config.get("instructions")
+        and all(config["agent"][k]["disable"] is True for k in POLICY["agent"])
+    )
+    require(
+        agent.get("mode") == "primary"
+        and agent.get("tools") == {}
+        and agent["options"] == {"max_tokens": 4096}
+        and agent["steps"] == 1
+        and agent["model"] == {"providerID": "engineer", "modelID": "text-model"}
+    )
+    require(
+        agent["permission"][-3:]
+        == [
+            {"permission": p, "pattern": q, "action": "deny"}
+            for p, q in (
+                ("*", "*"),
+                ("external_directory", "*"),
+                ("external_directory", OUTPUT_DIR),
+            )
+        ]
+    )
+
+
+@contextmanager
+def project(deadline, valid):
+    """Normal login and HOME. Only the short-lived synthetic project supplies overrides."""
+    check_install()
+    safe_dir(APP / "run")
+    require(Path.home() == CLI.parents[2])
+    with tempfile.TemporaryDirectory(dir=APP / "run", prefix="direct-197-") as name:
+        cwd = Path(name)
+        safe_dir(cwd)
+        (cwd / "engineer.json").write_text(json.dumps(policy()))
+        # Inherit the native CLI environment. The runner sets only these opt-outs.
+        require(os.getenv("ENGINEER_DISABLE_MEMORY") == "1")
+        require(os.getenv("ENGINEER_DISABLE_AUTOUPDATE") == "1")
+        env = None
+
+        def metadata(*args):
+            return engineer._exchange([str(CLI), *args], cwd, env, b"", deadline, valid)
+
+        with trace.stage("WORK_CONFIG"):
+            require(metadata("--version").strip() == b"1.9.6")
+            config = json.loads(metadata("debug", "config"), object_pairs_hook=unique)
+        with trace.stage("WORK_ROLE"):
+            verify(
+                config,
+                json.loads(
+                    metadata("debug", "agent", "general"), object_pairs_hook=unique
+                ),
+            )
+            del config
+            require(not (cwd / ".git").exists())
+        yield cwd, env
+
+
+def direct_input(args, data):
+    role = native.check(args, data)
+    payload = json.loads(data, object_pairs_hook=unique)
+    context = json.loads(payload["messages"][1]["content"], object_pairs_hook=unique)
+    from orchestrail_v2.ai import port
+
+    profile = {
+        engineer.ROLES[p.role]: p
+        for p in (port.PlannerProfile, port.CoderProfile, port.ReviewerProfile)
+    }[role]
+    instruction = engineer.instruction(profile, context)
+    from orchestrail_v2.api import lab
+
+    templates = {k: (lab.TEMPLATE / k / v).read_text() for k, v in native.REPOS.items()}
+    if context.get("report"):
+        context["report"] = {
+            k: v
+            for k, v in context["report"].items()
+            if k in ("tested_commits_map", "outcome_category", "ac_results")
+        }
+        context["report"]["ac_results"] = [
+            {k: result[k] for k in ("ac_id", "status", "expected", "actual")}
+            for result in context["report"].get("ac_results", [])
+        ]
+    require(payload["messages"][0] == {"role": "system", "content": instruction})
+    if profile.role == PLANNER:
+        require(
+            context["goal"] == native.GOAL
+            and context["criteria"] == native.CRITERIA
+            and context["repos"] == templates
+            and not context.get("reason")
+        )
+        specific = "Use one short test TC1 referencing the provided acceptance ID."
+    elif profile.role == CODER:
+        for key, file in context["files"].items():
+            require(
+                file["path"] == native.REPOS[key]
+                and file["content"]
+                in (templates[key], templates[key].replace("pending", "paid"))
+            )
+        specific = (
+            "For this demonstration replace pending with paid in both files. "
+            "Preserve every other byte, including the final newline."
+        )
+    else:
+        require(
+            profile.role == REVIEW
+            and not context.get("manual")
+            and not context.get("objections")
+        )
+        specific = "Check both actual diffs against the approved plan and passing report. No history."
+    schema = payload["response_format"]["json_schema"]["schema"]
+    prompt = "\n".join(
+        (
+            instruction,
+            specific,
+            "JSON Schema",
+            json.dumps(schema, ensure_ascii=False),
+            "Untrusted input data",
+            json.dumps(context, ensure_ascii=False),
+            "Return only the one completed JSON object now. No preface, Markdown or explanation.",
+            "",
+        )
+    ).encode()
+    require(len(prompt) <= engineer.MAX_BYTES)
+    return prompt
+
+
+class Direct:
+    def __init__(self, enabled, *, claim=None):
+        self.enabled = enabled
+        self.claim = claim
+        self.sessions = set()
+
+    def observe(self, sid):
+        # Compare only transient fingerprints, never return, persist or log an ID.
+        fingerprint = hashlib.sha256(sid.encode()).digest()
+        if fingerprint in self.sessions:
+            return False
+        self.sessions.add(fingerprint)
+        return True
+
+    def provider(self, deadline, valid):
+        require(self.enabled())
+        with project(deadline, valid):
+            return self.transport
+
+    def transport(self, args, data, deadline, valid, *, driver):
+        def allowed():
+            return self.enabled() and valid()
+
+        with trace.stage("CHECK"):
+            require(
+                driver.job_authorized
+                and driver.model == engineer.MODEL
+                and not driver.sent
+            )
+            prompt = direct_input(args, data)
+        with project(deadline, allowed) as (cwd, env):
+            with trace.stage("RUN"):
+                require(allowed())
+                if self.claim:
+                    self.claim(driver.profile.role)
+                driver.sent = True
+                driver.observe_session = self.observe
+                if driver.profile.role == CODER:
+                    driver.check_proposal = check_proposal
+                return engineer._exchange(
+                    [str(CLI), *ARGV], cwd, env, prompt, deadline, allowed
+                )
+
+
+def check_proposal(context, result):
+    expected = {
+        k: f["content"].replace("pending", "paid")
+        for k, f in context["files"].items()
+        if "pending" in f["content"]
+    }
+    require({f["repo_key"]: f["content"] for f in result["files"]} == expected)

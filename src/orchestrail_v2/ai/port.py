@@ -140,8 +140,12 @@ def strings(value):
             yield from strings(item)
 
 
-def validate(profile, c, raw):
+def validate(profile, c, raw, *, diagnostics=None):
+    if diagnostics is not None:
+        diagnostics.update(schema_valid=False, business_valid=False, failure="SCHEMA_MISMATCH")
     result = profile.schema.model_validate(raw).model_dump()
+    if diagnostics is not None:
+        diagnostics.update(schema_valid=True, failure="BUSINESS_VALIDATION")
     if clean(result) != result or any("\x00" in s for s in strings(result)):
         raise ValueError
     if any(re.search(r"(?im)^(?:diff --git |@@ -|-----BEGIN )", s) for s in strings(result)):
@@ -198,4 +202,6 @@ def validate(profile, c, raw):
             )
         ):
             raise ValueError
+    if diagnostics is not None:
+        diagnostics.update(business_valid=True, failure="NONE")
     return result
