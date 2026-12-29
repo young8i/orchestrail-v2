@@ -60,7 +60,7 @@ def binding(db, t, p, r, x, cmd):
             t.owner_user_id,
             t.stage_label,
             t.closure_state,
-            v.delivery_mode,
+            v.delivery_mode, r.browser_runner, r.browser_profile_policy, r.dispatch_mode, r.node_id,
             v.goal,
             v.acceptance_criteria_json,
             v.workflow_release_id,
@@ -187,7 +187,10 @@ def valid(db, j, t, p, r, x, cmd):
                 cmd
                 and cmd.run_id == r.id
                 and cmd.task_id == t.id
-                and cmd.dispatch_status == "PENDING"
+                and (cmd.dispatch_status == "PENDING" if r.dispatch_mode == "LOCAL_TICK" else (
+                    cmd.dispatch_status == "ACKED" and not cmd.consumed_at
+                    and r.node_id == e.NODE and e.online(db, r)
+                ))
                 and r.status == "PLANNING"
                 and pack
                 and pack.project_id == p.id
@@ -221,7 +224,7 @@ def execute(factory, j):
                 db, j, args[0], args[1], db.get(m.TaskRevisionRow, args[2].revision_id), args[3]
             ):
                 raise Failure(UNAVAILABLE, reason="ENGINEER_ISOLATION_UNVERIFIED")
-            if j.profile.role != PLANNER:
+            if j.profile.role != PLANNER and args[2].dispatch_mode == "LOCAL_TICK":
                 from ..api import engine as e
 
                 db.get(m.Node, e.NODE).heartbeat = m.utcnow()
@@ -362,6 +365,7 @@ def execute(factory, j):
                             from ..api.plans import local_plan
 
                             local_plan(db, t, r, cmd, output, l.metadata(a))
+                            cmd.consumed_at = m.utcnow()
                             cmd.dispatch_status = "ACKED"
                             cmd.ack_receipt_json = j.receipt
                         else:

@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal
 from ..ai import wire as ai
+from ..node.wire import BrowserProfilePolicy, BrowserRunnerMode
 from decimal import Decimal
 from pydantic import (
     BaseModel,
@@ -50,7 +51,12 @@ class DraftFields(Input):
     split_reason: Text | None = None
 
 
-class Create(DraftFields):
+class BrowserOptions(Input):
+    browser_runner: BrowserRunnerMode | None = None
+    browser_profile_policy: BrowserProfilePolicy | None = None
+
+
+class Create(DraftFields, BrowserOptions):
     project_id: Id
     title: Text = Field(max_length=256)
     goal: str = Field(max_length=10000, pattern=r"^[^\x00]*$")
@@ -61,7 +67,7 @@ class Expected(Input):
     expected_state_version: Version
 
 
-class Patch(DraftFields, Expected):
+class Patch(DraftFields, Expected, BrowserOptions):
     title: Text | None = Field(None, max_length=256)
     goal: Text | None = None
     acceptance_criteria: list[AC] | None = None
@@ -74,7 +80,7 @@ class NextDraft(Input):
     expected_state_version: Version | None = None
 
 
-class Submit(NextDraft):
+class Submit(NextDraft, BrowserOptions):
     expected_state_version: Version
     mode: Literal["SUBMIT_INITIAL", "SWITCH_NEW_REVISION"]
     delivery_mode: Mode

@@ -50,6 +50,7 @@ class DockerRuntimeAdapter:
             re.fullmatch("[a-f0-9]{32}", v) for v in (run, lease)
         ) or not re.fullmatch("sha256:[a-f0-9]{64}", image):
             raise ValueError("invalid runtime binding")
+        self.run = run
         self.net = "net-run-" + run
         self.name = "preview-" + lease
         self.image = image
@@ -89,6 +90,10 @@ class DockerRuntimeAdapter:
                 "--rm",
                 "--name",
                 self.name,
+                "--label",
+                "orchestrail.node=" + os.getenv("ORCHESTRAIL_NODE", "runner-sh-02"),
+                "--label",
+                "orchestrail.run=" + self.run,
                 "--network",
                 self.net,
                 "--read-only",
@@ -149,5 +154,5 @@ class DockerRuntimeAdapter:
             yield url
             success = True
         finally:
-            if not keep or not success:
+            if not success or not (keep() if callable(keep) else keep):
                 self.stop()

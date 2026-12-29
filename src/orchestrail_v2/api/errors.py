@@ -59,7 +59,36 @@ CODES = {
 }
 
 
+BLOCKS = {
+    "EXECUTION_NODE_OFFLINE": 503,
+    "EXECUTION_NODE_DRAINING": 409,
+    "TEMPORAL_DISPATCH_FAILED": 503,
+    "BROWSER_RUNNER_NOT_ALLOWED": 422,
+    "EGO_LITE_UNAVAILABLE": 503,
+    "EGO_LITE_USER_TAKEOVER": 409,
+    "EGO_LITE_PROFILE_LOCKED": 409,
+}
+for code, status in BLOCKS.items():
+    CODES[status].append(code)
+
+
 class Details(BaseModel):
+    node_id: str | None = None
+    last_heartbeat_at: str | None = None
+    safe_stop_available: bool | None = None
+    active_runs: int | None = None
+    command_key: str | None = None
+    task_queue: str | None = None
+    outbox_status: str | None = None
+    runner_mode: str | None = None
+    mcp_fallback_hint: bool | None = None
+    task_space_name: str | None = None
+    profile_policy: str | None = None
+    interrupted_ac_id: str | None = None
+    auto_retry_suppressed: bool | None = None
+    locked_by_hint: str | None = None
+    requested_runner: str | None = None
+    allowed_runners: list[str] | None = None
     executor_mode: str | None = None
     role_profile: str | None = None
     model_id: str | None = None
@@ -109,6 +138,13 @@ class Envelope(BaseModel):
 
 
 MESSAGES = {
+    "EXECUTION_NODE_OFFLINE": "原执行节点离线，已保留绑定",
+    "EXECUTION_NODE_DRAINING": "节点正在优雅下线，暂停接单",
+    "TEMPORAL_DISPATCH_FAILED": "调度派发未确认，请核对节点与待发命令",
+    "BROWSER_RUNNER_NOT_ALLOWED": "该驱动或隔离策略不在项目与节点的允许范围内",
+    "EGO_LITE_UNAVAILABLE": "独立测试浏览器不可用，已暂停自测",
+    "EGO_LITE_USER_TAKEOVER": "请在独立测试窗口完成操作，再由本人交回续测",
+    "EGO_LITE_PROFILE_LOCKED": "独立测试 Profile 已被占用",
     "UNAUTHENTICATED": "请登录或重新验证会话",
     "RESOURCE_NOT_FOUND": "资源不存在",
     "ROLE_FORBIDDEN": "缺少该项目的专项角色",
@@ -119,13 +155,15 @@ MESSAGES = {
 
 def fail(status, code=None, message=None, **details):
     code = code or CODES[status][0]
+    if code in BLOCKS:
+        details["counts_against_fix_limit"] = False
     raise HTTPException(
         status,
         dict(
             code=code,
             message=message or MESSAGES.get(code, code),
             retryable=code in ("AI_PROVIDER_RATE_LIMITED", "AI_OUTPUT_SCHEMA_INVALID")
-            or status >= 500,
+            or status >= 500 or (code in BLOCKS and status == 409),
             details=details,
         ),
     )
@@ -162,6 +200,15 @@ def install_errors(app):
                 message="请求参数缺失或格式错误",
                 details={"missing_items": [".".join(map(str, e["loc"])) for e in exc.errors()]},
             )
+        if isinstance(exc, RequestValidationError) and any(
+            e["loc"][:2] in (("body", "browser_runner"), ("body", "browser_profile_policy"))
+            for e in exc.errors()
+        ) and request.url.path.startswith("/v2/tasks"):
+            code = "BROWSER_RUNNER_NOT_ALLOWED"
+            detail = dict(code=code, message=MESSAGES[code],
+                          details=dict(missing_items=["browser_runner_or_profile"], counts_against_fix_limit=False))
+        if isinstance(exc, RequestValidationError) and request.url.path.startswith("/v2/internal/"):
+            detail = dict(details={"missing_items": ["node_payload"]})
         if not isinstance(detail, dict):
             detail = {}
         code = detail.get("code", CODES.get(status, ["REQUEST_ERROR"])[0])

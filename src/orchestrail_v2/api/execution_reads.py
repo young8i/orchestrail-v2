@@ -10,14 +10,14 @@ from . import inputs as i
 from . import lab, wave2_types as wire
 from .auth import assert_task_read_access, get_current_actor, roles
 from .control import as_utc, WRITE
-from .errors import fail
+from .errors import fail, responses
 
 router = APIRouter(prefix="/v2", responses=WRITE)
 Actor = Annotated[dict, Depends(get_current_actor)]
 
 
-@router.get("/tasks/{task_id}/execution", response_model_exclude_unset=True)
-def execution(task_id: i.Id, request: Request, actor: Actor) -> wire.ExecutionView:
+@router.get("/tasks/{task_id}/execution", response_model_exclude_unset=True, responses=responses(503))
+def execution(task_id: i.Id, request: Request, actor: Actor, raise_on_block: bool = False) -> wire.ExecutionView:
     with request.app.state.session_factory() as db:
         t, owner = assert_task_read_access(db, actor, task_id)
         owner = owner and "DEVELOPER" in roles(db, actor, t.project_id)
@@ -52,6 +52,7 @@ def execution(task_id: i.Id, request: Request, actor: Actor) -> wire.ExecutionVi
             )
             if (
                 permitted
+                and r.dispatch_mode == "LOCAL_TICK"
                 and x.phase in ("OWNER_HANDOVER", "HANDOVER_CONFLICT")
                 and e.online(db, r)
                 and e.writable(db, t, db.get(m.ProjectRow, t.project_id), x, x.data["requested"])
@@ -78,6 +79,10 @@ def execution(task_id: i.Id, request: Request, actor: Actor) -> wire.ExecutionVi
                         and x.data["ai_resume"] in ("FIX", "DEVELOP")
                     ),
                 )
+        if r:
+            from ..node.state import projection
+
+            projection(db, t, r, result, owner, raise_on_block)
         return result
 
 

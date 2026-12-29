@@ -5,6 +5,7 @@ import os
 from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor
 from temporalio import workflow, activity
+from ..node.workflow import TaskRunWorkflow as TaskRunWorkflow
 from temporalio.common import RetryPolicy
 
 
@@ -45,6 +46,13 @@ class Activities:
 
 
 async def serve(factory, target):
+    from ..node.registry import mode
+    if mode() == "TEMPORAL":
+        from ..node.service import serve as serve_node
+        return await serve_node(factory, target)
+
+    # Compatibility for explicitly configured pre-0006 polling workers. They
+    # can only consume LOCAL_TICK runs, never a failed Temporal delivery.
     from temporalio.client import Client
     from temporalio.worker import Worker
     from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -82,6 +90,8 @@ def main():
     if not app.state.execution or (not app.state.sandbox and not os.getenv("ORCHESTRAIL_TEMPORAL")):
         raise SystemExit("Requires execution and Temporal outside sandbox")
     factory = app.state.session_factory
+    if os.getenv("ORCHESTRAIL_DISPATCH_MODE") == "TEMPORAL" and not os.getenv("ORCHESTRAIL_TEMPORAL"):
+        raise SystemExit("Missing Temporal target")
     if address := os.getenv("ORCHESTRAIL_TEMPORAL"):
         from .worker import serve as run_worker
 

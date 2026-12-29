@@ -13,7 +13,7 @@ from . import (
 )
 from .control import WRITE, Tx, owner_access, expired, event, state, uid, check_halt
 from .execution import Actor
-from .errors import fail
+from .errors import fail, responses
 from .pilot import missing, require_access, remote, iso
 from .plans import invalid, append
 from .auth import roles
@@ -303,7 +303,7 @@ def retention(task_id: i.Id, request: Request, actor: Actor) -> types.Retention:
         return life.retention(db, t)
 
 
-@router.post("/reopen")
+@router.post("/reopen", responses=responses(503))
 def reopen(task_id: i.Id, body: types.Reopen, w: Tx) -> types.Reopened:
     def apply():
         t, db = w.task, w.db
@@ -370,7 +370,11 @@ def reopen(task_id: i.Id, body: types.Reopen, w: Tx) -> types.Reopened:
             if not isinstance(response, dict):
                 fail(response.status_code, missing_items=["admission"])
         elif x and x.data["commits"]:
+            from ..node.recovery import reserve_reopen, reopen as wake
+
+            reserve_reopen(w, v, r)
             repair(db, t, r, x, d, remote(w) if d else None)
+            wake(w, r, key)
         else:
             from .tasks import start
 

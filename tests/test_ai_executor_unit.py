@@ -30,7 +30,11 @@ gateway = http_fixture
 def test_compatibility():
     current = json.loads(Path("contracts/openapi.json").read_text())
     old = json.loads(subprocess.check_output(["git", "show", "539c04b:contracts/openapi.json"]))
-    assert len(old["paths"]) == 56 and current["paths"].keys() == old["paths"].keys()
+    assert len(old["paths"]) == 56 and current["paths"].keys() == old["paths"].keys() | {
+        "/v2/internal/nodes/register", "/v2/internal/nodes/heartbeat",
+        "/v2/internal/nodes/{node_id}/heartbeat", "/v2/admin/execution-nodes",
+        "/v2/admin/execution-nodes/{node_id}/drain",
+    }
     for name, schema in old["components"]["schemas"].items():
         now = current["components"]["schemas"][name]
         assert set(schema.get("required", [])) == set(now.get("required", [])), name

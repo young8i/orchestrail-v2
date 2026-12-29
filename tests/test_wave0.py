@@ -197,7 +197,10 @@ def test_errors_and_reserved_codes(client):
         for code in CODES[status]:
             err = error(
                 client.get(f"/fixture/{status}/{code}"), status, code,
-                retryable=status in (429, 503) or code == "AI_OUTPUT_SCHEMA_INVALID",
+                retryable=status in (429, 503) or code in {
+                    "AI_OUTPUT_SCHEMA_INVALID", "EGO_LITE_USER_TAKEOVER",
+                    "EGO_LITE_PROFILE_LOCKED", "EXECUTION_NODE_DRAINING",
+                },
             )
             assert err["details"]["current_state_version"] == 9
 
@@ -210,7 +213,7 @@ def test_export():
     assert "202" in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     assert "405" not in paths["/v2/decisions/{decision_id}/resolve"]["post"]["responses"]
     stream = paths["/v2/tasks/{task_id}/events"]["get"]
-    assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated","delivery_repo_updated","acceptance_lease_updated","ai_execution_updated"}
+    assert set(stream["x-sse-events"]) == {"timeline_event", "todo_updated", "permission_invalidated","delivery_repo_updated","acceptance_lease_updated","ai_execution_updated","execution_node_updated"}
     assert set(stream["responses"]["200"]["content"]) == {"text/event-stream"}
     assert len(doc["components"]["schemas"]["Capabilities"]["required"]) == 6
     assert doc["components"]["securitySchemes"]["APIKeyCookie"]["in"] == "cookie"

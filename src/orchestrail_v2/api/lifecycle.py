@@ -2,9 +2,8 @@
 
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-import httpx
 import os
-from ..infra.runtime import SERVER, DockerRuntimeAdapter
+from ..infra.runtime import SERVER
 from sqlalchemy import select, update
 from orchestrail_v2.persistence import models as m
 from . import engine as e, lab
@@ -46,8 +45,9 @@ def snapshot_image(db, lease):
 
 
 def stop(db, lease):
-    if lease.snapshot_manifest_ref.startswith("snap://") and os.getenv("ORCHESTRAIL_DOCKER_IMAGE"):
-        DockerRuntimeAdapter(lease.run_id, lease.id, os.environ["ORCHESTRAIL_DOCKER_IMAGE"]).stop()
+    # Never perform a destructive remote call inside the decision transaction.
+    # The bound node reaps stopped/expired leases after the DB commit.
+    lease.status = "STOPPED"
 
 
 def manifest(run, commits, image=None):
@@ -105,58 +105,29 @@ def provision(db, t, d, old=None):
     x = db.get(m.Execution, d.run_id)
     commits = x.data["commits"]
     key = uid()
-    image = os.getenv("ORCHESTRAIL_DOCKER_IMAGE")
-    if old:
-        files = restore(db, old)
-        image = snapshot_image(db, old)
-        stop(db, old)
-        ref = old.snapshot_manifest_ref
-        if fingerprint(commits) != old.tested_commits_hash:
-            fail(
-                422,
-                "SNAPSHOT_RESTORE_UNAVAILABLE",
-                lease_id=old.id,
-                missing_items=["commits"],
-            )
-    else:
-        files = e.files(d.run_id, commits)
-        ref = "snap://" + record(
-            db,
-            t,
-            "SNAPSHOT",
-            run=d.run_id,
-            manifest=manifest(d.run_id, commits, image),
-            shared=bool(
-                (db.get(m.ProjectRow, t.project_id).admission or {}).get("shared_external_db")
-            ),
-        )
-    db.flush()
-    snapshot = db.get(m.PilotRecord, ref.removeprefix("snap://"))
+    from ..node.preview import start
+
+    run = db.get(m.TaskRunRow, d.run_id)
     try:
-        with lab.serve(key, files, run=d.run_id, keep=True, image=image) as url:
-            for path, data in files.items():
-                if httpx.get(url + path, trust_env=False).raise_for_status().content != data:
-                    raise ValueError()
+        snapshot_data = start(db, run, key, commits, old)
     except Exception:
         fail(
-            422,
-            "SNAPSHOT_RESTORE_UNAVAILABLE",
-            lease_id=old.id if old else key,
-            snapshot_manifest_ref=ref,
-            missing_items=["health_check"],
+            422, "SNAPSHOT_RESTORE_UNAVAILABLE",
+            lease_id=old.id if old else key, missing_items=["node_or_snapshot_data"],
         )
-    if image:
-        from sqlalchemy import event as sql_event
-
-        adapter = DockerRuntimeAdapter(d.run_id, key, image)
-        sql_event.listen(db, "after_rollback", lambda session: adapter.stop(), once=True)
+    ref = old.snapshot_manifest_ref if old else "snap://" + record(
+        db, t, "SNAPSHOT", run=d.run_id, manifest=snapshot_data,
+        shared=bool((db.get(m.ProjectRow, t.project_id).admission or {}).get("shared_external_db")),
+    )
+    db.flush()
+    snapshot = db.get(m.PilotRecord, ref.removeprefix("snap://"))
     now = m.utcnow()
     lease = m.TestServiceLeaseRow(
         id=key,
         task_id=t.id,
         run_id=d.run_id,
         revision_id=t.current_revision_id,
-        node_id=e.NODE,
+        node_id=run.node_id,
         tested_commits_hash=fingerprint(commits),
         snapshot_manifest_ref=ref,
         endpoint_token_hash=fingerprint([key, ref, snapshot.data]),

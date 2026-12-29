@@ -28,6 +28,7 @@ from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
 
 from . import governance, plans, views
 from . import schemas as s
+from ..node import registry, routes as node_routes
 from . import tasks as task_routes
 from .auth import (
     COOKIE,
@@ -150,7 +151,8 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         and os.getenv("ORCHESTRAIL_LOCAL_PILOT") == "true"
         else configured(sandbox)
     )
-    factory.configure(info={"pilot": app.state.pilot})
+    factory.configure(info={"pilot": app.state.pilot, "sandbox": sandbox,
+                            "stage_gitlab": registry.mode() == "TEMPORAL"})
     app.state.execution = os.getenv("ORCHESTRAIL_EXECUTION") == "true"
     install_errors(app)
 
@@ -164,9 +166,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     read = responses(401, 403, 404, 422)
 
     @app.get("/v2/health")
-    def health() -> s.Health:
+    def health(db: DB) -> s.Health:
         return dict(
-            status="ok", ai_executor_mode=port.mode(),
+            status="ok", ai_executor_mode=port.mode(), **registry.health(db, app.state.execution),
             **app.state.auth_policy,
             milestone="V2-3",
             mode="CONTROL_PLANE",
@@ -467,7 +469,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             fail(403, "ROLE_FORBIDDEN")
         return dict(
             **vars(p),
-            project_id=p.id,
+            project_id=p.id, **registry.readiness(db, p, sandbox),
             real_delivery_allowed=delivery_enabled(p),
             blocking_reasons=[] if p.readiness_status == "READY" else [p.readiness_status],
             repositories=json.loads(p.repos_json),
@@ -481,9 +483,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     if os.getenv("ORCHESTRAIL_EXECUTION") == "true":
         from . import delivery_real, acceptance, execution_reads, impacts
 
-        modules.extend(
-            [execution, execution_reads, impacts, evidence, simulation, delivery_real, acceptance]
-        )
+        modules.extend([execution, execution_reads, impacts, evidence, simulation, delivery_real, acceptance, node_routes])
     if sandbox and app.state.execution:
         modules.append(pilot_views)
     for module in modules:

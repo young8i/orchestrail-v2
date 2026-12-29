@@ -172,7 +172,7 @@ def install_auth(app, get_db, oidc=None):
             roles(db, actor)
         ):
             fail(403, "ROLE_FORBIDDEN")
-        return preflight.dashboard(app.state.sandbox, execution=app.state.execution)
+        return preflight.dashboard(app.state.sandbox, execution=app.state.execution, db=db, org=actor["org_id"])
 
     @app.get("/v2/me", response_model=Me, responses=responses(401))
     def me(actor=Depends(get_current_actor), db=Depends(get_db)):

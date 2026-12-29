@@ -24,7 +24,9 @@ def detail_fields(db, t, actor, selected, editable, decisions):
         elif run and not stops:
             if t.review_required and r.workflow_release_id:
                 actions = ["RESUME"]
-            elif run.node_id == "CONTROL_ONLY" and not run.workflow_exec_id:
+            elif (run.node_id == "CONTROL_ONLY" and not run.workflow_exec_id) or (
+                run.dispatch_mode == "TEMPORAL" and run.status in ("PLANNING", "WAITING_PLAN")
+            ):
                 actions = ["SWITCH_NEW_REVISION"]
                 if run.approved_plan_id and not run.testing_started_at and not decisions:
                     actions.append("STEPS_SUPPLEMENT")

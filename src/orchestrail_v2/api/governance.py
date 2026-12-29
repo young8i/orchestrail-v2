@@ -259,8 +259,9 @@ def nodes(request: Request, actor=Depends(get_current_actor)) -> list[Node]:
         query = (
             select(tasks.id, runs)
             .join(runs, runs.id == tasks.active_run_id)
-            .join(m.Execution, m.Execution.run_id == runs.id)
-            .where(tasks.org_id == actor["org_id"])
+            .outerjoin(m.Execution, m.Execution.run_id == runs.id)
+            .where(tasks.org_id == actor["org_id"],
+                   m.Execution.run_id.is_not(None) | (runs.dispatch_mode == "TEMPORAL"))
         )
         if "PLATFORM_ADMIN" not in roles(db, actor):
             query = query.where(

@@ -19,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from .execution import Binding, Dispatch, Registry
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -45,7 +46,7 @@ class ProjectRow(Base):
     checks_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
 
 
-class TaskRow(Base):
+class TaskRow(Binding, Base):
     __tablename__ = "tasks"
     next_draft = mapped_column(JSON, nullable=True)
     review_required = mapped_column(Boolean, nullable=True)
@@ -67,7 +68,7 @@ class TaskRow(Base):
     )
 
 
-class TaskRevisionRow(Base):
+class TaskRevisionRow(Binding, Base):
     __tablename__ = "task_revisions"
     workflow_release_id = mapped_column(String(64), nullable=True)
     delivery_mode = mapped_column(String(16), nullable=True)
@@ -92,7 +93,7 @@ class TaskRevisionRow(Base):
     acceptance_criteria_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
 
 
-class TaskRunRow(Base):
+class TaskRunRow(Dispatch, Base):
     __tablename__ = "task_runs"
     approved_plan_id = mapped_column(String(64), nullable=True)
     testing_started_at = mapped_column(DateTime(timezone=True), nullable=True)
@@ -298,6 +299,7 @@ class OperationRow(Base):
 
 
 class OutboxRow(Base):
+    consumed_at = mapped_column(DateTime(timezone=True), nullable=True)
     __tablename__ = "outbox_commands"
     __table_args__ = (UniqueConstraint("command_key"),)
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -481,10 +483,16 @@ class Execution(Base):
     data = mapped_column(JSON, nullable=False)
 
 
-class Node(Base):
+class Node(Registry, Base):
     __tablename__ = "execution_nodes"
     id = mapped_column(String(64), primary_key=True)
     capabilities = mapped_column(JSON, nullable=False)
     heartbeat = mapped_column(DateTime(timezone=True), nullable=False)
+
+class NodeNonce(Base):
+    __tablename__ = "node_nonces"
+    digest = mapped_column(String(64), primary_key=True)
+    expires_at = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
 
 from .usage import Usage as Usage  # noqa: E402
