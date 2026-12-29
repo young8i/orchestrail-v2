@@ -6,6 +6,14 @@ import type {
   SanitizedTraceStep,
   TokenUsage,
 } from './aiTypes';
+import type {
+  BrowserExecutionError,
+  BrowserProfilePolicy,
+  BrowserRunnerMode,
+  ExecutionNodeStatus,
+  NodeExecutionError,
+  TemporalDispatchRef,
+} from './executionNodeTypes';
 export * from './wave2VerifyTypes';
 
 /** F-13: 增补仓库确认上下文 */
@@ -302,6 +310,13 @@ export interface ExecutionView {
   sanitized_trace_steps?: SanitizedTraceStep[];
   ai_budget?: AIBudgetSnapshot | null;
   last_ai_error?: AIExecutionError | null;
+  node_id?: string | null;
+  node_status?: ExecutionNodeStatus | null;
+  temporal_dispatch?: TemporalDispatchRef | null;
+  browser_runner_mode?: BrowserRunnerMode | null;
+  browser_profile_policy?: BrowserProfilePolicy | null;
+  last_node_error?: NodeExecutionError | null;
+  last_browser_error?: BrowserExecutionError | null;
 }
 
 export interface StepResult {

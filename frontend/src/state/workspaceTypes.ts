@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 import type { AuthClient } from '../api/authClient';
 import type { ReadOnlyApiClient } from '../api/client';
 import type { ApiError } from '../api/errors';
+import type {
+  DrainExecutionNodeRequest,
+  DrainExecutionNodeResponse,
+} from '../api/executionNodeTypes';
 import type { OidcCallbackError } from '../api/oidcAuth';
 import type {
   ArtifactItem,
@@ -269,6 +273,10 @@ export interface WorkspaceWriteActions {
     body: RestartAcceptanceServiceRequest,
   ) => Promise<RestartAcceptanceServiceResponse>;
   reopenTask: (taskId: string, body: ReopenTaskRequest) => Promise<ReopenTaskResponse>;
+  drainExecutionNode: (
+    nodeId: string,
+    body: DrainExecutionNodeRequest,
+  ) => Promise<DrainExecutionNodeResponse>;
 }
 
 export interface WorkspaceContextValue {

@@ -102,6 +102,10 @@ export function TaskComposerView() {
                 title={form.title}
                 goal={form.goal}
                 deliveryMode={form.deliveryMode}
+                browserRunner={form.browserRunner}
+                browserProfilePolicy={form.browserProfilePolicy}
+                allowedBrowserRunners={form.projectReadiness?.allowed_browser_runners}
+                realDeliveryAllowed={form.projectReadiness?.real_delivery_allowed}
                 titleError={form.fieldErrors.title}
                 goalError={form.fieldErrors.goal}
                 onChangeProject={(v) => {
@@ -122,6 +126,14 @@ export function TaskComposerView() {
                 }}
                 onChangeDeliveryMode={(v) => {
                   form.setDeliveryMode(v);
+                  form.markDirty();
+                }}
+                onChangeBrowserRunner={(v) => {
+                  form.setBrowserRunner(v);
+                  form.markDirty();
+                }}
+                onChangeBrowserProfilePolicy={(v) => {
+                  form.setBrowserProfilePolicy(v);
                   form.markDirty();
                 }}
               />

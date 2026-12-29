@@ -1,20 +1,11 @@
 import { Suspense } from 'react';
+import type { ReadOnlyApiClient } from '../api/client';
 import type {
-  ArtifactItem,
-  DeliveryRepoItem,
-  OpenDecision,
-  TaskDetailCore,
-  TaskRevisionDetail,
-  TaskRunDetail,
-  TaskSubTab,
-  TimelineEvent,
+  ArtifactItem, DeliveryRepoItem, OpenDecision, TaskDetailCore, TaskRevisionDetail,
+  TaskRunDetail, TaskSubTab, TimelineEvent,
 } from '../api/types';
 import type {
-  ExecutionControlState,
-  ExecutionView,
-  HandoverState,
-  ReviewRecord,
-  TaskTestReportsResponse,
+  ExecutionControlState, ExecutionView, HandoverState, ReviewRecord, TaskTestReportsResponse,
 } from '../api/wave2Types';
 import type { AcceptanceWorkspaceResponse, TaskRetentionResponse } from '../api/wave3Types';
 import type { PlanVersionDetail } from '../api/writeTypes';
@@ -56,6 +47,7 @@ export interface TaskDetailTabsProps {
   hasFailedRun: boolean;
   isConnectionLocked: boolean;
   isViewingHistory: boolean;
+  apiClient?: ReadOnlyApiClient;
   writeActions: WorkspaceWriteActions;
   hideTabs?: boolean;
   onSelectTab: (tab: TaskSubTab) => void;
@@ -66,7 +58,7 @@ export function TaskDetailTabs({
   task, activeRevision, runs, primaryDecision, artifacts, deliveryRepositories, availableActions,
   planVersions, handover, executionControl, execution, testReports, reviews, acceptanceWorkspace,
   taskRetention, timeline, taskSubTab, hasFailedRun, isConnectionLocked, isViewingHistory,
-  writeActions, hideTabs = false, onSelectTab, onRefreshActiveTask,
+  apiClient, writeActions, hideTabs = false, onSelectTab, onRefreshActiveTask,
 }: TaskDetailTabsProps) {
   const tabs: Array<{ key: TaskSubTab; label: string }> = [
     { key: 'overview', label: '概览' },
@@ -178,6 +170,9 @@ export function TaskDetailTabs({
               runs={runs}
               artifacts={artifacts}
               testReports={testReports}
+              apiClient={apiClient}
+              browserRunnerMode={execution?.browser_runner_mode ?? activeRevision.browser_runner}
+              browserProfilePolicy={execution?.browser_profile_policy ?? activeRevision.browser_profile_policy}
               showEvidenceCards
             />
           ) : null}

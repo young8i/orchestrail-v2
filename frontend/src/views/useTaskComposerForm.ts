@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/errors';
+import {
+  normalizeBrowserProfilePolicy,
+  normalizeBrowserRunnerMode,
+  type BrowserProfilePolicy,
+  type BrowserRunnerMode,
+} from '../api/executionNodeTypes';
 import type {
   AcceptanceCriterionDraft,
   CreateTaskDraftRequest,
@@ -18,17 +24,8 @@ const EMPTY_SOURCE: ExternalSourceInput = {
 
 export function useTaskComposerForm() {
   const {
-    authSession,
-    health,
-    projectReadiness,
-    editingDraftTaskId,
-    taskDetail,
-    isConnectionLocked,
-    apiClient,
-    writeActions,
-    openTask,
-    setActiveView,
-    registerDirtyGuard,
+    authSession, health, projectReadiness, editingDraftTaskId, taskDetail,
+    isConnectionLocked, apiClient, writeActions, openTask, setActiveView, registerDirtyGuard,
   } = useWorkspace();
 
   const isResumingExisting = Boolean(
@@ -52,6 +49,18 @@ export function useTaskComposerForm() {
   const [taskType, setTaskType] = useState(existingRev?.task_type ?? 'FEATURE');
   const [deliveryMode, setDeliveryMode] = useState<'SIMULATION' | 'REAL'>(
     existingRev?.delivery_mode === 'REAL' ? 'REAL' : 'SIMULATION',
+  );
+  const [browserRunner, setBrowserRunner] = useState<BrowserRunnerMode>(() =>
+    existingRev?.browser_runner
+      ? normalizeBrowserRunnerMode(existingRev.browser_runner)
+      : normalizeBrowserRunnerMode(
+          projectReadiness?.default_browser_runner ?? health?.default_browser_runner ?? 'playwright_chromium',
+        ),
+  );
+  const [browserProfilePolicy, setBrowserProfilePolicy] = useState<BrowserProfilePolicy>(() =>
+    existingRev?.browser_profile_policy
+      ? normalizeBrowserProfilePolicy(existingRev.browser_profile_policy)
+      : 'ISOLATED_EPHEMERAL',
   );
   const [goal, setGoal] = useState(existingRev?.goal ?? '');
   const [criteria, setCriteria] = useState<AcceptanceCriterionDraft[]>(() => {
@@ -106,9 +115,7 @@ export function useTaskComposerForm() {
       try {
         const latest = await apiClient.getTaskDetail(taskId);
         setStateVersion(latest.task.state_version);
-        if (latest.missing_admission_items) {
-          setMissingItems(latest.missing_admission_items);
-        }
+        if (latest.missing_admission_items) setMissingItems(latest.missing_admission_items);
       } catch {
         // 忽略同步异常，由冲突刷新兜底
       }
@@ -135,27 +142,18 @@ export function useTaskComposerForm() {
       }));
     const cleanedCriteria = criteria
       .filter((c) => c.title.trim() && c.expected.trim())
-      .map((c, idx) => ({
-        id: `A${idx + 1}`,
-        title: c.title.trim(),
-        expected: c.expected.trim(),
-      }));
-    const splitFrom =
-      confirmSplit && duplicateMatches[0] ? duplicateMatches[0].task_id : undefined;
+      .map((c, idx) => ({ id: `A${idx + 1}`, title: c.title.trim(), expected: c.expected.trim() }));
+    const splitFrom = confirmSplit && duplicateMatches[0] ? duplicateMatches[0].task_id : undefined;
     const splitReasonClean = confirmSplit && splitReason.trim() ? splitReason.trim() : undefined;
-    return {
-      cleanedPrimary,
-      cleanedExtras,
-      cleanedCriteria,
-      splitFrom,
-      splitReasonClean,
-    };
-  }, [confirmSplit, criteria, duplicateMatches, extraSources, primarySource, splitReason]);
+    const browserFields =
+      browserRunner === 'ego_lite'
+        ? { browser_runner: browserRunner, browser_profile_policy: browserProfilePolicy }
+        : {};
+    return { cleanedPrimary, cleanedExtras, cleanedCriteria, splitFrom, splitReasonClean, browserFields };
+  }, [browserProfilePolicy, browserRunner, confirmSplit, criteria, duplicateMatches, extraSources, primarySource, splitReason]);
 
   const handleSaveDraft = useCallback(async (): Promise<{ taskId: string; version: number } | null> => {
-    if (inflightSaveRef.current) {
-      return inflightSaveRef.current;
-    }
+    if (inflightSaveRef.current) return inflightSaveRef.current;
     setFormError(null);
     setFieldErrors({});
     if (!title.trim()) {
@@ -177,6 +175,7 @@ export function useTaskComposerForm() {
             extra_sources: fields.cleanedExtras,
             split_from_task_id: fields.splitFrom ?? null,
             split_reason: fields.splitReasonClean ?? null,
+            ...fields.browserFields,
           };
           const res = await writeActions.createTaskDraft(body);
           savedTaskIdRef.current = res.task_id;
@@ -188,7 +187,6 @@ export function useTaskComposerForm() {
           setIsDirty(false);
           return { taskId: res.task_id, version: res.state_version };
         }
-
         const patchBody: UpdateTaskDraftRequest = {
           expected_state_version: stateVersionRef.current,
           title: title.trim(),
@@ -199,6 +197,7 @@ export function useTaskComposerForm() {
           extra_sources: fields.cleanedExtras,
           split_from_task_id: fields.splitFrom ?? null,
           split_reason: fields.splitReasonClean ?? null,
+          ...fields.browserFields,
         };
         const res = await writeActions.updateTaskDraft(existingId, patchBody);
         stateVersionRef.current = res.state_version;
@@ -260,7 +259,7 @@ export function useTaskComposerForm() {
       });
       setDuplicateMatches(matches);
     } catch {
-      // 忽略只读后端探测异常，不影响手工登记
+      // 忽略只读后端探测异常
     }
   };
 
@@ -297,6 +296,10 @@ export function useTaskComposerForm() {
     }
 
     try {
+      const browserFields =
+        browserRunner === 'ego_lite'
+          ? { browser_runner: browserRunner, browser_profile_policy: browserProfilePolicy }
+          : {};
       const res = await writeActions.submitRevision(targetTaskId, {
         expected_state_version: targetVersion,
         mode: 'SUBMIT_INITIAL',
@@ -307,6 +310,7 @@ export function useTaskComposerForm() {
           expected: c.expected.trim(),
         })),
         delivery_mode: deliveryMode,
+        ...browserFields,
       });
       setStateVersion(res.state_version);
       setMissingItems([]);
@@ -355,49 +359,15 @@ export function useTaskComposerForm() {
   };
 
   return {
-    mn01Demo,
-    actor: authSession.actor,
-    projectReadiness,
-    isConnectionLocked,
-    writeBusy: writeActions.writeBusy,
-    savedTaskId,
-    stateVersion,
-    setStateVersion,
-    projectId,
-    setProjectId,
-    title,
-    setTitle,
-    taskType,
-    setTaskType,
-    deliveryMode,
-    setDeliveryMode,
-    goal,
-    setGoal,
-    criteria,
-    setCriteria,
-    primarySource,
-    setPrimarySource,
-    extraSources,
-    setExtraSources,
-    duplicateMatches,
-    confirmSplit,
-    setConfirmSplit,
-    splitReason,
-    setSplitReason,
-    isDirty,
-    fieldErrors,
-    missingItems,
-    softBudgetError,
-    formError,
-    setFormError,
-    savedReceipt,
-    admissionReadyToResume,
-    markDirty,
-    handleSaveDraft,
-    handleCheckDuplicates,
-    handleSubmitInitial,
-    handleResumeAdmission,
-    openTask,
-    setActiveView,
+    mn01Demo, actor: authSession.actor, projectReadiness, isConnectionLocked,
+    writeBusy: writeActions.writeBusy, savedTaskId, stateVersion, setStateVersion,
+    projectId, setProjectId, title, setTitle, taskType, setTaskType,
+    deliveryMode, setDeliveryMode, browserRunner, setBrowserRunner,
+    browserProfilePolicy, setBrowserProfilePolicy, goal, setGoal,
+    criteria, setCriteria, primarySource, setPrimarySource, extraSources, setExtraSources,
+    duplicateMatches, confirmSplit, setConfirmSplit, splitReason, setSplitReason,
+    isDirty, fieldErrors, missingItems, softBudgetError, formError, setFormError,
+    savedReceipt, admissionReadyToResume, markDirty, handleSaveDraft, handleCheckDuplicates,
+    handleSubmitInitial, handleResumeAdmission, openTask, setActiveView,
   };
 }

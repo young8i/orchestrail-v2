@@ -126,11 +126,11 @@ export function DeliveryPreflightPanel({
   );
 
   const handleReadPreflight = async () => {
-    setPreflight(await onRunPreflight());
+    try { setPreflight(await onRunPreflight()); } catch { /* writeError handled by store */ }
   };
 
   const handleRebuildPreflight = async () => {
-    setPreflight(await onRunPreflight(task.state_version));
+    try { setPreflight(await onRunPreflight(task.state_version)); } catch { /* writeError handled by store */ }
   };
 
   const handleSimulateDelivery = async () => {

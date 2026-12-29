@@ -53,3 +53,15 @@ export const LazyAIExecutionProgressCard = lazy(() =>
     default: m.AIExecutionProgressCard,
   })),
 );
+
+export const LazyEgoLiteTakeoverDrawer = lazy(() =>
+  import('../components/EgoLiteTakeoverDrawer').then((m) => ({
+    default: m.EgoLiteTakeoverDrawer,
+  })),
+);
+
+export const LazyEvidenceScreenshotDrawer = lazy(() =>
+  import('../components/EvidenceScreenshotDrawer').then((m) => ({
+    default: m.EvidenceScreenshotDrawer,
+  })),
+);

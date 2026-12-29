@@ -1,11 +1,37 @@
+import { lazy, Suspense, useState } from 'react';
+import type { ReadOnlyApiClient } from '../api/client';
+import {
+  browserRunnerMeta,
+  type BrowserProfilePolicy,
+  type BrowserRunnerMode,
+} from '../api/executionNodeTypes';
 import type {
+  SanitizedScreenshotRef,
   TaskTestReportsResponse,
   TestOutcomeCategory,
   TestPreviewLease,
 } from '../api/wave2Types';
+import { BrowserRunnerStatusStrip } from './BrowserRunnerStatusStrip';
+import { ViewSkeleton } from './ViewSkeleton';
+
+const LazyEvidenceScreenshotDrawer = lazy(() =>
+  import('./EvidenceScreenshotDrawer').then((m) => ({
+    default: m.EvidenceScreenshotDrawer,
+  })),
+);
 
 export interface TestRoundsSectionProps {
   testReports: TaskTestReportsResponse;
+  apiClient?: ReadOnlyApiClient;
+  browserRunnerMode?: BrowserRunnerMode | string | null;
+  browserProfilePolicy?: BrowserProfilePolicy | string | null;
+}
+
+interface ActiveScreenshotModal {
+  roundNo: number;
+  acId: string;
+  testedCommitsSummary: string;
+  screenshots: SanitizedScreenshotRef[];
 }
 
 export function formatOutcomeCategory(category: TestOutcomeCategory): {
@@ -53,7 +79,15 @@ function PreviewLeaseCard({ lease }: { lease: TestPreviewLease }) {
           有效期至 {lease.expires_at}
         </span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
           租约 <span className="code-chip">{lease.lease_id}</span>
           {lease.tested_commits_hash ? (
@@ -83,7 +117,13 @@ function PreviewLeaseCard({ lease }: { lease: TestPreviewLease }) {
   );
 }
 
-export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
+export function TestRoundsSection({
+  testReports,
+  apiClient,
+  browserRunnerMode,
+  browserProfilePolicy,
+}: TestRoundsSectionProps) {
+  const [screenshotModal, setScreenshotModal] = useState<ActiveScreenshotModal | null>(null);
   const { fix_rounds_used, fix_rounds_limit, preview_lease, rounds } = testReports;
   const remaining = Math.max(0, fix_rounds_limit - fix_rounds_used);
   const exhausted = fix_rounds_limit > 0 && fix_rounds_used >= fix_rounds_limit;
@@ -96,9 +136,22 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
         .join(' · ')
     : '待开测';
 
+  const effectiveRunnerMode = latestRound?.browser_run?.runner_mode ?? browserRunnerMode ?? null;
+  const effectiveRunnerVersion = latestRound?.browser_run?.runner_version ?? null;
+  const effectiveProfilePolicy =
+    latestRound?.browser_run?.profile_policy ?? browserProfilePolicy ?? null;
+
   return (
     <div className="stack-16" data-testid="test-rounds-section">
-      {/* 紧凑单行指标条 + 3 段胶囊进度槽 */}
+      {effectiveRunnerMode ? (
+        <BrowserRunnerStatusStrip
+          runnerMode={effectiveRunnerMode}
+          runnerVersion={effectiveRunnerVersion}
+          profilePolicy={effectiveProfilePolicy}
+          compact
+        />
+      ) : null}
+
       <div className="metrics-strip" data-testid="test-metrics-strip">
         <div className="metrics-cell">
           <span className="metrics-label">受测提交组合</span>
@@ -138,7 +191,7 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
       </div>
 
       <div className="callout-strip" data-testid="fix-count-rule-note">
-        计次规则：仅 <strong>功能失败</strong> 触发 Agent 首次实际改码时扣减 <span className="mono">1</span> 次（同轮多仓仅扣 <span className="mono">1</span> 次）；<strong>环境重试 / 补采证据 / 人工改码不扣减自动修复次数</strong>，重做不重置计数。
+        计次规则：仅 <strong>功能失败</strong> 触发 Agent 首次实际改码时扣减 <span className="mono">1</span> 次（同轮多仓仅扣 <span className="mono">1</span> 次）；<strong>环境重试 / 补采证据 / 人工改码不扣减自动修复次数</strong>（含节点离线、Temporal 派发异常与 Ego Lite 接管），重做不重置计数。
       </div>
 
       {preview_lease ? <PreviewLeaseCard lease={preview_lease} /> : null}
@@ -154,6 +207,13 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
           <div className="stack-12">
             {rounds.map((round) => {
               const cat = formatOutcomeCategory(round.outcome_category);
+              const roundCommitsText =
+                Object.entries(round.tested_commits_map)
+                  .map(([repo, sha]) => `${repo}@${sha}`)
+                  .join(' · ') || '—';
+              const roundRunner = round.browser_run
+                ? browserRunnerMeta(round.browser_run.runner_mode, round.browser_run.runner_version)
+                : null;
               return (
                 <article
                   key={`${round.run_id}-r${round.round_no}`}
@@ -180,6 +240,24 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
                       ) : (
                         <span className="badge badge-neutral">不扣减自动修复次数</span>
                       )}
+                      {round.executed_node_id ? (
+                        <span className="code-chip mono" data-testid={`round-node-chip-${round.round_no}`}>
+                          节点: {round.executed_node_id}
+                        </span>
+                      ) : null}
+                      {roundRunner ? (
+                        <span
+                          className={`badge ${roundRunner.badgeClass} mono`}
+                          data-testid={`round-browser-chip-${round.round_no}`}
+                        >
+                          引擎: {roundRunner.shortLabel}
+                        </span>
+                      ) : null}
+                      {round.browser_run?.user_takeover_detected ? (
+                        <span className="badge badge-neutral" data-testid={`round-takeover-chip-${round.round_no}`}>
+                          含本人接管协同（不扣次）
+                        </span>
+                      ) : null}
                       {round.manual_code_edit ? (
                         <span className="badge badge-accent">含人工改码（不扣次）</span>
                       ) : null}
@@ -209,6 +287,7 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
                             const itemCat = item.outcome_category
                               ? formatOutcomeCategory(item.outcome_category)
                               : null;
+                            const cleanShots = item.sanitized_screenshots ?? [];
                             return (
                               <tr key={`${round.round_no}-${item.ac_id}-${idx}`}>
                                 <td className="mono">
@@ -236,13 +315,39 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
                                 </td>
                                 <td>
                                   {(item.quarantined_count ?? 0) > 0 ? (
-                                    <span className="badge badge-danger">
-                                      {item.quarantined_count} 份原件已隔离（普通入口不展示正文）
-                                    </span>
-                                  ) : item.sanitized_screenshots && item.sanitized_screenshots.length > 0 ? (
-                                    <span className="st-ok">
-                                      ✓ {item.sanitized_screenshots.length} 份已脱敏核验
-                                    </span>
+                                    <div className="stack-6">
+                                      <span
+                                        className="badge badge-danger"
+                                        data-testid={`quarantined-ac-badge-${round.round_no}-${item.ac_id}`}
+                                      >
+                                        {item.quarantined_count} 份原件已隔离（普通入口不展示正文）
+                                      </span>
+                                      <span className="st-muted" style={{ fontSize: 12 }}>
+                                        原件查看入口已禁用 · 仅限独立安全员受限复查
+                                      </span>
+                                    </div>
+                                  ) : cleanShots.length > 0 ? (
+                                    apiClient ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        data-testid={`open-evidence-screenshots-btn-${round.round_no}-${item.ac_id}`}
+                                        onClick={() =>
+                                          setScreenshotModal({
+                                            roundNo: round.round_no,
+                                            acId: item.ac_id,
+                                            testedCommitsSummary: roundCommitsText,
+                                            screenshots: cleanShots,
+                                          })
+                                        }
+                                      >
+                                        查看 {cleanShots.length} 份脱敏截图
+                                      </button>
+                                    ) : (
+                                      <span className="st-ok">
+                                        ✓ {cleanShots.length} 份已脱敏核验
+                                      </span>
+                                    )
                                   ) : (
                                     <span className="st-muted">—</span>
                                   )}
@@ -259,6 +364,20 @@ export function TestRoundsSection({ testReports }: TestRoundsSectionProps) {
             })}
           </div>
         </section>
+      ) : null}
+
+      {screenshotModal && apiClient ? (
+        <Suspense fallback={<ViewSkeleton variant="modal" label="正在按需加载脱敏截图查看器..." />}>
+          <LazyEvidenceScreenshotDrawer
+            open={Boolean(screenshotModal)}
+            roundNo={screenshotModal.roundNo}
+            acId={screenshotModal.acId}
+            testedCommitsSummary={screenshotModal.testedCommitsSummary}
+            screenshots={screenshotModal.screenshots}
+            apiClient={apiClient}
+            onClose={() => setScreenshotModal(null)}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

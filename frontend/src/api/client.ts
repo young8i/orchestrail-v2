@@ -1,31 +1,23 @@
 import type { AuthClient } from './authClient';
 import { ApiError, normalizeApiError } from './errors';
 import {
-  sanitizeInfraReadinessPayload,
-  type AdminInfraReadinessResult,
-} from './infraReadiness';
+  sanitizeAdminExecutionNodesResponse,
+  type AdminExecutionNodesResult,
+  type CleanEvidencePreview,
+} from './executionNodeTypes';
+import { sanitizeInfraReadinessPayload, type AdminInfraReadinessResult } from './infraReadiness';
 import {
   normalizeExecutionView,
   normalizeTaskDetailResponse,
+  normalizeTestReportsResponse,
 } from './responseNormalizers';
 import type {
-  DeliveriesResponse,
-  HealthResponse,
-  InboxResponse,
-  ProjectReadinessResponse,
-  TaskDetailResponse,
-  TaskListResponse,
-  TimelineResponse,
+  DeliveriesResponse, HealthResponse, InboxResponse, ProjectReadinessResponse,
+  TaskDetailResponse, TaskListResponse, TimelineResponse,
 } from './types';
 import type {
-  AuditLogPagedResponse,
-  AuditLogQueryParams,
-  ExecutionView,
-  QuarantineArtifactDetail,
-  QuarantineCopyPreview,
-  RestrictedArtifactItem,
-  ReviewRecord,
-  TaskOperationResponse,
+  AuditLogPagedResponse, AuditLogQueryParams, ExecutionView, QuarantineArtifactDetail,
+  QuarantineCopyPreview, RestrictedArtifactItem, ReviewRecord, TaskOperationResponse,
   TaskTestReportsResponse,
 } from './wave2Types';
 import type { AcceptanceWorkspaceResponse, TaskRetentionResponse } from './wave3Types';
@@ -213,10 +205,23 @@ export class ReadOnlyApiClient {
     return Array.isArray(raw) ? raw : raw.nodes ?? [];
   }
 
+  async getAdminExecutionNodes(signal?: AbortSignal): Promise<AdminExecutionNodesResult> {
+    try {
+      const raw = await this.requestReadOnly<unknown>('/v2/admin/execution-nodes', {
+        signal,
+        silent: true,
+      });
+      return { available: true, data: sanitizeAdminExecutionNodesResponse(raw) };
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+        return { available: false, reason: 'NOT_ENABLED' };
+      }
+      throw err;
+    }
+  }
+
   /**
-   * Wave 3B: 试点基础设施就绪度只读探针（gitlab/docker/minio/temporal/oidc）。
-   * 若旧后端返回 404/501 则静默降级为 NOT_ENABLED，绝不触发全局红错横幅；
-   * 仅通过白名单提取脱敏字段，严禁透出凭据/Token/Secret/DSN。
+   * 试点基础设施就绪度只读探针（7+1 探针矩阵，兼容旧 6 项后端优雅降级）。
    */
   async getAdminInfraReadiness(signal?: AbortSignal): Promise<AdminInfraReadinessResult> {
     try {
@@ -289,7 +294,7 @@ export class ReadOnlyApiClient {
     return this.requestReadOnly<TaskTestReportsResponse>(
       `/v2/tasks/${encodeURIComponent(taskId)}/test-reports`,
       { signal, taskId, silent: true },
-    );
+    ).then((raw) => normalizeTestReportsResponse(raw));
   }
 
   getTaskReviews(taskId: string, signal?: AbortSignal): Promise<ReviewRecord[]> {
@@ -345,38 +350,42 @@ export class ReadOnlyApiClient {
     );
   }
 
-  /**
-   * 独立安全人员读取脱敏替代副本 PNG（?copy=true），校验 no-store 与 CSP，调用方须在切走/卸载时 revokeObjectURL。
-   */
-  async getQuarantineCopyBlob(
-    artifactId: string,
-    signal?: AbortSignal,
-  ): Promise<QuarantineCopyPreview | null> {
-    const url = `${this.baseUrl}/v2/quarantine/${encodeURIComponent(artifactId)}?copy=true`;
-    const response = await this.fetchImpl(url, {
+  private async fetchProtectedBlob(
+    path: string,
+    signal: AbortSignal | undefined,
+    allowNotFound: boolean,
+  ): Promise<CleanEvidencePreview | null> {
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method: 'GET',
       credentials: this.authClient.getCredentials(),
       cache: 'no-store',
       headers: this.authClient.getRequestHeaders(),
       signal,
     });
-    if (response.status === 404) return null;
+    if (allowNotFound && response.status === 404) return null;
     if (!response.ok) {
       let body: unknown = undefined;
-      try {
-        body = await response.json();
-      } catch {
-        body = undefined;
-      }
+      try { body = await response.json(); } catch { body = undefined; }
       throw normalizeApiError(response.status, body);
     }
     const blob = await response.blob();
-    const blobUrl = URL.createObjectURL(blob);
     return {
-      blobUrl,
+      blobUrl: URL.createObjectURL(blob),
       cacheControl: response.headers.get('cache-control'),
       csp: response.headers.get('content-security-policy'),
       contentType: response.headers.get('content-type'),
     };
+  }
+
+  /** 读取脱敏合格副本（GET /v2/evidence/{artifact_id}），调用方须在切换/卸载时 revokeObjectURL。 */
+  async getEvidenceBlob(artifactId: string, signal?: AbortSignal): Promise<CleanEvidencePreview> {
+    const res = await this.fetchProtectedBlob(`/v2/evidence/${encodeURIComponent(artifactId)}`, signal, false);
+    if (!res) throw normalizeApiError(404, { error: { code: 'RESOURCE_NOT_FOUND', message: '脱敏截图不存在' } });
+    return res;
+  }
+
+  /** 独立安全人员读取脱敏替代副本 PNG（?copy=true），调用方须在切走/卸载时 revokeObjectURL。 */
+  getQuarantineCopyBlob(artifactId: string, signal?: AbortSignal): Promise<QuarantineCopyPreview | null> {
+    return this.fetchProtectedBlob(`/v2/quarantine/${encodeURIComponent(artifactId)}?copy=true`, signal, true);
   }
 }

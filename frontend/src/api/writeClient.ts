@@ -1,4 +1,8 @@
 import type { AuthClient } from './authClient';
+import type {
+  DrainExecutionNodeRequest,
+  DrainExecutionNodeResponse,
+} from './executionNodeTypes';
 import type * as W2 from './wave2Types';
 import type * as W3 from './wave3Types';
 import {
@@ -221,5 +225,17 @@ export class ControlledWriteClient {
 
   reopenTask(taskId: string, body: W3.ReopenTaskRequest): Promise<W3.ReopenTaskResponse> {
     return this.requestWrite('POST', `/v2/tasks/${enc(taskId)}/reopen`, body, { keyPrefix: 'task-reopen', taskId });
+  }
+
+  drainExecutionNode(
+    nodeId: string,
+    body: DrainExecutionNodeRequest,
+  ): Promise<DrainExecutionNodeResponse> {
+    return this.requestWrite(
+      'POST',
+      `/v2/admin/execution-nodes/${enc(nodeId)}/drain`,
+      body,
+      { keyPrefix: `node-${body.action.toLowerCase()}`, bypassRevokedCheck: true },
+    );
   }
 }

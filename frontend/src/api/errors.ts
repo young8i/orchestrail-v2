@@ -1,4 +1,4 @@
-import { redactAiSecretsOnly } from './aiTypes';
+import { redactNodeAndBrowserText } from './executionNodeTypes';
 import { ERROR_CODE_CATALOG, type KnownErrorCode } from './errorCatalog';
 
 export type { KnownErrorCode };
@@ -9,6 +9,19 @@ export const AI_SEMANTIC_ERROR_CODES: ReadonlySet<string> = new Set([
   'AI_OUTPUT_SCHEMA_INVALID',
   'AI_BUDGET_HARD_LIMIT_EXCEEDED',
   'AI_FENCE_REJECTED',
+]);
+
+export const EXECUTION_NODE_ERROR_CODES: ReadonlySet<string> = new Set([
+  'EXECUTION_NODE_OFFLINE',
+  'EXECUTION_NODE_DRAINING',
+  'TEMPORAL_DISPATCH_FAILED',
+]);
+
+export const BROWSER_RUNNER_ERROR_CODES: ReadonlySet<string> = new Set([
+  'EGO_LITE_UNAVAILABLE',
+  'EGO_LITE_USER_TAKEOVER',
+  'EGO_LITE_PROFILE_LOCKED',
+  'BROWSER_RUNNER_NOT_ALLOWED',
 ]);
 
 export interface ContractErrorEnvelope {
@@ -83,6 +96,23 @@ export interface ApiErrorDetails {
   expected_fence_token?: number;
   current_fence_token?: number;
   business_code_writes?: number;
+  node_id?: string;
+  run_id?: string;
+  last_heartbeat_at?: string;
+  safe_stop_available?: boolean;
+  active_runs?: number;
+  command_key?: string;
+  task_queue?: string;
+  outbox_status?: string;
+  runner_mode?: string;
+  mcp_fallback_hint?: boolean;
+  task_space_name?: string;
+  profile_policy?: string;
+  interrupted_ac_id?: string;
+  auto_retry_suppressed?: boolean;
+  locked_by_hint?: string;
+  requested_runner?: string;
+  allowed_runners?: string[];
   [key: string]: unknown;
 }
 
@@ -164,6 +194,14 @@ export class ApiError extends Error {
 
   get isAiError(): boolean {
     return AI_SEMANTIC_ERROR_CODES.has(this.code);
+  }
+
+  get isNodeError(): boolean {
+    return EXECUTION_NODE_ERROR_CODES.has(this.code);
+  }
+
+  get isBrowserRunnerError(): boolean {
+    return BROWSER_RUNNER_ERROR_CODES.has(this.code);
   }
 
   get isHardBudgetExceeded(): boolean {
@@ -271,7 +309,9 @@ export function normalizeApiError(status: number, payload?: unknown): ApiError {
   const code = env.code ?? defaultCodeForStatus(status);
   const spec = ERROR_CODE_CATALOG[code as KnownErrorCode];
 
-  const safeServerMessage = env.message ? redactAiSecretsOnly(env.message) : undefined;
+  const safeServerMessage = env.message
+    ? redactNodeAndBrowserText(env.message, env.message, 280)
+    : undefined;
 
   if (spec) {
     return new ApiError({

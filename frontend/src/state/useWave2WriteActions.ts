@@ -1,4 +1,8 @@
 import { useCallback, type MutableRefObject } from 'react';
+import type {
+  DrainExecutionNodeRequest,
+  DrainExecutionNodeResponse,
+} from '../api/executionNodeTypes';
 import type { ControlledWriteClient } from '../api/writeClient';
 import type {
   CreateImpactRequest,
@@ -230,6 +234,22 @@ export function useWave2WriteActions({
     [runWrite, writeClient],
   );
 
+  const drainExecutionNode = useCallback(
+    (nodeId: string, body: DrainExecutionNodeRequest): Promise<DrainExecutionNodeResponse> =>
+      runWrite(
+        async () => writeClient.drainExecutionNode(nodeId, body),
+        (res) => ({
+          tone: body.action === 'DRAIN' ? 'warn' : 'ok',
+          title:
+            body.action === 'DRAIN'
+              ? `已将执行节点 ${res.node_id} 置为优雅下线（DRAINING）`
+              : `已恢复执行节点 ${res.node_id} 接单（ONLINE）`,
+          detail: `在途执行 ${res.active_runs} 个 · operation_id: ${res.operation_id} · 不授予任何任务代办权`,
+        }),
+      ),
+    [runWrite, writeClient],
+  );
+
   return {
     requestHandover,
     returnHandover,
@@ -241,5 +261,6 @@ export function useWave2WriteActions({
     runDeliveryPreflight,
     executeSimulatedDelivery,
     verifyQuarantineCopy,
+    drainExecutionNode,
   };
 }

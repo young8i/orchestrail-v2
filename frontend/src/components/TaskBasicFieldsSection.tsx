@@ -1,9 +1,16 @@
+import type { BrowserProfilePolicy, BrowserRunnerMode } from '../api/executionNodeTypes';
+import { BrowserRunnerSelector } from './BrowserRunnerStatusStrip';
+
 export interface TaskBasicFieldsSectionProps {
   projectId: string;
   taskType: string;
   title: string;
   goal: string;
   deliveryMode: 'SIMULATION' | 'REAL';
+  browserRunner?: BrowserRunnerMode;
+  browserProfilePolicy?: BrowserProfilePolicy;
+  allowedBrowserRunners?: BrowserRunnerMode[];
+  realDeliveryAllowed?: boolean;
   titleError?: string;
   goalError?: string;
   onChangeProject: (v: string) => void;
@@ -11,6 +18,8 @@ export interface TaskBasicFieldsSectionProps {
   onChangeTitle: (v: string) => void;
   onChangeGoal: (v: string) => void;
   onChangeDeliveryMode: (v: 'SIMULATION' | 'REAL') => void;
+  onChangeBrowserRunner?: (v: BrowserRunnerMode) => void;
+  onChangeBrowserProfilePolicy?: (v: BrowserProfilePolicy) => void;
 }
 
 export function TaskBasicFieldsSection({
@@ -19,6 +28,10 @@ export function TaskBasicFieldsSection({
   title,
   goal,
   deliveryMode,
+  browserRunner = 'playwright_chromium',
+  browserProfilePolicy = 'ISOLATED_EPHEMERAL',
+  allowedBrowserRunners,
+  realDeliveryAllowed,
   titleError,
   goalError,
   onChangeProject,
@@ -26,6 +39,8 @@ export function TaskBasicFieldsSection({
   onChangeTitle,
   onChangeGoal,
   onChangeDeliveryMode,
+  onChangeBrowserRunner,
+  onChangeBrowserProfilePolicy,
 }: TaskBasicFieldsSectionProps) {
   return (
     <section className="flat-section stack-12">
@@ -113,7 +128,7 @@ export function TaskBasicFieldsSection({
             data-testid="delivery-mode-sim-btn"
             onClick={() => onChangeDeliveryMode('SIMULATION')}
           >
-            模拟交付 · 零远端写入
+            模拟交付（DryRun · 零远端写入）
           </button>
           <button
             type="button"
@@ -123,10 +138,36 @@ export function TaskBasicFieldsSection({
             data-testid="delivery-mode-real-btn"
             onClick={() => onChangeDeliveryMode('REAL')}
           >
-            正式交付 · 真实建 MR
+            真实受控交付（REAL · 建 MR 不自动合并）
           </button>
         </div>
+
+        {deliveryMode === 'REAL' ? (
+          <div
+            className="callout-strip"
+            data-testid="composer-real-delivery-notice"
+            style={
+              realDeliveryAllowed === false
+                ? { background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }
+                : { background: 'var(--accent-soft)', color: 'var(--accent)' }
+            }
+          >
+            {realDeliveryAllowed === false
+              ? '当前项目尚未开启 real_delivery_allowed：提交真实交付将在交付阶段返回 422 REAL_DELIVERY_NOT_ENABLED 阻塞，绝不静默降级为模拟完成。'
+              : '将推送分支至内部 GitLab 靶标仓并创建/更新 MR，平台绝不自动合并或发布（V2-019）。'}
+          </div>
+        ) : null}
       </div>
+
+      {onChangeBrowserRunner && onChangeBrowserProfilePolicy ? (
+        <BrowserRunnerSelector
+          value={browserRunner}
+          profilePolicy={browserProfilePolicy}
+          allowedRunners={allowedBrowserRunners}
+          onChangeRunner={onChangeBrowserRunner}
+          onChangeProfilePolicy={onChangeBrowserProfilePolicy}
+        />
+      ) : null}
     </section>
   );
 }

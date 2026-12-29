@@ -23,9 +23,22 @@ function resolveManualChunk(id: string): string | undefined {
 
   if (
     normalized.includes('/src/components/DeliveryLedger.') ||
-    normalized.includes('/src/components/CountdownClock.')
+    normalized.includes('/src/components/CountdownClock.') ||
+    normalized.includes('/src/components/BrowserRunnerStatusStrip.')
   ) {
     return 'shared-widgets';
+  }
+
+  if (normalized.includes('/src/components/EgoLiteTakeoverDrawer.')) {
+    return 'chunk-egolite-drawer';
+  }
+
+  if (normalized.includes('/src/components/EvidenceScreenshotDrawer.')) {
+    return 'chunk-evidence-drawer';
+  }
+
+  if (normalized.includes('/src/components/AdminExecutionNodesTable.')) {
+    return 'chunk-admin-nodes';
   }
 
   if (normalized.includes('/src/views/WorkbenchView.')) {
@@ -102,6 +115,7 @@ function resolveManualChunk(id: string): string | undefined {
     normalized.includes('/src/components/BlockedDecisionPanel.') ||
     normalized.includes('/src/components/BlockedBaselineBizPanels.') ||
     normalized.includes('/src/components/ACMatrix.') ||
+    normalized.includes('/src/components/ExecutionNodeStatusBar.') ||
     normalized.includes('/src/components/TestRoundsSection.') ||
     normalized.includes('/src/components/TaskTimelinePanel.') ||
     normalized.includes('/src/components/RetentionNoticeCard.') ||

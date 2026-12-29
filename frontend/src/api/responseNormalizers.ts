@@ -1,6 +1,16 @@
 import { sanitizeTraceSteps } from './aiTypes';
+import {
+  normalizeBrowserProfilePolicy,
+  normalizeBrowserRunnerMode,
+  normalizeNodeStatus,
+  redactNodeAndBrowserText,
+  sanitizeBrowserExecutionError,
+  sanitizeBrowserRunEvidence,
+  sanitizeNodeExecutionError,
+  sanitizeTemporalDispatch,
+} from './executionNodeTypes';
 import type { TaskDetailResponse } from './types';
-import type { ExecutionView, HandoverConflictFile } from './wave2Types';
+import type { ExecutionView, HandoverConflictFile, TaskTestReportsResponse } from './wave2Types';
 import type { PlanVersionDetail } from './writeTypes';
 
 function toStringArray(value: unknown): string[] {
@@ -105,6 +115,37 @@ export function normalizeExecutionView(raw: ExecutionView): ExecutionView {
     conflict_files: normalizeExecutionConflictFiles(rec.conflict_files),
     optional_checks: normalizeOptionalChecks(rec.optional_checks),
     sanitized_trace_steps: sanitizeTraceSteps(rec.sanitized_trace_steps),
+    node_id: typeof rec.node_id === 'string' ? redactNodeAndBrowserText(rec.node_id, '', 64) || null : null,
+    node_status: rec.node_status ? normalizeNodeStatus(rec.node_status) : null,
+    temporal_dispatch: sanitizeTemporalDispatch(rec.temporal_dispatch),
+    browser_runner_mode: rec.browser_runner_mode
+      ? normalizeBrowserRunnerMode(rec.browser_runner_mode)
+      : null,
+    browser_profile_policy: rec.browser_profile_policy
+      ? normalizeBrowserProfilePolicy(rec.browser_profile_policy)
+      : null,
+    last_node_error: sanitizeNodeExecutionError(rec.last_node_error),
+    last_browser_error: sanitizeBrowserExecutionError(rec.last_browser_error),
+  };
+}
+
+export function normalizeTestReportsResponse(raw: TaskTestReportsResponse): TaskTestReportsResponse {
+  const rounds = Array.isArray(raw?.rounds)
+    ? raw.rounds.map((r) => ({
+        ...r,
+        executed_node_id:
+          typeof r.executed_node_id === 'string'
+            ? redactNodeAndBrowserText(r.executed_node_id, '', 64) || null
+            : null,
+        browser_run: sanitizeBrowserRunEvidence(r.browser_run),
+        ac_results: Array.isArray(r.ac_results) ? r.ac_results : [],
+      }))
+    : [];
+  return {
+    fix_rounds_used: typeof raw?.fix_rounds_used === 'number' ? raw.fix_rounds_used : 0,
+    fix_rounds_limit: typeof raw?.fix_rounds_limit === 'number' ? raw.fix_rounds_limit : 3,
+    preview_lease: raw?.preview_lease ?? null,
+    rounds,
   };
 }
 

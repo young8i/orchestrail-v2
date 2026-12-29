@@ -370,7 +370,7 @@ export function ExecutionControlPanel({
         )}
         {availableActions.includes('RETRY') &&
         (executionPhase ?? '').toUpperCase() !== 'AI_BUDGET_HARD_LIMIT_BLOCKED' ? (
-          <button type="button" className="btn btn-primary btn-sm" data-testid="exec-retry-btn" disabled={disabled} onClick={() => void submitOp('RETRY')}>复核并重试执行（RETRY）</button>
+          <button type="button" className="btn btn-primary btn-sm" data-testid="exec-retry-btn" disabled={disabled} onClick={() => void submitOp('RETRY')}>复核并原地重试（RETRY · 不扣修复次数）</button>
         ) : null}
         <button type="button" className="btn btn-danger-outline btn-sm" data-testid="exec-cancel-btn" disabled={disabled} onClick={() => void submitOp('CANCEL', { requireReason: true })}>取消本次执行</button>
       </div>
