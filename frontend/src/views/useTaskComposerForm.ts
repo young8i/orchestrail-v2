@@ -50,13 +50,21 @@ export function useTaskComposerForm() {
   const [deliveryMode, setDeliveryMode] = useState<'SIMULATION' | 'REAL'>(
     existingRev?.delivery_mode === 'REAL' ? 'REAL' : 'SIMULATION',
   );
-  const [browserRunner, setBrowserRunner] = useState<BrowserRunnerMode>(() =>
-    existingRev?.browser_runner
-      ? normalizeBrowserRunnerMode(existingRev.browser_runner)
-      : normalizeBrowserRunnerMode(
-          projectReadiness?.default_browser_runner ?? health?.default_browser_runner ?? 'playwright_chromium',
-        ),
+  const initialSavedRunner: BrowserRunnerMode | null = existingRev?.browser_runner
+    ? normalizeBrowserRunnerMode(existingRev.browser_runner)
+    : null;
+  const defaultBrowserRunner = normalizeBrowserRunnerMode(
+    projectReadiness?.default_browser_runner ?? health?.default_browser_runner ?? 'playwright_chromium',
   );
+  const [browserRunner, setBrowserRunnerState] = useState<BrowserRunnerMode>(
+    () => initialSavedRunner ?? defaultBrowserRunner,
+  );
+  const [browserRunnerExplicit, setBrowserRunnerExplicit] = useState(false);
+  const persistedRunnerRef = useRef<BrowserRunnerMode | null>(initialSavedRunner);
+  const setBrowserRunner = useCallback((next: BrowserRunnerMode) => {
+    setBrowserRunnerState(next);
+    setBrowserRunnerExplicit(true);
+  }, []);
   const [browserProfilePolicy, setBrowserProfilePolicy] = useState<BrowserProfilePolicy>(() =>
     existingRev?.browser_profile_policy
       ? normalizeBrowserProfilePolicy(existingRev.browser_profile_policy)
@@ -123,34 +131,38 @@ export function useTaskComposerForm() {
     [apiClient],
   );
 
+  const buildBrowserFields = useCallback((): Pick<
+    UpdateTaskDraftRequest,
+    'browser_runner' | 'browser_profile_policy'
+  > => {
+    if (browserRunner === 'ego_lite') {
+      return { browser_runner: 'ego_lite', browser_profile_policy: browserProfilePolicy };
+    }
+    const mustSend =
+      browserRunner !== 'playwright_chromium' ||
+      browserRunnerExplicit ||
+      initialSavedRunner === 'ego_lite' ||
+      persistedRunnerRef.current === 'ego_lite' ||
+      defaultBrowserRunner !== 'playwright_chromium';
+    return mustSend ? { browser_runner: browserRunner, browser_profile_policy: null } : {};
+  }, [browserProfilePolicy, browserRunner, browserRunnerExplicit, defaultBrowserRunner, initialSavedRunner]);
+
   const buildDraftFields = useCallback(() => {
-    const cleanedPrimary = primarySource.external_id.trim()
-      ? {
-          system: primarySource.system.trim() || 'JIRA',
-          space: primarySource.space.trim() || 'MALL',
-          kind: primarySource.kind.trim() || 'STORY',
-          external_id: primarySource.external_id.trim(),
-        }
-      : undefined;
-    const cleanedExtras = extraSources
-      .filter((s) => s.external_id.trim())
-      .map((s) => ({
-        system: s.system.trim() || 'JIRA',
-        space: s.space.trim() || 'MALL',
-        kind: s.kind.trim() || 'STORY',
-        external_id: s.external_id.trim(),
-      }));
+    const cleanSource = (s: ExternalSourceInput): ExternalSourceInput => ({
+      system: s.system.trim() || 'JIRA',
+      space: s.space.trim() || 'MALL',
+      kind: s.kind.trim() || 'STORY',
+      external_id: s.external_id.trim(),
+    });
+    const cleanedPrimary = primarySource.external_id.trim() ? cleanSource(primarySource) : undefined;
+    const cleanedExtras = extraSources.filter((s) => s.external_id.trim()).map(cleanSource);
     const cleanedCriteria = criteria
       .filter((c) => c.title.trim() && c.expected.trim())
       .map((c, idx) => ({ id: `A${idx + 1}`, title: c.title.trim(), expected: c.expected.trim() }));
     const splitFrom = confirmSplit && duplicateMatches[0] ? duplicateMatches[0].task_id : undefined;
     const splitReasonClean = confirmSplit && splitReason.trim() ? splitReason.trim() : undefined;
-    const browserFields =
-      browserRunner === 'ego_lite'
-        ? { browser_runner: browserRunner, browser_profile_policy: browserProfilePolicy }
-        : {};
-    return { cleanedPrimary, cleanedExtras, cleanedCriteria, splitFrom, splitReasonClean, browserFields };
-  }, [browserProfilePolicy, browserRunner, confirmSplit, criteria, duplicateMatches, extraSources, primarySource, splitReason]);
+    return { cleanedPrimary, cleanedExtras, cleanedCriteria, splitFrom, splitReasonClean, browserFields: buildBrowserFields() };
+  }, [buildBrowserFields, confirmSplit, criteria, duplicateMatches, extraSources, primarySource, splitReason]);
 
   const handleSaveDraft = useCallback(async (): Promise<{ taskId: string; version: number } | null> => {
     if (inflightSaveRef.current) return inflightSaveRef.current;
@@ -180,6 +192,7 @@ export function useTaskComposerForm() {
           const res = await writeActions.createTaskDraft(body);
           savedTaskIdRef.current = res.task_id;
           stateVersionRef.current = res.state_version;
+          persistedRunnerRef.current = browserRunner;
           setSavedTaskId(res.task_id);
           setStateVersion(res.state_version);
           setMissingItems(res.missing_admission_items ?? []);
@@ -201,6 +214,7 @@ export function useTaskComposerForm() {
         };
         const res = await writeActions.updateTaskDraft(existingId, patchBody);
         stateVersionRef.current = res.state_version;
+        persistedRunnerRef.current = browserRunner;
         setStateVersion(res.state_version);
         setMissingItems(res.missing_admission_items ?? []);
         setSavedReceipt(`草稿已保存（${res.task_id} · 状态版本 v${res.state_version}）`);
@@ -219,7 +233,7 @@ export function useTaskComposerForm() {
     })();
     inflightSaveRef.current = run;
     return run;
-  }, [buildDraftFields, goal, projectId, taskType, title, writeActions]);
+  }, [browserRunner, buildDraftFields, goal, projectId, taskType, title, writeActions]);
 
   useEffect(() => {
     registerDirtyGuard({
@@ -296,10 +310,7 @@ export function useTaskComposerForm() {
     }
 
     try {
-      const browserFields =
-        browserRunner === 'ego_lite'
-          ? { browser_runner: browserRunner, browser_profile_policy: browserProfilePolicy }
-          : {};
+      const browserFields = buildBrowserFields();
       const res = await writeActions.submitRevision(targetTaskId, {
         expected_state_version: targetVersion,
         mode: 'SUBMIT_INITIAL',
