@@ -306,13 +306,14 @@ def execute(factory, j):
                 or code == RATE
                 or j.driver == "deterministic"
                 or (
-                    code == UNAVAILABLE
+                    j.model != ENGINEER_MODEL
+                    and code == UNAVAILABLE
                     and (not error.reason or error.reason in ("UPSTREAM_5XX", "CLI_EXIT_ERROR"))
                 )
             ):
                 a.cost_usd = Decimal(0)
                 a.cost_estimated = False
-            else:
+            elif j.model != ENGINEER_MODEL:
                 a.input_tokens = len(json.dumps(j.context)) + 4096
                 a.output_tokens = 4096
             a.status = "SUCCEEDED"

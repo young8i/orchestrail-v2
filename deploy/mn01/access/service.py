@@ -134,6 +134,15 @@ def provision():
 
 
 def configure(role):
+    # This identity belongs exclusively to the owner's isolated installation.
+    # An unrelated checkout, test stack or local shell must never inherit it.
+    import engineer197
+
+    if ROOT == engineer197.APP and Path.cwd() == ROOT:
+        import native197
+        from orchestrail_v2.ai.drivers import engineer
+
+        engineer.bind_native(native197.provider)
     os.environ.update(
         ORCHESTRAIL_ENV="production",
         ORCHESTRAIL_EXECUTION="true",

@@ -44,8 +44,6 @@ def invocation(payload, role):
 
 def process(root, args, data, deadline, valid, *, loopback=None):
     """Deny network by default. A synthetic provider owns its ephemeral listening socket."""
-    from .live import Failure
-
     allowed = {("--version",), ("run", "--help"), ("auth", "--help")}
     if loopback is not None:
         allowed.add(("debug", "config"))
@@ -104,6 +102,15 @@ def process(root, args, data, deadline, valid, *, loopback=None):
         str(exe),
         *args,
     ]
+    return _exchange(command, root, env, data, deadline, valid)
+
+
+def _exchange(command, root, env, data, deadline, valid):
+    """Shared private I/O for already validated fixed-argv invocations."""
+    from .live import Failure
+
+    if len(data) > MAX_BYTES or time.monotonic() >= deadline:
+        raise Failure(UNAVAILABLE, reason="TIMEOUT")
     if not valid():
         raise Failure(FENCE)
     with (
@@ -180,15 +187,27 @@ def capabilities(deadline, valid):
         )
 
 
+_binding = None
+
+
+def bind_native(binding):
+    """Explicit process-local deployment wiring. Never select an identity from caller input."""
+    global _binding
+    if _binding is not None or not callable(binding):
+        raise ValueError
+    _binding = binding
+
+
 def provider(deadline, valid):
     """Only a reviewed read-only authentication binding may supply a production transport."""
+    if _binding is not None:
+        return _binding(deadline, valid)
     if not binary().is_file():
         raise KeyError
     version, run, auth = capabilities(deadline, valid)
     if version != "1.9.6" or not run or auth != {"info", "login", "logout", "set"}:
         raise ValueError("unreviewed Engineer interface")
-    # login/set write user state, info exports it, logout invalidates it.
-    # There is no isolated credential delegate among these four operations.
+    # No ambient login, implicit network or fallback.
     raise KeyError("read-only Engineer authorization unavailable")
 
 
@@ -210,12 +229,12 @@ def request(driver, payload):
     driver.sent = True
     raw = transport(argv, data, deadline, driver.valid)
     try:
-        return json.dumps(decode(raw), allow_nan=False).encode()
+        return json.dumps(decode(raw, detailed=True, driver=driver), allow_nan=False).encode()
     except Exception:
         raise Failure(INVALID) from None
 
 
-def decode(data: bytes):
+def decode(data: bytes, *, detailed=False, driver=None):
     from .live import unique
 
     def reject(_):
@@ -276,20 +295,25 @@ def decode(data: bytes):
         )
         or not i
         or not 0 < o <= 4096
-        or tokens["reasoning"]
-        or any(cache.values())
+        or i + sum(cache.values()) > 100000000
+        or (not detailed and (tokens["reasoning"] or any(cache.values())))
     ):
-        # The isolated fixture verifies uncached text only. Never silently drop billed units.
+        raise ValueError
+    # Preserve the raw counters. Price all observed units at the conservative
+    # uncached rates even if a particular backend includes overlapping counters.
+    prompt = i + sum(cache.values())
+    completion = o + tokens["reasoning"]
+    usage = dict(
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=prompt + completion,
+        prompt_tokens_details=dict(cached_tokens=cache["read"]),
+    )
+    if driver is not None:
+        driver.usage = usage
+    if completion > 4096:
         raise ValueError
     output = parse("".join(chunks))
     if not isinstance(output, dict):
         raise ValueError
-    return dict(
-        output=output,
-        usage=dict(
-            prompt_tokens=i,
-            completion_tokens=o,
-            total_tokens=i + o,
-            prompt_tokens_details=dict(cached_tokens=0),
-        ),
-    )
+    return dict(output=output, usage=usage)
