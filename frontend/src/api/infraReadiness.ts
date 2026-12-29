@@ -70,7 +70,13 @@ function normalizeProbeStatus(raw: unknown): InfraProbeStatus {
   const upper = raw.trim().toUpperCase();
   if (upper === 'READY' || upper === 'OK' || upper === 'HEALTHY') return 'READY';
   if (upper === 'DEGRADED' || upper === 'WARN' || upper === 'PARTIAL') return 'DEGRADED';
-  if (upper === 'UNREACHABLE' || upper === 'ERROR' || upper === 'DOWN' || upper === 'FAILED') {
+  if (
+    upper === 'UNREACHABLE' ||
+    upper === 'UNAVAILABLE' ||
+    upper === 'ERROR' ||
+    upper === 'DOWN' ||
+    upper === 'FAILED'
+  ) {
     return 'UNREACHABLE';
   }
   return 'NOT_CONFIGURED';

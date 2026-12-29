@@ -285,7 +285,9 @@ export function DeliveryPreflightPanel({
               <span className="code-chip" style={{ marginRight: 6 }}>
                 {writeError.code}
               </span>
-              {writeError.userMessage}
+              {writeError.userMessage.trim() === writeError.code.trim()
+                ? writeError.guidance
+                : writeError.userMessage}
             </div>
             {isBindingInvalidatedErr ? (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

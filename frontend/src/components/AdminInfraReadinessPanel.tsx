@@ -234,18 +234,45 @@ export function AdminInfraReadinessPanel({
         ) : null}
       </section>
 
-      {state.kind === 'ready' && state.snapshot.has_extended_probes ? (
-        <Suspense fallback={<ViewSkeleton variant="panel" label="正在按需加载独立执行节点运维表..." />}>
-          <LazyAdminExecutionNodesTable
-            canViewNodes={canViewInfraReadiness}
-            canDrainNodes={canDrainNodes}
-            connectionLocked={connectionLocked}
-            writeBusy={writeBusy}
-            apiClient={apiClient}
-            onDrainNode={onDrainNode}
-          />
-        </Suspense>
-      ) : null}
+      {state.kind === 'ready'
+        ? (() => {
+            const nodeProbe = state.snapshot.all_components.find((c) => c.key === 'execution_node');
+            const nodeRegistryEnabled = Boolean(nodeProbe && nodeProbe.status !== 'NOT_CONFIGURED');
+            const rawMode = nodeProbe?.mode?.trim();
+            const nodeMode =
+              rawMode && rawMode !== '未上报' && rawMode !== '未配置' && rawMode !== '未声明'
+                ? rawMode
+                : 'LOCAL_TICK';
+
+            if (!nodeRegistryEnabled) {
+              return (
+                <section className="flat-section stack-8" data-testid="execution-nodes-not-enabled">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="badge badge-neutral">○ 未启用独立执行节点注册表</span>
+                    <span className="code-chip mono">{nodeMode}</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                    当前运行模式为 <span className="mono">{nodeMode}</span>，尚未启用独立执行节点注册表，不自动探测{' '}
+                    <span className="mono">/v2/admin/execution-nodes</span>。
+                  </p>
+                </section>
+              );
+            }
+
+            return (
+              <Suspense fallback={<ViewSkeleton variant="panel" label="正在按需加载独立执行节点运维表..." />}>
+                <LazyAdminExecutionNodesTable
+                  canViewNodes={canViewInfraReadiness}
+                  canDrainNodes={canDrainNodes}
+                  connectionLocked={connectionLocked}
+                  writeBusy={writeBusy}
+                  apiClient={apiClient}
+                  onDrainNode={onDrainNode}
+                />
+              </Suspense>
+            );
+          })()
+        : null}
     </div>
   );
 }

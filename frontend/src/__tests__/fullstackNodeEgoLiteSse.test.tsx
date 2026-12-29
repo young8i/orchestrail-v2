@@ -4,11 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { DefaultAuthClient } from '../api/authClient';
 import { ReadOnlyApiClient } from '../api/client';
+import { normalizeApiError } from '../api/errors';
+import { AdminInfraReadinessPanel } from '../components/AdminInfraReadinessPanel';
+import { DeliveryPreflightPanel } from '../components/DeliveryPreflightPanel';
 import { EvidenceScreenshotDrawer } from '../components/EvidenceScreenshotDrawer';
 import { TestRoundsSection } from '../components/TestRoundsSection';
 import { TaskEventStream } from '../sse/taskEventStream';
 import {
+  FULL_INFRA_7_PLUS_1_PAYLOAD,
   jsonResponse,
+  SAMPLE_ADMIN_NODES_RESPONSE,
   SAMPLE_EXECUTION_ONLINE,
   SAMPLE_REVISION,
   SAMPLE_TASK,
@@ -225,5 +230,73 @@ describe('Fullstack Node & Ego Lite — 脱敏截图查看器内存清理、隔�
     });
     await waitFor(() => expect(execFetches).toBe(before + 1));
     expect(writeCount).toBe(0);
+  });
+
+  it('skips /v2/admin/execution-nodes when execution_node probe is NOT_CONFIGURED (Wave N-1 LOCAL_TICK) and mounts once enabled', async () => {
+    let nodeEnabled = false;
+    let nodesApiCalls = 0;
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === '/v2/admin/infra-readiness') {
+        return jsonResponse({
+          ...FULL_INFRA_7_PLUS_1_PAYLOAD,
+          components: {
+            ...FULL_INFRA_7_PLUS_1_PAYLOAD.components,
+            execution_node: nodeEnabled
+              ? { status: 'UNAVAILABLE', mode: 'TEMPORAL_NODE', summary: '节点离线检测中' }
+              : { status: 'NOT_CONFIGURED', mode: 'LOCAL_TICK', summary: '本地单节点轮询模式' },
+          },
+        });
+      }
+      if (url === '/v2/admin/execution-nodes') {
+        nodesApiCalls += 1;
+        return jsonResponse(SAMPLE_ADMIN_NODES_RESPONSE);
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const authClient = new DefaultAuthClient({ fetchImpl: fetchMock });
+    const apiClient = new ReadOnlyApiClient({ authClient, fetchImpl: fetchMock });
+    render(<AdminInfraReadinessPanel canViewInfraReadiness canDrainNodes apiClient={apiClient} />);
+
+    await waitFor(() => expect(screen.getByTestId('execution-nodes-not-enabled')).toBeInTheDocument());
+    expect(screen.getByTestId('execution-nodes-not-enabled')).toHaveTextContent(
+      '当前运行模式为 LOCAL_TICK，尚未启用独立执行节点注册表',
+    );
+    expect(nodesApiCalls).toBe(0);
+
+    // 探针切换为已启用（UNAVAILABLE -> UNREACHABLE !== NOT_CONFIGURED）后懒加载节点表并请求接口
+    nodeEnabled = true;
+    await userEvent.click(screen.getByTestId('infra-readiness-refresh-btn'));
+    await waitFor(() => expect(screen.getByTestId('execution-node-row-mn01-node-01')).toBeInTheDocument());
+    expect(nodesApiCalls).toBe(1);
+  });
+
+  it('deduplicates error code in DeliveryPreflightPanel preflight-error-box when message equals code', () => {
+    const dupErr = normalizeApiError(422, {
+      error: {
+        code: 'REAL_DELIVERY_NOT_ENABLED',
+        message: 'REAL_DELIVERY_NOT_ENABLED',
+        retryable: false,
+      },
+    });
+    render(
+      <DeliveryPreflightPanel
+        task={SAMPLE_TASK}
+        revision={{ ...SAMPLE_REVISION, delivery_mode: 'REAL' }}
+        decision={null}
+        repositories={[]}
+        connectionLocked={false}
+        isViewingHistory={false}
+        readOnly={false}
+        writeBusy={false}
+        writeError={dupErr}
+        onRunPreflight={vi.fn()}
+        onExecuteSimulation={vi.fn()}
+      />,
+    );
+    const boxText = screen.getByTestId('preflight-error-box').textContent ?? '';
+    const occurrences = boxText.match(/REAL_DELIVERY_NOT_ENABLED/g) ?? [];
+    expect(occurrences).toHaveLength(1);
+    expect(boxText).toContain('real_delivery_allowed');
   });
 });
