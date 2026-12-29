@@ -125,7 +125,7 @@ def test_reviewer_new_home_and_private_read_only_reference(
 
     monkeypatch.setattr(engineer, "_exchange", inspect)
     for role in engineer.ROLES.values():
-        with native.fresh(role, 1, lambda: True) as (cmd, cwd, env):
+        with native.fresh(role, 1, lambda: True) as (cmd, cwd, env, host):
             assert "(deny network-bind network-inbound)" in cmd[-2]
             assert f'(deny file-write* (subpath "{identity}"))' in cmd[-2]
             assert (Path(env["XDG_DATA_HOME"]) / "engineer/auth.json").resolve() == auth

@@ -142,7 +142,7 @@ def configure(role):
         import native197
         from orchestrail_v2.ai.drivers import engineer
 
-        engineer.bind_native(native197.provider)
+        engineer.bind_native(native197.provider, native197.permitted)
     os.environ.update(
         ORCHESTRAIL_ENV="production",
         ORCHESTRAIL_EXECUTION="true",

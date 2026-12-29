@@ -105,7 +105,7 @@ def process(root, args, data, deadline, valid, *, loopback=None):
     return _exchange(command, root, env, data, deadline, valid)
 
 
-def _exchange(command, root, env, data, deadline, valid):
+def _exchange(command, root, env, data, deadline, valid, *, launched=None):
     """Shared private I/O for already validated fixed-argv invocations."""
     from .live import Failure
 
@@ -126,6 +126,8 @@ def _exchange(command, root, env, data, deadline, valid):
         ) as proc,
     ):
         try:
+            if launched is not None:
+                launched(proc)
             sel.register(proc.stdout, selectors.EVENT_READ)
             if data:
                 sel.register(proc.stdin, selectors.EVENT_WRITE)
@@ -188,14 +190,21 @@ def capabilities(deadline, valid):
 
 
 _binding = None
+_authorize = None
 
 
-def bind_native(binding):
+def bind_native(binding, authorize):
     """Explicit process-local deployment wiring. Never select an identity from caller input."""
-    global _binding
-    if _binding is not None or not callable(binding):
+    global _binding, _authorize
+    if _binding is not None or not callable(binding) or not callable(authorize):
         raise ValueError
-    _binding = binding
+    _binding, _authorize = binding, authorize
+
+
+def permitted(db, job, task, project, revision, execution):
+    if _binding is None:
+        return True
+    return _authorize(db, job, task, project, revision, execution) is True
 
 
 def provider(deadline, valid):
@@ -220,14 +229,19 @@ def request(driver, payload):
 
     deadline = time.monotonic() + driver.timeout
     try:
+        if _binding is not None and not getattr(driver, "job_authorized", False):
+            raise ValueError
         transport = provider(deadline, driver.valid)
         argv, data = invocation(payload, driver.profile.role)
     except Failure:
         raise
     except Exception:
         raise Failure(UNAVAILABLE, reason="ENGINEER_ISOLATION_UNVERIFIED") from None
-    driver.sent = True
-    raw = transport(argv, data, deadline, driver.valid)
+    if _binding is None:
+        driver.sent = True
+        raw = transport(argv, data, deadline, driver.valid)
+    else:
+        raw = transport(argv, data, deadline, driver.valid, driver=driver)
     try:
         return json.dumps(decode(raw, detailed=True, driver=driver), allow_nan=False).encode()
     except Exception:
@@ -264,6 +278,9 @@ def decode(data: bytes, *, detailed=False, driver=None):
             else "text"
         )
         part = e["part"]
+        if detailed and expected == "text" and e.get("type") == "reasoning":
+            # Never include reasoning in output, logs or diagnostics.
+            expected = "reasoning"
         if (
             e.get("type") != expected
             or part.get("type") != expected.replace("_", "-")

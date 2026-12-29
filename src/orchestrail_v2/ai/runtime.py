@@ -12,7 +12,7 @@ from ..persistence import models as m
 from ..api.control import uid, owner_access, gate, halts, fingerprint
 from . import ledger as l
 from .drivers.live import OpenAICompatExecutor, CliAgentExecutor, Failure
-from .drivers.engineer import MODEL as ENGINEER_MODEL
+from .drivers.engineer import MODEL as ENGINEER_MODEL, permitted
 from .drivers.offline import DeterministicExecutor
 from .port import AIExecutorPort
 from .port import (
@@ -59,6 +59,7 @@ def binding(db, t, p, r, x, cmd):
             t.owner_user_id,
             t.stage_label,
             t.closure_state,
+            v.delivery_mode,
             v.goal,
             v.acceptance_criteria_json,
             v.workflow_release_id,
@@ -215,6 +216,10 @@ def execute(factory, j):
             args = lock(db, j)
             if not valid(db, j, *args) or db.get(m.Usage, j.key).status != "RUNNING":
                 return False
+            if j.model == ENGINEER_MODEL and not permitted(
+                db, j, args[0], args[1], db.get(m.TaskRevisionRow, args[2].revision_id), args[3]
+            ):
+                raise Failure(UNAVAILABLE, reason="ENGINEER_ISOLATION_UNVERIFIED")
             if j.profile.role != PLANNER:
                 from ..api import engine as e
 
@@ -242,6 +247,8 @@ def execute(factory, j):
             else:
                 cls = CliAgentExecutor if j.driver == "cli_agent" else OpenAICompatExecutor
                 driver = cls(j.profile, j.model, end - start, live, provider_key, invalid_feedback)
+                if j.model == ENGINEER_MODEL:
+                    driver.job_authorized = True
             method = {
                 PLANNER: driver.execute_plan,
                 CODER: driver.execute_coding,
