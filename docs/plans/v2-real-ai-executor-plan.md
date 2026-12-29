@@ -1,11 +1,13 @@
 # Orchestrail V2 真实 AI 执行器接入实施计划
 
-**版本**　v1.2（2026-12-27 已通过隔离集成验收并全量合入本地 `main` · 基线 `bf5f2c5`） · 更新于 2026-12-27  
+**版本**　v1.3（2026-12-29 已合入 `mn01` 真实 Engineer 试点收口 · 基线 `b2504ac`） · 更新于 2026-12-29  
 **关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [技术架构评审](../decisions/open-decisions.md) · [核心架构 RFC](../architecture/rfc-core-design.md) · [V1 复用参考图](../references/v1-reuse-map.md) · [真实 AI 体验与增量界面规范](../design/v2-real-ai-ux-ui-spec.md) · [真实 AI API 与错误码契约](../architecture/api-contract-real-ai-executor.md)
 
 > **定位与基线声明**：本计划承接最新本地 `main`（后端/契约基线 `79171c8`，含 R3-03 前端工作台升级 `ed8ef44`），在不依赖公司内网凭据（内网 GitLab / OIDC / Docker 宿主）的前提下，将当前确定性演示脚本升级为**可插拔的真实 AI 执行层**，在内置双仓演示应用（`sandbox_demo/order-api` + `sandbox_demo/shop-web`）中跑通**真 AI 规划 → 本人确认 → 真 AI 受控改码 → 自动测试/复测 → 真 AI 独立只读审查 → 预检交付**端到端受控研发闭环。**默认执行器保持 `deterministic`**，确保离线 CI 与既有测试 **0 跳过、零外部密钥依赖**。
 >
 > **2026-12-27 合入基线声明**：前后端已按序完成开发并通过隔离集成验收，于 2026-12-27 经 `--ff-only` 全量合入本地 `main`（完整保留 `539c04b -> e1efc69 (Backend eff7daa) -> bf5f2c5 (Frontend 29ce54c)` 合并历史）。全量复验通过：**后端 173/173（含 PG16 迁移 `0005_real_ai_executor`）+ 前端 109/109 Vitest + 18/18 契约 E2E + 6/6 合并态真实后端 E2E、0 条 >500 kB 构建告警、`openai_compat` 与 `cli_agent` 双驱动演练通过，零外部写入、零密钥泄露**（详见[第 7 节](#7-2026-12-27-全量合入基线与验收记录)）。
+>
+> **2026-12-29 `mn01` 真实 Engineer 试点收口声明**：经主人授权，已先后合入 `young8i/mn01-engineer-access`（`51fdd8d` → `094bf36`）与 `young8i/mn01-engineer-197`（`0aa0c0e` → `b2504ac`），后端 **321/321**（含 PG 16.16）、前端 **112/112**、生产构建与 OpenAPI 0 diff 全通过；`mn01` 内网工作台 `https://10.68.30.30:28443/` 已上线并跑通一次真实 Engineer CLI 双仓模拟交付闭环（详见[第 8 节](#8-2026-12-29-mn01-真实-engineer-试点收口与诚实边界)，含严格诚实边界声明）。
 
 ---
 
@@ -243,3 +245,21 @@ flowchart LR
 | **后端全量回归** | `uv sync --locked && uv lock --check && uv run ruff check src tests && uv run pytest -qs`（含本地 PG16 与 Alembic 迁移 `0001_wave0`~`0005_real_ai_executor`） | **173/173 全绿（0 跳过）** |
 | **前端全量与 E2E** | `npm ci && npm run typecheck && npm run build && npm test` + 契约 E2E + 合并态真实后端 E2E | **109/109 Vitest + 18/18 契约 E2E + 6/6 合并态真实后端 E2E，0 条 >500 kB 构建告警** |
 | **双驱动演练与安全红线** | `openai_compat` + `cli_agent` 双驱动闭环演练；默认 `deterministic` 零密钥回归；脱敏与写入审计 | **双驱动演练全部通过，零外部写入、零密钥泄露** |
+
+---
+
+## 8. 2026-12-29 `mn01` 真实 Engineer 试点收口与诚实边界
+
+| 维度 | 收口事实与实测证据 | 结果 |
+| --- | --- | --- |
+| **主线合入基线** | 经主人授权依次 `--no-ff` 合入 `young8i/mn01-engineer-access`（`51fdd8d` → `094bf36`）与 `young8i/mn01-engineer-197`（`0aa0c0e` → `b2504ac`） | 已合入本地 `main` 并推送至 `github/main` |
+| **全量回归验收** | 后端 `uv sync --locked` / `uv lock --check` / `ruff` / OpenAPI 比对 / 全量 `pytest`（含 PG 16.16）；前端 `npm ci` / `typecheck` / `build` / `vitest` | **后端 321/321（含 PG 16.16）、前端 112/112、生产构建（0 条 >500 kB chunk 告警）与 OpenAPI 0 diff 全通过** |
+| **`mn01` 内网工作台上线** | `https://10.68.30.30:28443/`（`Orchestrail196.app` + `Confirm.command` 本人确认登录，五服务健康 `200`，`CLI_AGENT` / PG16 / OIDC 就绪） | 已上线就绪 |
+| **真实 Engineer CLI 双仓模拟交付闭环** | `PLAN 4.798s` → `DEV 11.817s` → 浏览器首次自测通过 → 全新独立 `REVIEW 16.181s` → `DryRun` 模拟交付 | **一次完整闭环跑通**：3 次独立会话、0 工具/错误事件、单一裸 JSON 通过业务校验、SSE 续传与交付前后预览均 `200`、外部远端写入 `0` |
+| **费用统计口径** | 同一闭环 3 次独立会话费用记录 | CLI 原报费用数值合计 **`0.0262483558`**（币种与实扣未知）；应用保守估算 **`0.201360` 美元** |
+
+### 诚实边界与未启项说明（严格禁止夸大）
+
+1. **适用范围仅限内置演示双仓模板与模拟交付**：GitLab、Docker、对象存储（RustFS/MinIO）与 Temporal **均未在该 `28443` 试点启用**，严禁在该工作台输入真实业务资料。
+2. **安全与传输边界如实声明**：按主人 2026-12-29 授权，本试点**未启用旧沙箱与出站代理**；工作台网页 HTTPS 仅覆盖浏览器到内网入口的传输，**不代表模型传输加密**；`glm5.3-flash` 下游路由**未实证**。
+3. **与门禁 G3 及后续接入的边界**：门禁 G3 剩余 4 项人工现场核验已按主人决定**暂缓关闭（G3 暂不放行）**；真实业务仓接入与 GitLab 本人映射留待主人后续主动发起。
