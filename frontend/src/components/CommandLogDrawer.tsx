@@ -161,7 +161,7 @@ export function CommandLogDrawer({
                 ✓ 脱敏合格副本
               </span>
               <span className={`badge ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
-              {isFailed && !step.counts_against_fix_limit ? (
+              {isEnvFailure && !step.counts_against_fix_limit ? (
                 <span className="badge badge-ok" data-testid="cmd-log-no-deduct-badge">
                   ! 失败未扣自动修复次数
                 </span>

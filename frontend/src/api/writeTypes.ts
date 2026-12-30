@@ -47,6 +47,7 @@ export interface CreateTaskDraftResponse {
   state_version: number;
   status: 'DRAFT' | 'ADMISSION_BLOCKED' | string;
   missing_admission_items: string[];
+  target_repo_keys?: string[] | null;
 }
 
 /** 对齐 ff1da0f OpenAPI Patch (additionalProperties: false) */
@@ -89,6 +90,7 @@ export interface SubmitRevisionResponse {
   pinned_policy_release_id: string;
   workflow_release_id: string;
   operation_id: string;
+  target_repo_keys?: string[] | null;
 }
 
 /** 对齐 ff1da0f OpenAPI NextDraft (additionalProperties: false) */

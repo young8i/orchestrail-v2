@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DefaultAuthClient } from '../api/authClient';
 import { ReadOnlyApiClient } from '../api/client';
+import type { CommandStepResult } from '../api/genericRepoTypes';
 import type { TaskTestReportsResponse } from '../api/wave2Types';
+import { CommandLogDrawer } from '../components/CommandLogDrawer';
 import { TestRoundsSection } from '../components/TestRoundsSection';
 
 describe('Wave R-3 — CommandStepsStrip 与懒加载 CommandLogDrawer', () => {
@@ -142,4 +144,145 @@ describe('Wave R-3 — CommandStepsStrip 与懒加载 CommandLogDrawer', () => {
     await waitFor(() => expect(screen.queryByTestId('command-log-drawer')).toBeNull());
     expect(document.activeElement).toBe(triggerBtn);
   });
+
+  it.each([
+    { status: 'ENV_COMMAND_ERROR', slot: 'install', exitCode: 127, summary: '依赖源连接失败' },
+    { status: 'COMMAND_TIMEOUT', slot: 'build', exitCode: 124, summary: '构建超时终止' },
+  ])(
+    'shows no-deduct badge for env failure $status when counts_against_fix_limit is false',
+    async ({ status, slot, exitCode, summary }) => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            artifact_id: `log-${status}`,
+            task_id: 'TASK-HOSP-2',
+            run_id: 'RUN-H2',
+            round_no: 1,
+            repo_key: 'hospital_case_management',
+            slot,
+            exit_code: exitCode,
+            duration_ms: 5200,
+            sanitization_status: 'CLEAN',
+            truncated: false,
+            content: `[ENV] ${summary}`,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const apiClient = new ReadOnlyApiClient({
+        authClient: new DefaultAuthClient({ fetchImpl: fetchMock }),
+        fetchImpl: fetchMock,
+      });
+      const step: CommandStepResult = {
+        step_id: `step-${status}`,
+        repo_key: 'hospital_case_management',
+        slot,
+        status,
+        exit_code: exitCode,
+        duration_ms: 5200,
+        failure_category: 'ENV_INTERRUPTED',
+        counts_against_fix_limit: false,
+        sanitization_status: 'CLEAN',
+        log_artifact_id: `log-${status}`,
+        summary,
+      };
+
+      render(
+        <CommandLogDrawer
+          open
+          taskId="TASK-HOSP-2"
+          roundNo={1}
+          step={step}
+          apiClient={apiClient}
+          onClose={vi.fn()}
+        />,
+      );
+
+      await waitFor(() => expect(screen.getByTestId('command-log-content')).toBeInTheDocument());
+      expect(screen.getByTestId('cmd-log-no-deduct-badge')).toHaveTextContent(
+        '! 失败未扣自动修复次数',
+      );
+      expect(screen.getByTestId('cmd-log-attribution-strip')).toHaveTextContent(
+        '环境/命令基础设施失败',
+      );
+    },
+  );
+
+  it.each([
+    {
+      status: 'BUILD_COMPILE_FAILURE',
+      slot: 'build',
+      countsAgainstFixLimit: false,
+      summary: 'TypeScript 编译报错',
+    },
+    {
+      status: 'TEST_ASSERTION_FAILURE',
+      slot: 'unit_test',
+      countsAgainstFixLimit: undefined as unknown as boolean,
+      summary: '单测断言失败',
+    },
+    {
+      status: 'LINT_FAILURE',
+      slot: 'lint',
+      countsAgainstFixLimit: false,
+      summary: 'ESLint 规则不通过',
+    },
+  ])(
+    'never shows no-deduct badge for code failure $status even when counts_against_fix_limit is false or undefined',
+    async ({ status, slot, countsAgainstFixLimit, summary }) => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            artifact_id: `log-${status}`,
+            task_id: 'TASK-HOSP-3',
+            run_id: 'RUN-H3',
+            round_no: 2,
+            repo_key: 'hospital_case_management',
+            slot,
+            exit_code: 1,
+            duration_ms: 8100,
+            sanitization_status: 'CLEAN',
+            truncated: false,
+            content: `[CODE] ${summary}`,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const apiClient = new ReadOnlyApiClient({
+        authClient: new DefaultAuthClient({ fetchImpl: fetchMock }),
+        fetchImpl: fetchMock,
+      });
+      const step: CommandStepResult = {
+        step_id: `step-${status}`,
+        repo_key: 'hospital_case_management',
+        slot,
+        status,
+        exit_code: 1,
+        duration_ms: 8100,
+        failure_category: 'FUNCTIONAL_FAILURE',
+        counts_against_fix_limit: countsAgainstFixLimit,
+        sanitization_status: 'CLEAN',
+        log_artifact_id: `log-${status}`,
+        summary,
+      };
+
+      render(
+        <CommandLogDrawer
+          open
+          taskId="TASK-HOSP-3"
+          roundNo={2}
+          step={step}
+          apiClient={apiClient}
+          onClose={vi.fn()}
+        />,
+      );
+
+      await waitFor(() => expect(screen.getByTestId('command-log-content')).toBeInTheDocument());
+      expect(screen.queryByTestId('cmd-log-no-deduct-badge')).toBeNull();
+      expect(screen.queryByText(/未扣自动修复次数/)).toBeNull();
+      expect(screen.getByTestId('cmd-log-attribution-strip')).toHaveTextContent(
+        '进入受控修复轮次核算',
+      );
+    },
+  );
 });

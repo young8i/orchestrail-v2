@@ -205,6 +205,7 @@ export interface TaskRevisionDetail {
   split_reason?: string | null;
   browser_runner?: BrowserRunnerMode | null;
   browser_profile_policy?: BrowserProfilePolicy | null;
+  target_repo_keys?: string[] | null;
 }
 
 export interface TaskRunDetail {
