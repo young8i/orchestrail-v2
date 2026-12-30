@@ -152,7 +152,7 @@ def mirror_paths(root, project, key):
     return child(directory, identifier(key) + ".git"), child(directory, key + ".lock")
 
 
-def prepare(root, project, run, key, *, credentials=None, timeout=5):
+def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branch=None):
     repo = registry(project)[key]
     if repo.workspace_kind != REAL or repo.status not in ("READY", "INTEGRATION_ONLY"):
         fail(422, missing_items=["project_repositories"])
@@ -179,20 +179,23 @@ def prepare(root, project, run, key, *, credentials=None, timeout=5):
             ):
                 raise ValueError("unexpected mirror")
             if not path.exists():
-                with askpass(root, credentials) as env:
-                    env["GIT_ALLOW_PROTOCOL"] = repo.remote_origin.split(":")[0]
-                    env["HOME"] = str(mirror)
-                    command(
-                        root,
-                        mirror,
-                        "fetch",
-                        "--no-tags",
-                        "--no-recurse-submodules",
-                        "--no-write-fetch-head",
-                        remote,
-                        "+" + ref + ":" + ref,
-                        env=env,
-                    )
+                if fetch_branch is not None:
+                    fetch_branch(mirror, key, target=repo.default_target_branch)
+                else:
+                    with askpass(root, credentials) as env:
+                        env["GIT_ALLOW_PROTOCOL"] = repo.remote_origin.split(":")[0]
+                        env["HOME"] = str(mirror)
+                        command(
+                            root,
+                            mirror,
+                            "fetch",
+                            "--no-tags",
+                            "--no-recurse-submodules",
+                            "--no-write-fetch-head",
+                            remote,
+                            "+" + ref + ":" + ref,
+                            env=env,
+                        )
                 head = command(root, mirror, "rev-parse", "--verify", ref)
                 if repo.baseline and head != repo.baseline:
                     fail(422, "REPO_TARGET_BRANCH_INVALID", reason="BASELINE_MISMATCH")

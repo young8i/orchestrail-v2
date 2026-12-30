@@ -9,27 +9,72 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import ssl
-import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from types import MappingProxyType
 from urllib.parse import quote
 
 import httpx
+from fastapi import HTTPException
 
 from orchestrail_v2.delivery.port import RepoDeliveryRequest, RepoDeliveryResult
 from orchestrail_v2.domain.models import DeliveryMode, RepoDeliveryStatus
 
+from ..ai.drivers.live import unique
+from ..api.errors import MESSAGES, fail
 from ..diagnostics import PrivateDict, private_requests, run_child
+from ..workspace import registry
+from ..workspace.git import askpass
 
 CredentialProvider = Callable[[str], tuple[str, str]]  # repo_key -> (username, token)
 
 
 class DeliverySafetyError(RuntimeError):
     """违反内置受控 Git 交付安全约束时抛出。"""
+
+
+class TransportViolation(HTTPException, DeliverySafetyError):
+    def __init__(self, reason):
+        code = "GITLAB_HTTP_POLICY_VIOLATION"
+        super().__init__(
+            422,
+            dict(
+                code=code,
+                message=MESSAGES[code],
+                retryable=False,
+                details=dict(policy_reason=reason, counts_against_fix_limit=False),
+            ),
+        )
+
+
+def check_origin(origin, policy, pin):
+    if (
+        not isinstance(origin, str)
+        or not registry.origin_allowed(origin, pin)
+        or (policy, pin)
+        != ((registry.HTTP, origin) if origin.startswith("http://") else (registry.HTTPS, None))
+    ):
+        raise TransportViolation("ORIGIN")
+
+
+def reject_proxy():
+    if any(k.casefold().endswith("_proxy") and v for k, v in os.environ.items()):
+        raise TransportViolation("PROXY")
+
+
+def checked_json(response):
+    if not response.is_success:
+        raise httpx.HTTPError("GitLab request denied")
+    try:
+        return json.loads(response.content, object_pairs_hook=unique)
+    except (TypeError, ValueError, RecursionError):
+        pass
+    raise ValueError("invalid GitLab response")
 
 
 class BuiltinGitLabDeliveryService:
@@ -44,19 +89,59 @@ class BuiltinGitLabDeliveryService:
         timeout_seconds: float = 30.0,
         projects=None,
         ca_bundle=None,
+        transport_policy=registry.HTTPS,
+        controlled_http_origin=None,
+        targets=None,
+        project_ids=None,
     ) -> None:
-        self._gitlab_base_url = gitlab_base_url.rstrip("/")
-        if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self._gitlab_base_url):
-            raise DeliverySafetyError("HTTPS origin required")
-        self.projects = projects or {}
+        check_origin(gitlab_base_url, transport_policy, controlled_http_origin)
+        self._origin = self._gitlab_base_url = gitlab_base_url
+        self._policy = transport_policy
+        self.projects = MappingProxyType(dict(projects or {}))
+        self.targets = MappingProxyType(dict(targets or {}))
+        self.project_ids = MappingProxyType(dict(project_ids or {}))
+        if (
+            self.projects
+            and http_client
+            and (http_client.trust_env or http_client.follow_redirects)
+        ):
+            raise TransportViolation("CLIENT_POLICY")
+        if (transport_policy == registry.HTTP and not self.projects) or any(
+            not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)+[A-Za-z0-9_][A-Za-z0-9_.-]*", path)
+            or path.endswith(".git")
+            for path in self.projects.values()
+        ):
+            raise TransportViolation("PROJECT_PATH")
         self.ca = ca_bundle
         self.timeout = min(30, max(1, timeout_seconds))
         self._credential_provider = credential_provider
         self._http = http_client or httpx.Client(
             timeout=self.timeout,
             trust_env=False,
+            follow_redirects=False,
             verify=ssl.create_default_context(cafile=ca_bundle),
         )
+
+    def _bound(self):
+        if self._gitlab_base_url != self._origin:
+            raise TransportViolation("ORIGIN")
+        if self._policy == registry.HTTP or self.targets:
+            reject_proxy()
+
+    def _destination(self, req):
+        self._bound()
+        if self.projects and (
+            self.projects.get(req.repo_key) != req.gitlab_project_path
+            or (req.remote_url if getattr(req, "remote_url", "") else None)
+            not in (None, self._origin + "/" + req.gitlab_project_path + ".git")
+            or self.targets
+            and (
+                not req.remote_url
+                or self.targets.get(req.repo_key) != req.target_branch
+                or req.source_branch == req.target_branch
+            )
+        ):
+            raise TransportViolation("PROJECT_PATH")
 
     def _verify_exact_local_head(self, worktree_path: str, expected_sha: str) -> str:
         proc = run_child(
@@ -64,7 +149,7 @@ class BuiltinGitLabDeliveryService:
             env={
                 "PATH": os.environ["PATH"],
                 "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_ALLOW_PROTOCOL": "",
             },
             capture_output=True,
@@ -76,9 +161,7 @@ class BuiltinGitLabDeliveryService:
             raise DeliverySafetyError("无法读取工作区 HEAD")
         actual_sha = proc.stdout.strip()
         if actual_sha != expected_sha:
-            raise DeliverySafetyError(
-                "工作区 HEAD 与已获批受测提交不一致，已阻止推送"
-            )
+            raise DeliverySafetyError("工作区 HEAD 与已获批受测提交不一致，已阻止推送")
         return actual_sha
 
     def fetch_main(self, path, key, *, target="main"):
@@ -87,6 +170,13 @@ class BuiltinGitLabDeliveryService:
 
             if target not in TARGETS:
                 raise DeliverySafetyError("invalid isolated target")
+        self.fetch_branch(path, key, target=target)
+
+    def fetch_branch(self, path, key, *, target):
+        self._bound()
+        registry.branch(target)
+        if key not in self.projects or (self.targets and self.targets.get(key) != target):
+            fail(422, "REPO_TARGET_BRANCH_INVALID", reason="UNREGISTERED_REF")
         self._run_controlled_git_push(
             worktree_path=str(path),
             remote_url=self._gitlab_base_url + "/" + self.projects[key] + ".git",
@@ -106,14 +196,17 @@ class BuiltinGitLabDeliveryService:
         repo_key: str,
         fetch=False,
     ) -> None:
-        if source_branch.startswith("+") or ":" in source_branch:
+        self._bound()
+        if (not fetch and source_branch.startswith("+")) or ":" in source_branch:
             raise DeliverySafetyError("非法分支名：禁止强制 refspec 覆盖")
 
+        registry.branch(source_branch)
         if self.projects:
-            if remote_url != self._gitlab_base_url + "/" + self.projects[
-                repo_key
-            ] + ".git" or not remote_url.startswith("https://"):
-                raise DeliverySafetyError("untrusted destination")
+            if (
+                repo_key not in self.projects
+                or remote_url != self._origin + "/" + self.projects[repo_key] + ".git"
+            ):
+                raise TransportViolation("PROJECT_PATH")
             config = run_child(
                 [
                     "git",
@@ -132,7 +225,7 @@ class BuiltinGitLabDeliveryService:
                 env={
                     "PATH": os.environ["PATH"],
                     "GIT_CONFIG_NOSYSTEM": "1",
-                    "GIT_CONFIG_GLOBAL": "/dev/null",
+                    "GIT_CONFIG_GLOBAL": os.devnull,
                 },
             )
             if set(config.stdout.splitlines()) - {
@@ -143,6 +236,7 @@ class BuiltinGitLabDeliveryService:
                 "core.ignorecase",
                 "core.precomposeunicode",
                 "core.symlinks",
+                "orchestrail.source",
             }:
                 raise DeliverySafetyError("unexpected git config")
         elif (
@@ -151,28 +245,15 @@ class BuiltinGitLabDeliveryService:
             or not (Path(remote_url) / "HEAD").is_file()
         ):
             raise DeliverySafetyError("仅允许本地裸仓")
-        username, token = self._credential_provider(repo_key)
-        askpass_fd, askpass_path = tempfile.mkstemp(prefix="orchestrail-askpass-", suffix=".sh")
-        try:
-            os.fchmod(askpass_fd, stat.S_IRWXU)
-            with os.fdopen(askpass_fd, "w", encoding="utf-8") as fh:
-                fh.write("#!/bin/sh\n")
-                fh.write('case "$1" in\n')
-                fh.write('  *Username*) printf "%s\\n" "$ORCHESTRAIL_GIT_USER" ;;\n')
-                fh.write('  *) printf "%s\\n" "$ORCHESTRAIL_GIT_TOKEN" ;;\n')
-                fh.write("esac\n")
-
-            env = {
-                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": "/dev/null",
-                "GIT_ALLOW_PROTOCOL": "https" if self.projects else "file",
-                "LC_ALL": "C",
-                "GIT_TERMINAL_PROMPT": "0",
-                "GIT_ASKPASS": askpass_path,
-                "ORCHESTRAIL_GIT_USER": username,
-                "ORCHESTRAIL_GIT_TOKEN": token,
-            }
+        with (
+            tempfile.TemporaryDirectory(prefix="orchestrail-git-") as home,
+            askpass(home, self._credentials(repo_key)) as env,
+        ):
+            env.update(
+                GIT_ALLOW_PROTOCOL=self._origin.split(":")[0] if self.projects else "file",
+                HOME=home,
+                ORCHESTRAIL_GIT_TOKEN=env["OT_PASS"],
+            )
             if self.ca:
                 env["GIT_SSL_CAINFO"] = self.ca
             # 显式使用精确 SHA:refs/heads/<branch> 非强推，避免依赖本地分支名漂移或隐式配置
@@ -183,7 +264,11 @@ class BuiltinGitLabDeliveryService:
                     "-C",
                     worktree_path,
                     "-c",
-                    "core.hooksPath=/dev/null",
+                    "core.hooksPath=" + os.devnull,
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-c",
+                    "http.proxy=",
                     "-c",
                     "push.followTags=false",
                     "-c",
@@ -198,6 +283,8 @@ class BuiltinGitLabDeliveryService:
                         [
                             "fetch",
                             "--no-tags",
+                            "--no-recurse-submodules",
+                            "--no-write-fetch-head",
                             remote_url,
                             f"refs/heads/{source_branch}:refs/heads/{source_branch}",
                         ]
@@ -206,19 +293,35 @@ class BuiltinGitLabDeliveryService:
                     ),
                 ],
                 env=env,
+                shell=False,
                 timeout=self.timeout,
                 capture_output=True,
                 text=False,
                 check=False,
             )
             if proc.returncode != 0:
-                raise DeliverySafetyError("受控 Git 推送失败")
-        finally:
-            Path(askpass_path).unlink(missing_ok=True)
+                if re.search(rb"\b30[12378]\b|redirect", proc.stderr, re.IGNORECASE):
+                    raise TransportViolation("REDIRECT")
+                if fetch and b"couldn't find remote ref" in proc.stderr:
+                    fail(422, "REPO_TARGET_BRANCH_INVALID", reason="MISSING_REF")
+                raise DeliverySafetyError("受控 Git 操作失败")
+
+    def _credentials(self, repo_key):
+        try:
+            username, token = self._credential_provider(repo_key)
+            if all(
+                isinstance(v, str) and v.isascii() and v.isprintable() and v and " " not in v
+                for v in (username, token)
+            ):
+                return PrivateDict(username=username, password=token)
+        except Exception:
+            pass
+        raise DeliverySafetyError("missing GitLab credentials")
 
     def push_branch(self, req: RepoDeliveryRequest) -> RepoDeliveryResult:
         if req.mode != DeliveryMode.REAL:
             raise DeliverySafetyError("BuiltinGitLabDeliveryService 仅接受 REAL 模式请求")
+        self._destination(req)
         self._verify_exact_local_head(req.worktree_path, req.tested_commit_sha)
         self._run_controlled_git_push(
             worktree_path=req.worktree_path,
@@ -238,23 +341,42 @@ class BuiltinGitLabDeliveryService:
             real_remote_writes=1,
         )
 
+    @private_requests()
+    def _send(self, method, url, **kwargs):
+        self._bound()
+        if not url.startswith(self._origin + "/api/v4/"):
+            raise TransportViolation("ORIGIN")
+        try:
+            # Client.build_request merges cookies and default headers. Construct a
+            # fresh request instead, even when borrowing a pooled connection.
+            request = httpx.Request(method, url, **kwargs)
+            response = self._http.send(request, follow_redirects=False, auth=None)
+        except httpx.TransportError:
+            error = httpx.ReadTimeout("GitLab unavailable")
+        except Exception:
+            error = httpx.HTTPError("GitLab unavailable")
+        else:
+            if response.is_redirect or response.url != request.url:
+                raise TransportViolation("REDIRECT")
+            if response.headers.get("x-next-page") or "next" in response.links:
+                raise ValueError("ambiguous page")
+            return response
+        raise error
+
     def _read(self, url, **kwargs):
         for attempt in range(2):
             try:
-                with private_requests():
-                    response = self._http.get(url, **kwargs)
-                if response.headers.get("x-next-page") or 'rel="next"' in response.headers.get(
-                    "link", ""
-                ):
-                    raise ValueError("ambiguous page")
+                response = self._send("GET", url, **kwargs)
                 if response.status_code not in (502, 503, 504) or attempt:
                     return response
             except httpx.TransportError:
                 if attempt:
-                    raise httpx.ReadTimeout("GitLab unavailable") from None
+                    raise
 
     def _gitlab_headers(self, repo_key: str) -> dict[str, str]:
-        _, token = self._credential_provider(repo_key)
+        if self.projects and repo_key not in self.projects:
+            raise TransportViolation("PROJECT_PATH")
+        token = self._credentials(repo_key)["password"]
         return PrivateDict({"PRIVATE-TOKEN": token, "Content-Type": "application/json"})
 
     def _mr_url(self, req, mr):
@@ -264,6 +386,7 @@ class BuiltinGitLabDeliveryService:
         return f"{self._gitlab_base_url}/{req.gitlab_project_path}/-/merge_requests/{iid}"
 
     def _list_open_mrs(self, req: RepoDeliveryRequest) -> list[dict]:
+        self._destination(req)
         encoded_proj = quote(req.gitlab_project_path, safe="")
         url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests"
         resp = self._read(
@@ -275,14 +398,14 @@ class BuiltinGitLabDeliveryService:
                 "state": "opened",
             },
         )
-        resp.raise_for_status()
-        return self._checked_mrs(list(resp.json()), req.source_branch)
+        return self._checked_mrs(
+            checked_json(resp), req.source_branch, req.repo_key, req.target_branch
+        )
 
     def member_can_push(self, project, user, *, repo_key):
         url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/members/all/{quote(user, safe='')}"
         resp = self._read(url, headers=self._gitlab_headers(repo_key))
-        resp.raise_for_status()
-        return resp.json().get("can_push") is True
+        return checked_json(resp).get("can_push") is True
 
     def commit_history(self, project, start, end, *, repo_key):
         url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/repository/compare"
@@ -291,17 +414,15 @@ class BuiltinGitLabDeliveryService:
             headers=self._gitlab_headers(repo_key),
             params={"from": start, "to": end},
         )
-        resp.raise_for_status()
-        return resp.json()["commits"]
+        return checked_json(resp)["commits"]
 
     def fetch_branch_head(self, project, branch, *, repo_key):
         url = f"{self._gitlab_base_url}/api/v4/projects/{quote(self.projects.get(repo_key, project), safe='')}/repository/branches/{quote(branch, safe='')}"
         response = self._read(url, headers=self._gitlab_headers(repo_key))
         if response.status_code == 404:
             return None
-        response.raise_for_status()
-        sha = response.json()["commit"]["id"]
-        if self.projects and not re.fullmatch("[a-f0-9]{40}", sha):
+        sha = checked_json(response)["commit"]["id"]
+        if self.projects and not re.fullmatch("[a-f0-9]{40}|[a-f0-9]{64}", sha):
             raise ValueError("invalid head")
         return sha
 
@@ -312,10 +433,9 @@ class BuiltinGitLabDeliveryService:
             headers=self._gitlab_headers(repo_key),
             params={"source_branch": branch},
         )
-        response.raise_for_status()
-        return self._checked_mrs(response.json(), branch)
+        return self._checked_mrs(checked_json(response), branch, repo_key)
 
-    def _checked_mrs(self, items, branch):
+    def _checked_mrs(self, items, branch, key, target=None):
         if self.projects:
             for item in items:
                 if (
@@ -323,6 +443,17 @@ class BuiltinGitLabDeliveryService:
                     or item["iid"] < 1
                     or item["source_branch"] != branch
                     or item["source_project_id"] != item["target_project_id"]
+                    or (target and item.get("target_branch") != target)
+                    or (
+                        self.project_ids
+                        and (
+                            type(item["source_project_id"]) is not int
+                            or type(item["target_project_id"]) is not int
+                            or item["target_project_id"] != self.project_ids[key]
+                            or item.get("state") not in ("opened", "closed", "merged")
+                            or not re.fullmatch("[a-f0-9]{40}|[a-f0-9]{64}", item.get("sha", ""))
+                        )
+                    )
                 ):
                     raise ValueError("untrusted MR")
         return items
@@ -331,6 +462,7 @@ class BuiltinGitLabDeliveryService:
     def upsert_mr(self, req: RepoDeliveryRequest, *, previous=None) -> RepoDeliveryResult:
         if req.mode != DeliveryMode.REAL:
             raise DeliverySafetyError("BuiltinGitLabDeliveryService 仅接受 REAL 模式请求")
+        self._destination(req)
         existing = self._list_open_mrs(req)
         if previous:
             if (
@@ -340,12 +472,14 @@ class BuiltinGitLabDeliveryService:
             ):
                 raise DeliverySafetyError("原 MR 已变化")
             url = f"{self._gitlab_base_url}/api/v4/projects/{quote(req.gitlab_project_path, safe='')}/merge_requests/{existing[0]['iid']}"
-            response = self._http.put(
+            response = self._send(
+                "PUT",
                 url,
                 headers=self._gitlab_headers(req.repo_key),
                 json=dict(title=req.mr_title, description=req.mr_description),
             )
-            response.raise_for_status()
+            if not response.is_success:
+                raise httpx.HTTPError("GitLab request denied")
             from dataclasses import replace
 
             return replace(self.reconcile_repo(req), real_remote_writes=1)
@@ -389,7 +523,8 @@ class BuiltinGitLabDeliveryService:
 
         encoded_proj = quote(req.gitlab_project_path, safe="")
         url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests"
-        resp = self._http.post(
+        resp = self._send(
+            "POST",
             url,
             headers=self._gitlab_headers(req.repo_key),
             json={
@@ -399,8 +534,11 @@ class BuiltinGitLabDeliveryService:
                 "description": req.mr_description,
             },
         )
-        resp.raise_for_status()
-        mr = resp.json()
+        mr = checked_json(resp)
+        if self.project_ids:
+            self._checked_mrs([mr], req.source_branch, req.repo_key, req.target_branch)
+            if mr["sha"] != req.tested_commit_sha or mr["state"] != "opened":
+                raise DeliverySafetyError("unverified MR")
         return RepoDeliveryResult(
             repo_key=req.repo_key,
             mode=DeliveryMode.REAL,
@@ -450,8 +588,11 @@ class BuiltinGitLabDeliveryService:
         encoded_proj = quote(self.projects.get(repo_key, gitlab_project_path), safe="")
         url = f"{self._gitlab_base_url}/api/v4/projects/{encoded_proj}/merge_requests/{mr_iid}"
         resp = self._read(url, headers=self._gitlab_headers(repo_key))
-        resp.raise_for_status()
-        mr = resp.json()
+        mr = checked_json(resp)
+        if self.project_ids:
+            self._checked_mrs([mr], mr["source_branch"], repo_key, self.targets[repo_key])
+            if mr["iid"] != mr_iid:
+                raise ValueError("untrusted MR")
         return {
             "mr_ref": f"!{mr['iid']}",
             "merge_state": str(mr.get("state", "unknown")).upper(),

@@ -1,6 +1,8 @@
 """Per-effect ledger and fresh GitLab checks."""
 
+from fastapi import HTTPException
 from sqlalchemy import select
+from ..workspace import registry
 from orchestrail_v2.persistence import models as m
 from .control import event, fingerprint
 from .errors import fail
@@ -42,11 +44,62 @@ def check_scope(db, git, d):
     plan = (d.context or {}).get("plan")
     if not isinstance(plan, dict) or not all(isinstance(item, dict) for item in plan.values()):
         invalid()
-    if not drill:
-        if any(p.get("target_branch") != "main" for p in plan.values()):
-            invalid()
-        return
     r = db.get(m.TaskRunRow, d.run_id)
+    if not drill:
+        from . import lab
+        from ..infra.gitlab import GenericGitLabAdapter, for_project
+
+        if not isinstance(git, GenericGitLabAdapter):
+            if any(p.get("target_branch") != lab.TEMPLATE_BRANCH for p in plan.values()):
+                invalid()
+            return
+        task = db.get(m.TaskRow, r.task_id)
+        project = db.get(m.ProjectRow, task.project_id)
+        data = db.get(m.Execution, d.run_id).data
+        bound = rows(db, d)
+        decision = db.get(m.DecisionRow, d.decision_id)
+        if (
+            git is not for_project(project, db.info.get("pilot"))
+            or d.context.get("project_id") != project.id
+            or not data.get("real_git")
+            or registry.binding(project) != data["registry_binding"]
+            or not plan
+            or set(plan) != set(data["keys"])
+            or set(plan) != {a.repo_key for a in bound}
+            or not decision
+            or decision.status != "RESOLVED"
+            or decision.decision_type != "DELIVERY_CONFIRM_REAL"
+            or decision.task_id != task.id
+            or decision.run_id != r.id
+            or decision.revision_id != r.revision_id
+            or decision.binding_hash != d.binding_hash
+            or decision.owner_user_id != task.owner_user_id
+            or (decision.resolution or {}).get("delivery_id") != d.id
+            or decision.resolution.get("action") != "CONFIRM_REAL_DELIVERY"
+            or decision.resolution.get("actor_id") != task.owner_user_id
+        ):
+            invalid()
+        for a in bound:
+            k = a.repo_key
+            p = plan[k]
+            if (
+                a.task_id != task.id
+                or a.revision_id != r.revision_id
+                or a.mode != "REAL"
+                or p["repo_key"] != k
+                or a.action_kind != p["action_kind"]
+                or a.target_branch != p["target_branch"]
+                or a.target_branch != data["target_branches"].get(k)
+                or a.target_branch != git.projects[k]["target_branch"]
+                or git.projects[k]["role"] != "MODIFIABLE"
+                or a.tested_commit != p["tested_commit"]
+                or a.target_head != p["frozen_target_head"]
+                or a.previous_mr_ref != p["previous_mr_ref"]
+                or ("mr_ref" in p and a.mr_ref != p["mr_ref"])
+            ):
+                invalid()
+        check_plan_hash(d, plan)
+        return
     if (
         not r
         or not d.context.get("base")
@@ -79,6 +132,10 @@ def check_scope(db, git, d):
         drill.pair(d.run_id, a, plan.get(a.repo_key))
         if "mr_ref" in plan[a.repo_key] and a.mr_ref != plan[a.repo_key]["mr_ref"]:
             invalid()
+    check_plan_hash(d, plan)
+
+
+def check_plan_hash(d, plan):
     frozen = [{k: v for k, v in plan[key].items() if k != "mr_ref"} for key in sorted(plan)]
     if "sha256:" + fingerprint([d.context["base"], frozen]) != d.binding_hash:
         invalid()
@@ -176,6 +233,13 @@ def verified(db, a, at, mr):
 
 
 def url(d, a, git=None):
+    from ..infra.gitlab import ProjectGitLab
+
+    if isinstance(git, ProjectGitLab):
+        project_id = d.context.get("project_id", "mall-core")
+        git = git.demo if project_id == "mall-core" else git.adapters.get(project_id)
+        if not git:
+            return None
     if a.mr_ref and getattr(git, "live", False):
         return (
             git.base + "/" + git.projects[a.repo_key]["path"] + "/-/merge_requests/" + a.mr_ref[1:]
@@ -209,6 +273,8 @@ def verify_all(db, git, d):
                 and f"!{items[0]['iid']}" == a.mr_ref
             ):
                 continue
+        except HTTPException:
+            raise
         except Exception:
             pass
         bad.append(a.repo_key)

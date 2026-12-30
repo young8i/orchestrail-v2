@@ -149,10 +149,12 @@ def wire(monkeypatch):
 
 
 def live(wire):
-    git = gitlab.LiveGitLab()
+    origin = "http://" + wire.host
+    git = gitlab.LiveGitLab(
+        origin=origin, transport_policy="CONTROLLED_INTRANET_HTTP", controlled_http_origin=origin
+    )
     git.http.close()
-    git.base = git.service._gitlab_base_url = "http://" + wire.host
-    git.http = git.service._http = httpx.Client(timeout=0.2, trust_env=False)
+    git.http = git.service._http = httpx.Client(timeout=0.2, trust_env=False, follow_redirects=False)
     return git
 
 

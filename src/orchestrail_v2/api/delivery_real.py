@@ -11,6 +11,8 @@ from .control import WRITE, Tx, event, state, uid
 from .errors import fail
 from .pilot import candidates, remote, require_access, iso
 from .plans import invalid
+from ..infra.gitlab import GenericGitLabAdapter
+from ..delivery.builtin_gitlab import TransportViolation
 
 execute_locks = [Lock() for _ in range(64)]
 router = APIRouter(prefix="/v2/tasks/{task_id}/deliveries", responses=WRITE)
@@ -82,7 +84,11 @@ def execute_one(w, d, a, b, kind):
         l.notify(db, t, d, a)
         raise
     try:
-        res = git.perform(req, kind, a.previous_mr_ref if a.action_kind == "UPDATE_MR" else None)
+        previous = a.previous_mr_ref if a.action_kind == "UPDATE_MR" else None
+        if isinstance(git, GenericGitLabAdapter):
+            res = git.perform(req, kind, previous, user=w.actor["id"])
+        else:
+            res = git.perform(req, kind, previous)
         if res.remote_head_sha != a.tested_commit:
             raise ValueError()
         if kind == "PUSH":
@@ -98,13 +104,15 @@ def execute_one(w, d, a, b, kind):
         w.writes += res.real_remote_writes
         d.real_remote_writes += res.real_remote_writes
         l.notify(db, t, d, a)
-    except Exception:
+    except Exception as error:
         command.dispatch_status = "UNKNOWN"
         a.repo_status = "WRITE_UNKNOWN"
         at.attempt_status = "UNKNOWN"
         d.status = "PAUSED_WRITE_UNKNOWN"
         event(db, t, "等待只读对账")
         l.notify(db, t, d, a)
+        if isinstance(error, TransportViolation):
+            raise
         fail(
             422,
             "DELIVERY_RESULT_UNKNOWN",
@@ -272,8 +280,12 @@ def reconcile(
         at = l.attempt(db, a, "MR") or l.attempt(db, a, "PUSH")
         from .drill190 import scope
 
-        if scope(git):
-            if getattr(git, "live", False):
+        if scope(git) or isinstance(git, GenericGitLabAdapter):
+            if isinstance(git, GenericGitLabAdapter):
+                from ..infra.gitlab import require_delivery
+
+                require_delivery(w, d.context["plan"])
+            elif getattr(git, "live", False):
                 git.credentials(repo_key, w.actor["id"])
             if not at or at.effect_key != (
                 req.effect_keys.mr_key if at.effect_type == "MR" else req.effect_keys.push_key
@@ -324,6 +336,8 @@ def reconcile(
                 if head and at.effect_type == "PUSH":
                     at.attempt_status = "PUSHED"
                     d.real_remote_writes += 1
+        except TransportViolation:
+            raise
         except (httpx.HTTPError, HTTPException, ValueError, OSError, KeyError):
             pass
         if outcome == "UNKNOWN_BLOCKED":

@@ -174,6 +174,25 @@ def _dispatch(factory, command_id, receiver, *, prepare):
         if prepare:
             cmd.dispatch_status = "DISPATCHING"
             return _PREPARED
+        if cmd.command_type == "PLAN" and not consuming and run.workspace_snapshot:
+            from ..infra.gitlab import stage_plan
+            from ..node.state import error as snapshot
+            from .errors import BLOCKS
+
+            if run.last_node_error and run.last_node_error.get("code") != "TEMPORAL_DISPATCH_FAILED":
+                return
+            try:
+                stage_plan(db, t, p, run, revision)
+            except HTTPException as exc:
+                code = exc.detail["code"]
+                if code not in BLOCKS:
+                    raise
+                info = exc.detail["details"]
+                run.last_node_error = snapshot(
+                    code, project_id=p.id, node_id=run.node_id, repo_key=info.get("repo_key"),
+                    reason=info.get("reason", info.get("policy_reason")),
+                )
+                return
         if local:
             from .engine import bind
 

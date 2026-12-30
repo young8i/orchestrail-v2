@@ -222,7 +222,7 @@ class DeliveryRepoRow(Base):
     repo_key: Mapped[str] = mapped_column(String(64), nullable=False)
     action_kind: Mapped[str] = mapped_column(String(32), nullable=False)
     tested_commit: Mapped[str] = mapped_column(String(64), nullable=False)
-    target_branch: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_branch: Mapped[str] = mapped_column(String(240), nullable=False)
     mr_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mr_url: Mapped[str | None] = mapped_column(String(256), nullable=True)
     repo_status: Mapped[str] = mapped_column(String(32), nullable=False)

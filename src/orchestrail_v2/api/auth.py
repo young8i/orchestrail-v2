@@ -177,28 +177,36 @@ def install_auth(app, get_db, oidc=None):
 
     @app.get("/v2/me", response_model=Me, responses=responses(401))
     def me(actor=Depends(get_current_actor), db=Depends(get_db)):
-        from ..infra.gitlab import enabled
+        from ..infra.gitlab import for_project, mapped
 
         assigned = roles(db, actor)
-        git = app.state.pilot
-        pilot = (
-            git
-            and "DEVELOPER" in roles(db, actor, "mall-core")
-            and (
-                app.state.sandbox
-                or (
-                    enabled(db.get(ProjectRow, "mall-core"))
-                    and actor["id"] in getattr(git, "users", {})
-                )
+        pilots = []
+        if app.state.pilot and "DEVELOPER" in assigned:
+            projects = db.scalars(
+                select(ProjectRow).join(ProjectRoleRow).where(
+                    ProjectRow.org_id == actor["org_id"],
+                    ProjectRoleRow.user_id == actor["id"],
+                    ProjectRoleRow.role == "DEVELOPER",
+                ).order_by(ProjectRow.id)
             )
-        )
+            for project in projects:
+                try:
+                    git = for_project(project, app.state.pilot)
+                    if git and (
+                        (app.state.sandbox and project.id == "mall-core")
+                        or (not app.state.sandbox and mapped(db, project, actor["id"], git))
+                    ):
+                        pilots.append(project.id)
+                except Exception:
+                    # A stale private binding cannot grant visibility or affect another tenant.
+                    continue
         return dict(
             user=actor,
             roles=assigned,
             milestone="V2-3",
             server_time=utcnow(),
             capabilities=dict(
-                real_delivery_pilot_projects=["mall-core"] if pilot else [],
+                real_delivery_pilot_projects=pilots,
                 can_create_task="DEVELOPER" in assigned,
                 can_manage_project_policy="PROJECT_POLICY_ADMIN" in assigned,
                 can_trigger_emergency_halt=bool(

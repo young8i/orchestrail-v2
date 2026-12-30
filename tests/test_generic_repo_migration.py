@@ -131,10 +131,12 @@ def test_registry_roundtrip(request, tmp_path, pg):
     assert current() == rows
     migrate("upgrade", "0007")
     assert current() == first
+    migrate("upgrade", "0008")
     migrate("check")
     migrate("downgrade", "base")
     assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
     migrate("upgrade", "0007")
+    migrate("upgrade", "0008")
     migrate("check")
     if not pg:
         engine.dispose()

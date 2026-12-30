@@ -9,6 +9,7 @@ from typing import Literal
 
 import httpx
 from pydantic import BaseModel
+from fastapi import HTTPException
 
 from ..ai.port import mode as ai_mode
 from ..ai.probe import probe as probe_ai
@@ -58,15 +59,33 @@ def postgres():
 
 
 def gitlab():
-    from .gitlab import LiveGitLab
+    from .gitlab import LiveGitLab, ProjectGitLab
+    from .gitlab_transition import load_projects
+    from ..workspace.registry import HTTP
 
+    root = os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR")
+    controlled = False
+    if root:
+        bindings = ProjectGitLab(load_projects(root))
+        try:
+            for adapter in bindings.adapters.values():
+                controlled |= adapter.policy == HTTP
+                for key in adapter.projects:
+                    for user in adapter.users:
+                        if adapter.verify(key, user) is not True:
+                            return False
+        finally:
+            bindings.close()
+        if not os.getenv("ORCHESTRAIL_GITLAB_BASE_URL"):
+            return HTTP if controlled else True
     git = LiveGitLab()
     with git.http:
         for key in git.projects:
             if not git.secret(key)[1] or not git.observer(key):
                 raise KeyError("missing injection")
         try:
-            return all(git.verify(k, user) is True for k in git.projects for user in git.users)
+            ready = all(git.verify(k, user) is True for k in git.projects for user in git.users)
+            return HTTP if ready and controlled else ready
         except KeyError:
             return False
 
@@ -136,15 +155,19 @@ def check(name, sandbox=False):
         mode = ai_mode().upper()
     if name == "temporal" and os.getenv("ORCHESTRAIL_DISPATCH_MODE") == "TEMPORAL":
         keys = "TEMPORAL TEMPORAL_NAMESPACE"
-    result = ["UNREACHABLE"]
+    if name == "gitlab" and os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR"):
+        keys = "GITLAB_PROJECTS_DIR"
+    result = ["UNREACHABLE", False]
 
     def run():
         try:
             with private_requests():
-                result[0] = "READY" if probe() else "DEGRADED"
+                outcome = probe()
+                result[0] = "READY" if outcome else "DEGRADED"
+                result[1] = name == "gitlab" and outcome == "CONTROLLED_INTRANET_HTTP"
         except KeyError:
             result[0] = "NOT_CONFIGURED"
-        except (ValueError, TypeError, httpx.HTTPStatusError):
+        except (ValueError, TypeError, httpx.HTTPStatusError, HTTPException):
             result[0] = "DEGRADED"
         except Exception:
             pass
@@ -165,6 +188,8 @@ def check(name, sandbox=False):
         thread.join(min(LIMIT, 5) if name == "ai_executor" else LIMIT)
     status = result[0]
     summary = SUMMARY[status]
+    if result[1]:
+        summary += " · 受控内网 HTTP（已锁精确 host:port · 禁跳转/禁代理）"
     if name == "ai_executor" and ENGINEER_TRIAL:
         summary = f"{ENGINEER_TRIAL}。{summary}"
     return InfraCheck(
