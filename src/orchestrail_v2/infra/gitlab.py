@@ -1,4 +1,4 @@
-"""Approved mall-core repositories only. No remote supplied by a request."""
+"""GitLab identity and branch policy. Live delivery stays scoped to mall-core."""
 
 import json
 import os
@@ -56,10 +56,7 @@ def branch_user_ok(identity, uid):
     )
 
 
-class LiveGitLab:
-    live = True
-    denied = frozenset()
-
+class _LiveGitLabTransport:
     def __init__(self):
         self.base = os.environ["ORCHESTRAIL_GITLAB_BASE_URL"].rstrip("/")
         require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self.base))
@@ -152,10 +149,21 @@ class LiveGitLab:
             and response.json() == {"message": "403 Forbidden"}
         )
 
+    def project_root(self, key):
+        return f"projects/{self.projects[key]['id']}"
+
+    @property
+    def project_observer(self):
+        return "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ
+
+
+class GitLabPolicy:
+    """Shared read-only checks. Only LiveGitLab supplies delivery operations."""
+
     def verify(self, key, user):
         require(user in self.users and key in self.projects)
         p = self.projects[key]
-        root = f"projects/{p['id']}"
+        root = self.project_root(key)
 
         def read(path):
             return self.get(key, root + path, True)
@@ -170,12 +178,14 @@ class LiveGitLab:
             and observer["user_id"] not in self.users.values()
             and all(observer["user_id"] != project["bot"] for project in self.projects.values())
         )
-        if "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ:
+        if self.project_observer:
             # Scope alone cannot establish that this bot belongs to this project.
+            require(type(observer["id"]) is int and observer["id"] > 0)
             own = read("/access_tokens/" + str(observer["id"]))
             require(
                 own["id"] == observer["id"]
                 and own["user_id"] == observer["user_id"]
+                and type(own["access_level"]) is int
                 and own["access_level"] == 40
                 and own["scopes"] == ["read_api"]
                 and own["active"] is True
@@ -248,7 +258,7 @@ class LiveGitLab:
 
         drill = scope(self)
         if drill:
-            require(pilot and "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ)
+            require(pilot and self.project_observer)
             target = self.get(key, root + "/repository/branches/" + drill.target)
             require(target["protected"] is True and target["can_push"] is False)
             require(sum(r["name"] == drill.target for r in rules) == 1)
@@ -275,6 +285,11 @@ class LiveGitLab:
         if pilot:
             self.verify_admin_denial(key)
         return True
+
+
+class LiveGitLab(_LiveGitLabTransport, GitLabPolicy):
+    live = True
+    denied = frozenset()
 
     def credentials(self, key, user):
         try:
