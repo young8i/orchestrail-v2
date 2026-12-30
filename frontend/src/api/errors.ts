@@ -115,6 +115,7 @@ export interface ApiErrorDetails {
   allowed_runners?: string[];
   project_id?: string;
   slot?: string;
+  exit_code?: number | null;
   timeout_seconds?: number;
   log_artifact_id?: string | null;
   policy_reason?: string;
