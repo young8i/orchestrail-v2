@@ -25,6 +25,10 @@
 | 文档 | 用途 |
 | --- | --- |
 | [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的签核状态、技术栈锁定、G2 实测留证边界与评审记录 |
+| [通用单仓/多仓真实业务项目执行与交付实施计划](plans/v2-generic-business-repo-plan.md) | 基于 `8f80041`（兼容 `634c1c6`）全仓双仓硬编码只读审计，定义通用 `1..N` 真实业务项目架构（首靶单仓 `crb/hospital_case_management`，无缝兼容多仓）、Wave R-1~R-3 分波计划、跨平台执行节点与受控精确 `host:port` HTTP 边界、四层验证矩阵与 R1–R4 待拍板决策（`oil-plan` 交付物） |
+| [通用单仓/多仓真实业务项目核心交互流程规范](design/v2-generic-business-repo-ux-flows.md) | 定义真实项目准入自诊断、单仓 vs 多仓提单、单仓精简强确认 vs 多仓逐仓写授权、自定义构建/自测失败分类（环境失败不扣次 vs 代码失败）、不可重试保留现场引导与有/无预览双态验收流程（`oil-ux` 交付物） |
+| [通用单仓/多仓真实业务项目增量界面规范](design/v2-generic-business-repo-ui-spec.md) | 沿用 R3-03 现代效能工作台与 `≤ 400` 行 / `<500 kB` 红线，定义动态 `1..N` 仓库卡、项目配置只读摘要、懒加载构建自测命令日志抽屉及 `BrowserRunnerStatusStrip.tsx:106` / `EgoLiteTakeoverDrawer.tsx:180-183` 不可重试「保留现场并联系维护者」文案修正规格（`oil-ui` 交付物） |
+| [通用单仓/多仓真实业务项目 API 与错误码契约](architecture/api-contract-v2-generic-business-repo.md) | 衔接 `contracts/openapi.json`（`8f80041`，61 路径 / 169 Schema / 7 类 SSE / 49 错误码）100% 向后兼容增量契约，新增项目清单与脱敏命令日志端点、通用仓库/命令配置与执行结果字段及 7 个语义错误码 |
 | [全栈基础设施接线、独立执行节点解耦与 Ego Lite 实施计划](plans/v2-fullstack-node-egolite-plan.md) | 基于 `17c7993` 只读代码接缝审计与 `ego-browser` v2.3.1 规范，定义 28443 全栈 `7/7` 基础设施接线（Track A）、控制面与独立执行节点解耦及 Temporal 调度（Track B）、Ego Lite 浏览器自测驱动（Track C）、分波计划与 F1–F4 待拍板决策（`oil-plan` 交付物） |
 | [全栈基础设施、独立执行节点与 Ego Lite 交互流程](design/v2-fullstack-node-egolite-ux-flows.md) | 定义 `7/7` 基础设施就绪与缺失自愈流、独立执行节点派发/Temporal 调度与节点离线恢复流、Playwright vs Ego Lite 切换与受阻接管流、以及 DryRun 与 REAL 全链路防呆（`oil-ux` 交付物） |
 | [全栈基础设施、独立执行节点与 Ego Lite 增量界面规范](design/v2-fullstack-node-egolite-ui-spec.md) | 继承 `DESIGN.md` 与 R3-03 现代效能工作台规范（单组件 ≤ 400 行、0 条 >500 kB 告警），定义管理中心 `7+1` 探针矩阵与节点表、执行节点/Temporal 状态条、浏览器驱动徽章与 Ego Lite 接管抽屉、脱敏截图视图与双视口 A11y（`oil-ui` 交付物） |
