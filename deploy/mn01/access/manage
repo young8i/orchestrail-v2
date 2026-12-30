@@ -32,9 +32,18 @@ verify196() {
         if running "$name"; then echo "$name running"; else echo "$name unavailable"; return 1; fi
     done
     check=$(service health) || return 1
-    echo "$check"
-    echo "$check" | grep -q '^review_socket True$' &&
-        echo "$check" | grep -q '^worker_recent True$' && echo "$check" | grep -q '^health 200$'
+    # Match the entire protocol before publishing any child output.
+    printf '%s\n' "$check" | awk '
+        NR == 1 && /^review_socket (True|False)$/ { socket = $2 }
+        NR == 2 && /^worker_recent (True|False)$/ { worker = $2 }
+        NR == 3 && /^health [1-5][0-9][0-9]$/ { status = $2 }
+        END {
+            if (NR != 3 || !socket || !worker || !status) exit 1
+            print "review_socket", socket
+            print "worker_recent", worker
+            print "health", status
+            exit !(socket == "True" && worker == "True" && status == 200)
+        }'
 }
 start196() {
     /opt/homebrew/bin/nginx -t -q -p "$PWD/" -c edge.conf -e /dev/null

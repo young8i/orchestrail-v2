@@ -10,10 +10,9 @@
 from __future__ import annotations
 
 import os
-import stat
 import re
 import ssl
-import subprocess
+import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -24,6 +23,7 @@ import httpx
 from orchestrail_v2.delivery.port import RepoDeliveryRequest, RepoDeliveryResult
 from orchestrail_v2.domain.models import DeliveryMode, RepoDeliveryStatus
 
+from ..diagnostics import PrivateDict, private_requests, run_child
 
 CredentialProvider = Callable[[str], tuple[str, str]]  # repo_key -> (username, token)
 
@@ -59,7 +59,7 @@ class BuiltinGitLabDeliveryService:
         )
 
     def _verify_exact_local_head(self, worktree_path: str, expected_sha: str) -> str:
-        proc = subprocess.run(
+        proc = run_child(
             ["git", "-C", worktree_path, "rev-parse", "HEAD"],
             env={
                 "PATH": os.environ["PATH"],
@@ -77,7 +77,7 @@ class BuiltinGitLabDeliveryService:
         actual_sha = proc.stdout.strip()
         if actual_sha != expected_sha:
             raise DeliverySafetyError(
-                f"工作区 HEAD({actual_sha}) 与已获批受测提交({expected_sha}) 不一致，已阻止推送"
+                "工作区 HEAD 与已获批受测提交不一致，已阻止推送"
             )
         return actual_sha
 
@@ -114,7 +114,7 @@ class BuiltinGitLabDeliveryService:
                 repo_key
             ] + ".git" or not remote_url.startswith("https://"):
                 raise DeliverySafetyError("untrusted destination")
-            config = subprocess.run(
+            config = run_child(
                 [
                     "git",
                     "-C",
@@ -177,7 +177,7 @@ class BuiltinGitLabDeliveryService:
                 env["GIT_SSL_CAINFO"] = self.ca
             # 显式使用精确 SHA:refs/heads/<branch> 非强推，避免依赖本地分支名漂移或隐式配置
             refspec = f"{commit_sha}:refs/heads/{source_branch}"
-            proc = subprocess.run(
+            proc = run_child(
                 [
                     "git",
                     "-C",
@@ -241,7 +241,8 @@ class BuiltinGitLabDeliveryService:
     def _read(self, url, **kwargs):
         for attempt in range(2):
             try:
-                response = self._http.get(url, **kwargs)
+                with private_requests():
+                    response = self._http.get(url, **kwargs)
                 if response.headers.get("x-next-page") or 'rel="next"' in response.headers.get(
                     "link", ""
                 ):
@@ -254,7 +255,7 @@ class BuiltinGitLabDeliveryService:
 
     def _gitlab_headers(self, repo_key: str) -> dict[str, str]:
         _, token = self._credential_provider(repo_key)
-        return {"PRIVATE-TOKEN": token, "Content-Type": "application/json"}
+        return PrivateDict({"PRIVATE-TOKEN": token, "Content-Type": "application/json"})
 
     def _mr_url(self, req, mr):
         iid = mr["iid"]
@@ -326,6 +327,7 @@ class BuiltinGitLabDeliveryService:
                     raise ValueError("untrusted MR")
         return items
 
+    @private_requests()
     def upsert_mr(self, req: RepoDeliveryRequest, *, previous=None) -> RepoDeliveryResult:
         if req.mode != DeliveryMode.REAL:
             raise DeliverySafetyError("BuiltinGitLabDeliveryService 仅接受 REAL 模式请求")

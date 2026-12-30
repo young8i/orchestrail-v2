@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..ai.redaction import SENSITIVE, contains_credentials
 from ..api.errors import fail
+from ..diagnostics import PrivateDict, private_requests
 from ..persistence import models as m
 
 
@@ -77,7 +78,7 @@ def trust(node):
         raise ValueError()
     if spec.get("endpoint"):
         endpoint(spec["endpoint"])
-    return spec
+    return PrivateDict(spec)
 
 
 def mac(key, node, path, stamp, nonce, data):
@@ -96,6 +97,7 @@ def signed(node, path, data):
     }
 
 
+@private_requests()
 def call(node, base, path, payload):
     data = json.dumps(payload, separators=(",", ":")).encode()
     resp = httpx.post(

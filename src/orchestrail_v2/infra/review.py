@@ -3,14 +3,16 @@
 import os
 import re
 import socket
-from contextlib import asynccontextmanager, contextmanager, ExitStack
+from contextlib import ExitStack, asynccontextmanager, contextmanager
+
 from fastapi import FastAPI, Request, Response
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+
 from ..api import evidence, lab
-from ..api.errors import install_errors, fail
+from ..api.errors import fail, install_errors
 from ..persistence.models import ArtifactRow
-from .storage import check, identity, restricted, socket_path, RESTRICTED
+from .database import engine_for
+from .storage import RESTRICTED, check, identity, restricted, socket_path
 
 
 @contextmanager
@@ -60,7 +62,7 @@ def create(*, origin=None, lifespan=None):
     )
     app.state.sandbox = False
     app.state.session_factory = sessionmaker(
-        create_engine(os.environ["ORCHESTRAIL_DATABASE_URL"], pool_pre_ping=True)
+        engine_for(os.environ["ORCHESTRAIL_DATABASE_URL"], pool_pre_ping=True)
     )
     install_errors(app)
     app.get("/v2/quarantine/{artifact_id}")(evidence.quarantine)
@@ -104,7 +106,11 @@ def create(*, origin=None, lifespan=None):
 
     @app.get("/check")
     def probe():
-        return Response(status_code=204 if check() else 503)
+        try:
+            ready = check()
+        except Exception:
+            ready = False
+        return Response(status_code=204 if ready else 503)
 
     @app.put("/ingest/{key}")
     async def ingest(key: str, request: Request):

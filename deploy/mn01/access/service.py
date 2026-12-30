@@ -396,15 +396,6 @@ if __name__ == "__main__":
         injection.directory(PRIVATE)
         os.environ["PATH"] = injection.PATH
         main(sys.argv[1])
-    except Exception as exc:
-        import traceback
-
-        print(
-            type(exc).__name__,
-            [
-                (Path(t.filename).name, t.lineno)
-                for t in traceback.extract_tb(exc.__traceback__)[-5:]
-            ],
-            flush=True,
-        )
-        raise SystemExit(1)
+    except Exception:
+        print("service failed", flush=True)
+        raise SystemExit(1) from None

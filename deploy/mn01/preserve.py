@@ -91,14 +91,6 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     try:
         snapshot()
-    except Exception as exc:
-        import traceback
-
-        print(
-            type(exc).__name__,
-            [
-                (Path(x.filename).name, x.lineno)
-                for x in traceback.extract_tb(exc.__traceback__)[-3:]
-            ],
-        )
-        sys.exit(1)
+    except Exception:
+        print("snapshot failed", flush=True)
+        raise SystemExit(1) from None

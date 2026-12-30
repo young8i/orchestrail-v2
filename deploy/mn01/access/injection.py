@@ -96,12 +96,15 @@ def names(path):
 
 
 def group(path, keys):
+    from orchestrail_v2.diagnostics import PrivateDict
+
     require(names(path) == set(keys))
-    return {key: read(path / key) for key in keys}
+    return PrivateDict((key, read(path / key)) for key in keys)
 
 
 def gitlab(path):
     from orchestrail_v2.ai.drivers.live import unique
+    from orchestrail_v2.diagnostics import PrivateDict
 
     slots = names(path)
     ca = GIT + "CA_BUNDLE"
@@ -129,7 +132,7 @@ def gitlab(path):
         and all(p["path"] == "mall-core/" + k for k, p in projects.items())
     )
     result[ca] = read(path / ca, pem=True)
-    return dict(
+    return PrivateDict(
         result,
         ORCHESTRAIL_GITLAB_BASE_URL="https://127.0.0.1:19443",
         ORCHESTRAIL_MN01_ADMIN_CHECK="statistics-403",

@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 import pwd
 import re
 import selectors
@@ -10,10 +9,12 @@ import signal
 import subprocess
 import tempfile
 import time
-from .engineer_output import MAX_BYTES, extract, frames, invalid
+from pathlib import Path
 
+from ...diagnostics import child_call
+from ..port import CODER, FENCE, INVALID, PLANNER, REVIEW, UNAVAILABLE
 from . import engineer_trace as trace
-from ..port import PLANNER, CODER, REVIEW, FENCE, INVALID, UNAVAILABLE
+from .engineer_output import MAX_BYTES, extract, frames, invalid
 
 MODEL = "engineer/text-model"
 ROLES = {PLANNER: "ot-plan", CODER: "ot-code", REVIEW: "ot-review"}
@@ -174,7 +175,8 @@ def _exchange(command, root, env, data, deadline, valid, *, launched=None):
     classifier = trace.stderr_classifier()
     with (
         selectors.DefaultSelector() as sel,
-        subprocess.Popen(
+        child_call(
+            subprocess.Popen,
             command,
             cwd=root,
             env=env,

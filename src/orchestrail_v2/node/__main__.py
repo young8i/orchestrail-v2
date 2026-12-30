@@ -5,19 +5,19 @@ internal listener for the control API. Per-node settings are documented in
 deploy/execution-node.md. This process never starts the public API.
 """
 
-import argparse
 import asyncio
 import os
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from ..diagnostics import ArgumentParser
 from ..infra import storage
+from ..infra.database import engine_for
 from . import registry
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = ArgumentParser(prog="node")
     parser.add_argument("role", choices=["relay", "worker"])
     role = parser.parse_args().role
     if (
@@ -47,7 +47,7 @@ def main():
     else:
         from .temporal import relay as serve
 
-    engine = create_engine(os.environ["ORCHESTRAIL_DATABASE_URL"], pool_pre_ping=True)
+    engine = engine_for(os.environ["ORCHESTRAIL_DATABASE_URL"], pool_pre_ping=True)
     factory = sessionmaker(
         engine, expire_on_commit=False, info={"stage_gitlab": True, "pilot": None}
     )
@@ -58,4 +58,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        raise SystemExit("worker failed") from None

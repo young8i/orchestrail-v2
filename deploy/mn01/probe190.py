@@ -270,16 +270,6 @@ if __name__ == "__main__":
     try:
         os.umask(0o077)
         probe(sys.argv[1])
-    except Exception as exc:
-        import traceback
-
-        print(
-            "failed",
-            type(exc).__name__,
-            [
-                x.lineno
-                for x in traceback.extract_tb(exc.__traceback__)
-                if x.filename == __file__
-            ],
-        )
-        raise SystemExit(1)
+    except Exception:
+        print("probe failed", flush=True)
+        raise SystemExit(1) from None

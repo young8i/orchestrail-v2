@@ -78,7 +78,7 @@ def configured(profile):
     )
 
 
-if __name__ == "__main__":
+def main():
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     logging.disable(logging.CRITICAL)
@@ -106,3 +106,11 @@ if __name__ == "__main__":
         )
     else:
         raise SystemExit(1)
+
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        raise SystemExit("startup failed") from None

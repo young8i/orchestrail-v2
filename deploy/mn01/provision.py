@@ -197,7 +197,6 @@ def setup(heads):
 
 if __name__ == "__main__":
     import re
-    import traceback
 
     os.umask(0o077)
     try:
@@ -205,10 +204,6 @@ if __name__ == "__main__":
             raise ValueError()
         setup(dict(zip(("order-api", "shop-web"), sys.argv[1:], strict=True)))
         print("pilot roles and subject provisioned")
-    except Exception as exc:
-        print(
-            type(exc).__name__,
-            getattr(exc, "sqlstate", None),
-            [t.lineno for t in traceback.extract_tb(exc.__traceback__) if t.filename == __file__],
-        )
-        raise SystemExit(1)
+    except Exception:
+        print("provisioning failed", flush=True)
+        raise SystemExit(1) from None

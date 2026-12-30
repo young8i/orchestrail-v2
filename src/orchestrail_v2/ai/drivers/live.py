@@ -1,14 +1,17 @@
 import asyncio
 import json
 import os
-from pathlib import Path
 import signal
 import ssl
 import subprocess
 import tempfile
 import time
+from pathlib import Path
+
 import httpx
-from ..port import env, RATE, INVALID, UNAVAILABLE, FENCE, REVIEW
+
+from ...diagnostics import PrivateDict, child_call, private_requests
+from ..port import FENCE, INVALID, RATE, REVIEW, UNAVAILABLE, env
 
 
 def unique(pairs):
@@ -39,7 +42,7 @@ def gateway():
         raise ValueError
     return dict(
         base_url=url + "/",
-        headers={"Authorization": "Bearer " + key},
+        headers=PrivateDict(Authorization="Bearer " + key),
         trust_env=False,
         verify=ssl.create_default_context(cafile=env("CA_FILE") or None),
     )
@@ -82,7 +85,8 @@ def command():
 
 def cli(payload, timeout, valid):
     with tempfile.TemporaryDirectory() as tmp:
-        with subprocess.Popen(
+        with child_call(
+            subprocess.Popen,
             command() + ([] if payload else ["--version"]),
             cwd=tmp,
             env=dict(
@@ -163,6 +167,7 @@ class OpenAICompatExecutor:
             )
         return response.content
 
+    @private_requests()
     def request(self, payload):
         return asyncio.run(self.post(payload))
 

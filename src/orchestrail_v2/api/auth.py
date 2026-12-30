@@ -24,6 +24,7 @@ from orchestrail_v2.persistence.models import (
     utcnow,
 )
 
+from ..diagnostics import private_requests
 from .errors import fail, responses
 from .schemas import Me, User
 
@@ -317,11 +318,12 @@ def install_auth(app, get_db, oidc=None):
         request.session.clear()
         state = secrets.token_urlsafe(32)
         try:
-            if enterprise:
-                identity.validate(await oidc.load_server_metadata())
-            result = await oidc.authorize_redirect(
-                request, os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"], state=state
-            )
+            with private_requests():
+                if enterprise:
+                    identity.validate(await oidc.load_server_metadata())
+                result = await oidc.authorize_redirect(
+                    request, os.environ["ORCHESTRAIL_OIDC_CALLBACK_URL"], state=state
+                )
         except Exception:
             request.session.clear()
             return redirect("/?oidc_error=OIDC_CALLBACK_FAILED")
@@ -358,9 +360,10 @@ def install_auth(app, get_db, oidc=None):
                 "error" in request.query_params or len(request.query_params.getlist("code")) != 1
             ):
                 return denied()
-            if enterprise:
-                identity.validate(await oidc.load_server_metadata())
-            token = await oidc.authorize_access_token(request)
+            with private_requests():
+                if enterprise:
+                    identity.validate(await oidc.load_server_metadata())
+                token = await oidc.authorize_access_token(request)
         except Exception:
             return denied()
         request.session.clear()
