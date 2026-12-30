@@ -8,6 +8,7 @@ import type {
   InboxItem,
   Pagination,
   ProjectReadinessResponse,
+  ProjectSummary,
   RevocationNotice,
   TaskDetailResponse,
   TaskListItem,
@@ -50,6 +51,8 @@ export function useWorkspaceData({
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveriesResponse['repositories']>([]);
   const [deliveriesSummary, setDeliveriesSummary] = useState<DeliveriesSummary | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [projectReadiness, setProjectReadiness] = useState<ProjectReadinessResponse | null>(null);
   const [revocationNotice, setRevocationNotice] = useState<RevocationNotice | null>(null);
   const [globalError, setGlobalError] = useState<ApiError | null>(null);
@@ -58,15 +61,18 @@ export function useWorkspaceData({
   taskQueryRef.current = taskQuery;
   const taskDetailRef = useRef<TaskDetailResponse | null>(taskDetail);
   taskDetailRef.current = taskDetail;
+  const selectedProjectIdRef = useRef<string>(selectedProjectId);
+  selectedProjectIdRef.current = selectedProjectId;
+
+  const projectsUnsupportedRef = useRef(false);
 
   const loadWorkspaceLists = useCallback(
     async (epoch: number, overrideQuery?: TaskQueryParams) => {
       const q = overrideQuery ?? taskQueryRef.current;
-      const [tasksRes, inboxRes, deliveriesRes, readinessRes, healthRes] = await Promise.allSettled([
+      const [tasksRes, inboxRes, deliveriesRes, healthRes] = await Promise.allSettled([
         apiClient.getTasks(q),
         apiClient.getInbox(),
         apiClient.getDeliveries(),
-        apiClient.getProjectReadiness('mall-core'),
         apiClient.getHealth(),
       ]);
       if (epochRef.current !== epoch) {
@@ -96,9 +102,74 @@ export function useWorkspaceData({
         setDeliveriesSummary(deliveriesRes.value.summary ?? null);
         anySuccess = true;
       }
-      if (readinessRes.status === 'fulfilled') setProjectReadiness(readinessRes.value);
-      if (healthRes.status === 'fulfilled') setHealth(healthRes.value);
+      const healthData = healthRes.status === 'fulfilled' ? healthRes.value : null;
+      if (healthData) setHealth(healthData);
+
+      const supportsProjectsEndpoint =
+        typeof apiClient.getProjects === 'function' &&
+        !projectsUnsupportedRef.current &&
+        Boolean(
+          healthData &&
+            ('default_project_id' in healthData || 'workspace_scope_summary' in healthData),
+        );
+
+      let projectsPayload = null;
+      if (supportsProjectsEndpoint) {
+        try {
+          projectsPayload = await apiClient.getProjects();
+          if (projectsPayload === null) projectsUnsupportedRef.current = true;
+        } catch { projectsPayload = null; }
+      }
+      if (epochRef.current !== epoch) return { firstTaskId, ok: anySuccess };
+
+      const projectItems = projectsPayload?.items ?? [];
+      if (projectItems.length > 0) setProjects(projectItems);
+
+      const cur = selectedProjectIdRef.current;
+      const targetProjectId =
+        (cur && projectItems.some((p) => p.project_id === cur) ? cur : null) ??
+        projectsPayload?.default_project_id ??
+        projectItems[0]?.project_id ??
+        (cur || healthData?.default_project_id || 'mall-core');
+      selectedProjectIdRef.current = targetProjectId;
+      setSelectedProjectId(targetProjectId);
+
+      try {
+        const r = await apiClient.getProjectReadiness(targetProjectId);
+        if (epochRef.current === epoch) {
+          setProjectReadiness(r);
+          if (projectItems.length === 0) {
+            setProjects([{
+              project_id: r.project_id, name: r.name, readiness_status: r.readiness_status,
+              repo_topology: r.repo_topology ?? (r.repositories.length === 1 ? 'SINGLE_REPO' : 'MULTI_REPO'),
+              repo_count: r.repositories.length, default_delivery_mode: r.default_delivery_mode ?? 'SIMULATION',
+              real_delivery_allowed: r.real_delivery_allowed, preview_mode: r.preview_mode,
+              transport_policy: r.transport_policy, policy_version: r.policy_version,
+            }]);
+          }
+        }
+      } catch { /* 兼容局部无项目就绪度权限场景 */ }
+
       return { firstTaskId, ok: anySuccess };
+    },
+    [apiClient, epochRef],
+  );
+
+  const selectProject = useCallback(
+    async (projectId: string) => {
+      const nextId = projectId.trim();
+      if (!nextId) return;
+      selectedProjectIdRef.current = nextId;
+      setSelectedProjectId(nextId);
+      const epoch = epochRef.current;
+      try {
+        const readiness = await apiClient.getProjectReadiness(nextId);
+        if (epochRef.current === epoch && selectedProjectIdRef.current === nextId) {
+          setProjectReadiness(readiness);
+        }
+      } catch {
+        // 忽略切换期间读错误，交由全局 error hook 提示
+      }
     },
     [apiClient, epochRef],
   );
@@ -236,6 +307,10 @@ export function useWorkspaceData({
     setTaskPagination(DEFAULT_PAGINATION);
     setDeliveries([]);
     setDeliveriesSummary(null);
+    setProjects([]);
+    projectsUnsupportedRef.current = false;
+    selectedProjectIdRef.current = '';
+    setSelectedProjectId('');
     setProjectReadiness(null);
     setRevocationNotice(null);
     setGlobalError(null);
@@ -302,6 +377,9 @@ export function useWorkspaceData({
     setTimeline,
     deliveries,
     deliveriesSummary,
+    projects,
+    selectedProjectId,
+    selectProject,
     projectReadiness,
     revocationNotice,
     setRevocationNotice,

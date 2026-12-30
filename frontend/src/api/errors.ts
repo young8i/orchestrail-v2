@@ -113,6 +113,11 @@ export interface ApiErrorDetails {
   locked_by_hint?: string;
   requested_runner?: string;
   allowed_runners?: string[];
+  project_id?: string;
+  slot?: string;
+  timeout_seconds?: number;
+  log_artifact_id?: string | null;
+  policy_reason?: string;
   [key: string]: unknown;
 }
 

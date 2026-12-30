@@ -273,6 +273,7 @@ export function TaskDetailView() {
                 hasFailedRun={hasFailedRun}
                 isConnectionLocked={isConnectionLocked}
                 isViewingHistory={is_viewing_history}
+                projectReadiness={projectReadiness}
                 apiClient={apiClient}
                 writeActions={writeActions}
                 hideTabs

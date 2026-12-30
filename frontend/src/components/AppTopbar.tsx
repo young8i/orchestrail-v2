@@ -4,6 +4,7 @@ import { MenuIcon } from './Icons';
 export interface AppTopbarProps {
   activeView: NavView;
   activeTaskId: string | null;
+  activeProjectName?: string | null;
   authSession: AuthSession;
   authBusy: boolean;
   knownSandboxActors: Actor[];
@@ -19,6 +20,7 @@ export interface AppTopbarProps {
 export function AppTopbar({
   activeView,
   activeTaskId,
+  activeProjectName,
   authSession,
   authBusy,
   knownSandboxActors,
@@ -66,7 +68,9 @@ export function AppTopbar({
         return (
           <>
             <strong>项目空间</strong>
-            <span className="breadcrumb-prefix">/ 核心商城项目</span>
+            <span className="breadcrumb-prefix" data-testid="topbar-project-breadcrumb">
+              / {activeProjectName || '项目概览'}
+            </span>
           </>
         );
       case 'admin':

@@ -5,22 +5,26 @@ import {
   type BrowserProfilePolicy,
   type BrowserRunnerMode,
 } from '../api/executionNodeTypes';
+import type { CommandStepResult } from '../api/genericRepoTypes';
 import type {
   SanitizedScreenshotRef,
   TaskTestReportsResponse,
   TestOutcomeCategory,
-  TestPreviewLease,
 } from '../api/wave2Types';
 import { BrowserRunnerStatusStrip } from './BrowserRunnerStatusStrip';
+import { CommandStepsStrip } from './CommandStepsStrip';
+import { TestPreviewLeaseCard } from './TestPreviewLeaseCard';
 import { ViewSkeleton } from './ViewSkeleton';
 
 const LazyEvidenceScreenshotDrawer = lazy(() =>
-  import('./EvidenceScreenshotDrawer').then((m) => ({
-    default: m.EvidenceScreenshotDrawer,
-  })),
+  import('./EvidenceScreenshotDrawer').then((m) => ({ default: m.EvidenceScreenshotDrawer })),
+);
+const LazyCommandLogDrawer = lazy(() =>
+  import('./CommandLogDrawer').then((m) => ({ default: m.CommandLogDrawer })),
 );
 
 export interface TestRoundsSectionProps {
+  taskId?: string;
   testReports: TaskTestReportsResponse;
   apiClient?: ReadOnlyApiClient;
   browserRunnerMode?: BrowserRunnerMode | string | null;
@@ -52,78 +56,18 @@ export function formatOutcomeCategory(category: TestOutcomeCategory): {
   }
 }
 
-function isSafePreviewPath(previewPath: string): boolean {
-  return previewPath.startsWith('/preview/');
-}
-
-function PreviewLeaseCard({ lease }: { lease: TestPreviewLease }) {
-  const isActive = lease.status.toUpperCase() === 'ACTIVE';
-  const safePath = isSafePreviewPath(lease.preview_path)
-    ? lease.preview_path
-    : `/preview/${encodeURIComponent(lease.lease_id)}/`;
-
-  return (
-    <div
-      className="focus-panel bar-accent stack-8"
-      data-testid="test-preview-lease-card"
-      style={{ padding: '12px 16px' }}
-    >
-      <div className="section-bar" style={{ marginBottom: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ fontSize: 13 }}>隔离测试预览入口（本人鉴权反代）</strong>
-          <span className={`badge ${isActive ? 'badge-ok' : 'badge-warn'}`}>
-            {isActive ? '租约有效' : '租约已过期'}
-          </span>
-        </div>
-        <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          有效期至 {lease.expires_at}
-        </span>
-      </div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          租约 <span className="code-chip">{lease.lease_id}</span>
-          {lease.tested_commits_hash ? (
-            <>
-              {' '}· 受测提交 <span className="code-chip">{lease.tested_commits_hash}</span>
-            </>
-          ) : null}
-          {lease.note ? ` · ${lease.note}` : ''}
-        </div>
-        {isActive ? (
-          <a
-            href={safePath}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="btn btn-secondary btn-sm"
-            data-testid="test-preview-link"
-          >
-            打开隔离预览（{safePath}） ↗
-          </a>
-        ) : (
-          <span className="st-muted" style={{ fontSize: 12 }}>
-            租约已失效，不可访问
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function TestRoundsSection({
+  taskId,
   testReports,
   apiClient,
   browserRunnerMode,
   browserProfilePolicy,
 }: TestRoundsSectionProps) {
   const [screenshotModal, setScreenshotModal] = useState<ActiveScreenshotModal | null>(null);
+  const [activeCommandLog, setActiveCommandLog] = useState<{
+    roundNo: number;
+    step: CommandStepResult;
+  } | null>(null);
   const { fix_rounds_used, fix_rounds_limit, preview_lease, rounds } = testReports;
   const remaining = Math.max(0, fix_rounds_limit - fix_rounds_used);
   const exhausted = fix_rounds_limit > 0 && fix_rounds_used >= fix_rounds_limit;
@@ -194,7 +138,7 @@ export function TestRoundsSection({
         计次规则：仅 <strong>功能失败</strong> 触发 Agent 首次实际改码时扣减 <span className="mono">1</span> 次（同轮多仓仅扣 <span className="mono">1</span> 次）；<strong>环境重试 / 补采证据 / 人工改码不扣减自动修复次数</strong>（含节点离线、Temporal 派发异常与 Ego Lite 接管），重做不重置计数。
       </div>
 
-      {preview_lease ? <PreviewLeaseCard lease={preview_lease} /> : null}
+      {preview_lease ? <TestPreviewLeaseCard lease={preview_lease} /> : null}
 
       {rounds.length > 0 ? (
         <section className="flat-section stack-12" data-testid="test-rounds-history">
@@ -261,6 +205,9 @@ export function TestRoundsSection({
                       {round.manual_code_edit ? (
                         <span className="badge badge-accent">含人工改码（不扣次）</span>
                       ) : null}
+                      {round.preview_mode === 'HEADLESS_CHECKS_ONLY' ? (
+                        <span className="badge badge-neutral">无可视化预览模式</span>
+                      ) : null}
                     </div>
                     <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       环境重试 {round.env_retry_count}/{round.env_retry_limit ?? 1}
@@ -269,6 +216,15 @@ export function TestRoundsSection({
 
                   {round.summary ? (
                     <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{round.summary}</div>
+                  ) : null}
+
+                  {round.command_steps && round.command_steps.length > 0 ? (
+                    <CommandStepsStrip
+                      roundNo={round.round_no}
+                      steps={round.command_steps}
+                      canViewLog={Boolean(taskId && apiClient)}
+                      onOpenLog={(step) => setActiveCommandLog({ roundNo: round.round_no, step })}
+                    />
                   ) : null}
 
                   {round.ac_results.length > 0 ? (
@@ -376,6 +332,19 @@ export function TestRoundsSection({
             screenshots={screenshotModal.screenshots}
             apiClient={apiClient}
             onClose={() => setScreenshotModal(null)}
+          />
+        </Suspense>
+      ) : null}
+
+      {activeCommandLog && taskId && apiClient ? (
+        <Suspense fallback={<ViewSkeleton variant="modal" label="正在按需加载脱敏命令日志抽屉..." />}>
+          <LazyCommandLogDrawer
+            open={Boolean(activeCommandLog)}
+            taskId={taskId}
+            roundNo={activeCommandLog.roundNo}
+            step={activeCommandLog.step}
+            apiClient={apiClient}
+            onClose={() => setActiveCommandLog(null)}
           />
         </Suspense>
       ) : null}

@@ -24,7 +24,8 @@ function resolveManualChunk(id: string): string | undefined {
   if (
     normalized.includes('/src/components/DeliveryLedger.') ||
     normalized.includes('/src/components/CountdownClock.') ||
-    normalized.includes('/src/components/BrowserRunnerStatusStrip.')
+    normalized.includes('/src/components/BrowserRunnerStatusStrip.') ||
+    normalized.includes('/src/components/ProjectReposSummaryCard.')
   ) {
     return 'shared-widgets';
   }
@@ -35,6 +36,10 @@ function resolveManualChunk(id: string): string | undefined {
 
   if (normalized.includes('/src/components/EvidenceScreenshotDrawer.')) {
     return 'chunk-evidence-drawer';
+  }
+
+  if (normalized.includes('/src/components/CommandLogDrawer.')) {
+    return 'chunk-command-log-drawer';
   }
 
   if (normalized.includes('/src/components/AdminExecutionNodesTable.')) {
@@ -117,6 +122,8 @@ function resolveManualChunk(id: string): string | undefined {
     normalized.includes('/src/components/ACMatrix.') ||
     normalized.includes('/src/components/ExecutionNodeStatusBar.') ||
     normalized.includes('/src/components/TestRoundsSection.') ||
+    normalized.includes('/src/components/TestPreviewLeaseCard.') ||
+    normalized.includes('/src/components/CommandStepsStrip.') ||
     normalized.includes('/src/components/TaskTimelinePanel.') ||
     normalized.includes('/src/components/RetentionNoticeCard.') ||
     normalized.includes('/src/components/RevokedPlaceholderView.')

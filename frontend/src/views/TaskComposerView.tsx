@@ -98,6 +98,8 @@ export function TaskComposerView() {
             <>
               <TaskBasicFieldsSection
                 projectId={form.projectId}
+                projects={form.projects}
+                projectReadiness={form.projectReadiness}
                 taskType={form.taskType}
                 title={form.title}
                 goal={form.goal}
@@ -108,10 +110,7 @@ export function TaskComposerView() {
                 realDeliveryAllowed={form.projectReadiness?.real_delivery_allowed}
                 titleError={form.fieldErrors.title}
                 goalError={form.fieldErrors.goal}
-                onChangeProject={(v) => {
-                  form.setProjectId(v);
-                  form.markDirty();
-                }}
+                onChangeProject={form.handleChangeProject}
                 onChangeTaskType={(v) => {
                   form.setTaskType(v);
                   form.markDirty();

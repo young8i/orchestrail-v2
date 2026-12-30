@@ -1,9 +1,11 @@
 import type { ApiError } from '../api/errors';
+import type { PreviewMode } from '../api/types';
 import type { AcceptancePreviewService } from '../api/wave3Types';
 import { CountdownClock } from './CountdownClock';
 
 export interface AcceptanceLeaseCardProps {
   previewService: AcceptancePreviewService;
+  previewMode?: PreviewMode;
   previewAccessible: boolean;
   connectionLocked: boolean;
   isViewingHistory: boolean;
@@ -21,6 +23,7 @@ export interface AcceptanceLeaseCardProps {
  */
 export function AcceptanceLeaseCard({
   previewService,
+  previewMode,
   previewAccessible,
   connectionLocked,
   isViewingHistory,
@@ -29,6 +32,27 @@ export function AcceptanceLeaseCard({
   writeError,
   onRestartService,
 }: AcceptanceLeaseCardProps) {
+  const isHeadless =
+    previewMode === 'HEADLESS_CHECKS_ONLY' || previewService.status === 'NOT_APPLICABLE';
+  if (isHeadless) {
+    return (
+      <section
+        className="focus-panel stack-12"
+        data-testid="acceptance-lease-card"
+        data-lease-status="NOT_APPLICABLE"
+        aria-label="无可视化预览验收说明"
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <h3 className="subsection-title">无可视化预览（仅构建与单测验收）</h3>
+          <span className="badge badge-neutral mono">HEADLESS_CHECKS_ONLY</span>
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }} data-testid="lease-state-headless">
+          本项目配置为纯无头构建与单测验收模式，不启动业务 Web 预览服务，也不计 24h 预览租约；请依据上方脱敏命令日志、测试审查报告与全部必要 MR 完成本人验收决定。
+        </div>
+      </section>
+    );
+  }
+
   const isSnapshotErr = writeError?.code === 'SNAPSHOT_RESTORE_UNAVAILABLE';
   const effectiveStatus = isSnapshotErr ? 'RESTORE_BLOCKED' : previewService.status;
   const disabled = connectionLocked || isViewingHistory || readOnly || writeBusy;

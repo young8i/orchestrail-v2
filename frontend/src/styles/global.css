@@ -3057,3 +3057,109 @@ select.revision-select-compact {
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   Wave R-3: Generic 1..N Repos Summary, Single-Repo Grant & Command Log Drawer
+   ========================================================================== */
+.repo-summary-shell {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-queue);
+  border: 1px solid var(--border-hairline);
+}
+
+.repo-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.repo-mini-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-white);
+  border: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.repo-single-grant-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-white);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent);
+}
+
+.cmd-steps-strip {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-white);
+  border: 1px solid var(--border-hairline);
+}
+
+.cmd-steps-table td {
+  min-height: 36px;
+}
+
+.cmd-log-drawer {
+  width: min(680px, 52vw);
+  max-width: 100vw;
+}
+
+.cmd-log-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cmd-log-notice {
+  font-size: var(--text-badge);
+  color: var(--text-muted);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.cmd-log-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1 1 auto;
+  min-height: 180px;
+  max-height: 56vh;
+}
+
+@media (max-width: 767px) {
+  .repo-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .egolite-drawer-backdrop {
+    align-items: flex-end;
+  }
+
+  .side-drawer.cmd-log-drawer {
+    width: 100vw;
+    height: 85vh;
+    border-left: none;
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding: 16px;
+  }
+
+  .drawer-footer-actions .btn {
+    min-height: 44px;
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+}

@@ -5,6 +5,12 @@ import {
   type AdminExecutionNodesResult,
   type CleanEvidencePreview,
 } from './executionNodeTypes';
+import {
+  sanitizeCommandLogView,
+  sanitizeProjectListResponse,
+  type CommandLogView,
+  type ProjectListResponse,
+} from './genericRepoTypes';
 import { sanitizeInfraReadinessPayload, type AdminInfraReadinessResult } from './infraReadiness';
 import {
   normalizeExecutionView,
@@ -34,12 +40,7 @@ export interface ReadOnlyApiClientOptions {
   hooks?: ApiClientHooks;
 }
 
-/**
- * 严格只读查询 API 客户端：
- * - 仅允许 GET 请求，底线拦截任何 POST/PUT/PATCH/DELETE 业务变更调用；
- * - 写操作统一由 ControlledWriteClient 承担，保持读写分层清晰；
- * - 统一携带 credentials: 'include' 与 AuthClient 鉴权头。
- */
+  /** 严格只读查询 API 客户端：仅允许 GET 请求，底线拦截非 GET，统一携带 credentials 与鉴权头。 */
 export class ReadOnlyApiClient {
   private readonly authClient: AuthClient;
   private readonly fetchImpl: typeof fetch;
@@ -79,50 +80,27 @@ export class ReadOnlyApiClient {
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
-        method: 'GET',
-        credentials: this.authClient.getCredentials(),
-        cache: 'no-store',
-        headers: this.authClient.getRequestHeaders(),
-        signal: options.signal,
+        method: 'GET', credentials: this.authClient.getCredentials(), cache: 'no-store',
+        headers: this.authClient.getRequestHeaders(), signal: options.signal,
       });
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      const networkErr = normalizeApiError(0, {
-        detail: {
-          code: 'NETWORK_ERROR',
-          message: err instanceof Error ? err.message : '网络请求异常',
-        },
-      });
-      if (!options.silent) {
-        this.hooks.onError?.(networkErr, { path, taskId: options.taskId });
-      }
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      const networkErr = normalizeApiError(0, { detail: { code: 'NETWORK_ERROR', message: err instanceof Error ? err.message : '网络请求异常' } });
+      if (!options.silent) this.hooks.onError?.(networkErr, { path, taskId: options.taskId });
       throw networkErr;
     }
 
     let parsedBody: unknown = undefined;
     const contentType = response.headers.get('content-type') ?? '';
     if (contentType.includes('application/json')) {
-      try {
-        parsedBody = await response.json();
-      } catch {
-        parsedBody = undefined;
-      }
+      try { parsedBody = await response.json(); } catch { parsedBody = undefined; }
     } else {
-      try {
-        const text = await response.text();
-        parsedBody = text ? { message: text } : undefined;
-      } catch {
-        parsedBody = undefined;
-      }
+      try { const text = await response.text(); parsedBody = text ? { message: text } : undefined; } catch { parsedBody = undefined; }
     }
 
     if (!response.ok) {
       const apiErr = normalizeApiError(response.status, parsedBody);
-      if (!options.silent) {
-        this.hooks.onError?.(apiErr, { path, taskId: options.taskId });
-      }
+      if (!options.silent) this.hooks.onError?.(apiErr, { path, taskId: options.taskId });
       throw apiErr;
     }
 
@@ -188,6 +166,26 @@ export class ReadOnlyApiClient {
 
   getDeliveries(signal?: AbortSignal): Promise<DeliveriesResponse> {
     return this.requestReadOnly<DeliveriesResponse>('/v2/deliveries', { signal });
+  }
+
+  /** 通用 1..N 项目清单（兼容旧后端 404/501 返回 null，由调用方优雅回退 mall-core） */
+  async getProjects(signal?: AbortSignal): Promise<ProjectListResponse | null> {
+    try {
+      const raw = await this.requestReadOnly<unknown>('/v2/projects', { signal, silent: true });
+      return sanitizeProjectListResponse(raw);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) return null;
+      throw err;
+    }
+  }
+
+  /** 读取脱敏构建/自测命令日志（GET /v2/tasks/{task_id}/command-logs/{artifact_id}） */
+  async getCommandLog(taskId: string, artifactId: string, signal?: AbortSignal): Promise<CommandLogView> {
+    const raw = await this.requestReadOnly<unknown>(
+      `/v2/tasks/${encodeURIComponent(taskId)}/command-logs/${encodeURIComponent(artifactId)}`,
+      { signal, taskId, silent: true },
+    );
+    return sanitizeCommandLogView(raw);
   }
 
   getProjectReadiness(projectId: string, signal?: AbortSignal): Promise<ProjectReadinessResponse> {

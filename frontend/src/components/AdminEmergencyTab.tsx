@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ApiError } from '../api/errors';
+import type { ProjectSummary } from '../api/types';
 import type { EmergencyHaltRequest, EmergencyHaltStop } from '../api/writeTypes';
 import { GuardBanner } from './GuardBanner';
 
@@ -9,6 +10,8 @@ export interface AdminEmergencyTabProps {
   writeBusy: boolean;
   writeError: ApiError | null;
   halts: EmergencyHaltStop[];
+  projects?: ProjectSummary[];
+  defaultProjectId?: string;
   onSubmitHalt: (body: EmergencyHaltRequest) => Promise<void>;
 }
 
@@ -18,11 +21,14 @@ export function AdminEmergencyTab({
   writeBusy,
   writeError,
   halts,
+  projects = [],
+  defaultProjectId,
   onSubmitHalt,
 }: AdminEmergencyTabProps) {
+  const initialProjectScope = defaultProjectId || projects[0]?.project_id || 'mall-core';
   const [modalMode, setModalMode] = useState<'trigger' | 'release' | null>(null);
   const [scopeType, setScopeType] = useState<'PROJECT' | 'GLOBAL'>('PROJECT');
-  const [scopeId, setScopeId] = useState('mall-core');
+  const [scopeId, setScopeId] = useState(initialProjectScope);
   const [reason, setReason] = useState('');
   const [confirmText, setConfirmText] = useState('');
   const [localErr, setLocalErr] = useState<string | null>(null);
@@ -53,7 +59,7 @@ export function AdminEmergencyTab({
 
   const openTriggerModal = () => {
     setScopeType('PROJECT');
-    setScopeId('mall-core');
+    setScopeId(initialProjectScope);
     setReason('');
     setConfirmText('');
     setLocalErr(null);
@@ -210,7 +216,7 @@ export function AdminEmergencyTab({
                     onChange={(e) => {
                       const next = e.target.value as 'PROJECT' | 'GLOBAL';
                       setScopeType(next);
-                      setScopeId(next === 'GLOBAL' ? 'GLOBAL' : 'mall-core');
+                      setScopeId(next === 'GLOBAL' ? 'GLOBAL' : initialProjectScope);
                       setConfirmText('');
                     }}
                   >
@@ -224,12 +230,22 @@ export function AdminEmergencyTab({
                   </label>
                   <input
                     id="halt-scope-id"
+                    list="admin-emergency-projects-list"
                     className="input mono"
                     data-testid="halt-scope-id"
                     disabled={scopeType === 'GLOBAL'}
                     value={scopeType === 'GLOBAL' ? 'GLOBAL' : scopeId}
                     onChange={(e) => setScopeId(e.target.value)}
                   />
+                  {projects.length > 0 ? (
+                    <datalist id="admin-emergency-projects-list">
+                      {projects.map((p) => (
+                        <option key={p.project_id} value={p.project_id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </datalist>
+                  ) : null}
                 </div>
               </div>
             ) : null}

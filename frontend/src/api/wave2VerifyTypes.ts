@@ -1,5 +1,6 @@
 import type { ExecutorMode, RoleProfile, TokenUsage } from './aiTypes';
 import type { BrowserRunEvidence } from './executionNodeTypes';
+import type { CommandStepResult, PreviewMode } from './genericRepoTypes';
 import type { Pagination } from './types';
 import type { AdminAuditLogRecord } from './writeTypes';
 
@@ -48,6 +49,8 @@ export interface TestRoundRecord {
   summary?: string;
   executed_node_id?: string | null;
   browser_run?: BrowserRunEvidence | null;
+  preview_mode?: PreviewMode | null;
+  command_steps?: CommandStepResult[] | null;
   ac_results: TestAcRoundResult[];
 }
 

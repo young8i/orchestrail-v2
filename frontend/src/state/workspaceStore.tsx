@@ -368,6 +368,7 @@ export function WorkspaceProvider({
     taskDetail: data.taskDetail, execution: data.execution, testReports: data.testReports,
     reviews: data.reviews, acceptanceWorkspace: data.acceptanceWorkspace, taskRetention: data.taskRetention,
     timeline: data.timeline, deliveries: data.deliveries, deliveriesSummary: data.deliveriesSummary,
+    projects: data.projects, selectedProjectId: data.selectedProjectId, selectProject: data.selectProject,
     projectReadiness: data.projectReadiness, sseState: sse.sseState, sseMeta: sse.sseMeta,
     isConnectionLocked: sse.isConnectionLocked, needsAuthoritativeSync: sse.needsAuthoritativeSync,
     revocationNotice: data.revocationNotice, globalError: data.globalError,

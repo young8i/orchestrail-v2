@@ -9,6 +9,10 @@ import {
   sanitizeNodeExecutionError,
   sanitizeTemporalDispatch,
 } from './executionNodeTypes';
+import {
+  normalizePreviewMode,
+  sanitizeCommandSteps,
+} from './genericRepoTypes';
 import type { TaskDetailResponse } from './types';
 import type { ExecutionView, HandoverConflictFile, TaskTestReportsResponse } from './wave2Types';
 import type { PlanVersionDetail } from './writeTypes';
@@ -138,6 +142,8 @@ export function normalizeTestReportsResponse(raw: TaskTestReportsResponse): Task
             ? redactNodeAndBrowserText(r.executed_node_id, '', 64) || null
             : null,
         browser_run: sanitizeBrowserRunEvidence(r.browser_run),
+        preview_mode: normalizePreviewMode(r.preview_mode) ?? null,
+        command_steps: Array.isArray(r.command_steps) ? sanitizeCommandSteps(r.command_steps) : null,
         ac_results: Array.isArray(r.ac_results) ? r.ac_results : [],
       }))
     : [];

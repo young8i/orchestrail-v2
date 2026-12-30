@@ -1,11 +1,5 @@
 import type { ExecutorMode, SseAIExecutionUpdatedPayload } from './aiTypes';
-import type {
-  BrowserProfilePolicy,
-  BrowserRunnerMode,
-  DispatchMode,
-  ExecutionNodeSummary,
-  SseExecutionNodeUpdatedPayload,
-} from './executionNodeTypes';
+import type { BrowserProfilePolicy, BrowserRunnerMode, DispatchMode, SseExecutionNodeUpdatedPayload } from './executionNodeTypes';
 import type { ExecutionControlState, HandoverState, Wave2DecisionContext } from './wave2Types';
 import type {
   EmergencyHaltStop,
@@ -15,6 +9,23 @@ import type {
 } from './writeTypes';
 
 export type { SseAIExecutionUpdatedPayload, SseExecutionNodeUpdatedPayload };
+export type {
+  CommandLogView,
+  CommandProfileStep,
+  CommandProfileSummary,
+  CommandStepResult,
+  GitTransportPolicy,
+  NodeOsFamily,
+  PreviewMode,
+  ProjectCheckItem,
+  ProjectListResponse,
+  ProjectReadinessResponse,
+  ProjectRepoReadiness,
+  ProjectSummary,
+  RepoRole,
+  RepoTopology,
+  WorkspaceKind,
+} from './genericRepoTypes';
 
 export interface Actor {
   id: string;
@@ -77,6 +88,8 @@ export interface HealthResponse {
   default_browser_runner?: BrowserRunnerMode;
   available_browser_runners?: BrowserRunnerMode[];
   default_delivery_mode?: 'SIMULATION' | 'REAL';
+  default_project_id?: string | null;
+  workspace_scope_summary?: string | null;
 }
 
 export interface InboxItem {
@@ -317,40 +330,6 @@ export interface DeliveriesResponse {
   actor: Actor;
   summary?: DeliveriesSummary;
   repositories: Array<DeliveryRepoItem & { task_id: string; delivery_id: string }>;
-}
-
-export interface ProjectRepoReadiness {
-  repo_key: string;
-  target_branch: string;
-  node: string;
-  status: string;
-  baseline?: string | null;
-}
-
-export interface ProjectCheckItem {
-  key?: string;
-  name: string;
-  kind: 'MANDATORY' | 'PROJECT_OPTIONAL' | string;
-  enabled: boolean;
-  description?: string;
-}
-
-export interface ProjectReadinessResponse {
-  project_id: string;
-  name: string;
-  policy_version: string;
-  policy_updated_by?: string | null;
-  policy_updated_at?: string;
-  readiness_status: string;
-  blocking_reasons?: string[];
-  emergency_halts?: EmergencyHaltStop[];
-  repositories: ProjectRepoReadiness[];
-  checks: ProjectCheckItem[];
-  real_delivery_allowed?: boolean;
-  default_delivery_mode?: 'SIMULATION' | 'REAL';
-  default_browser_runner?: BrowserRunnerMode;
-  allowed_browser_runners?: BrowserRunnerMode[];
-  execution_nodes?: ExecutionNodeSummary[];
 }
 
 export type SseConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'revoked';

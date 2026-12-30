@@ -95,11 +95,15 @@ export function UnauthenticatedView({
     }
   };
 
+  const workspaceScopeSummary =
+    health?.workspace_scope_summary?.trim() ||
+    '此受控工作区受项目权限与交付模式策略保护（默认模拟交付，绝不自动合并）。请勿输入未经授权的敏感凭据。';
+
   if (mn01 && oidcHref && !sandboxAuthAllowed) {
     return (
       <section className="focus-panel bar-accent stack-16" data-testid="unauthenticated-view">
         <h1 className="page-title">登录 Orchestrail V2</h1>
-        <p>此工作区仅用于 mall-core 双仓演示。请勿输入真实业务数据。真实交付已关闭。</p>
+        <p data-testid="health-workspace-scope-summary">{workspaceScopeSummary}</p>
         <p>可登录查看任务、保存草稿。Engineer 授权未就绪时，提交的任务会暂停在规划阶段。</p>
         <p>点击登录后，在 mn01 的 Orchestrail196 目录打开 Confirm.command，核对地址与核对码，完成系统验证后返回本页。</p>
         {isCallbackOrExpiredFailure && <p role="alert">{effectiveErrorDesc.title}，请重新登录。</p>}
@@ -127,6 +131,13 @@ export function UnauthenticatedView({
           </div>
         </div>
       </div>
+
+      {health?.workspace_scope_summary ? (
+        <div className="callout-strip" data-testid="health-workspace-scope-summary">
+          <strong>当前工作区范围说明：</strong>
+          {health.workspace_scope_summary}
+        </div>
+      ) : null}
 
       <GuardBanner
         variant="error"

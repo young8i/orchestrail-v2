@@ -1,3 +1,4 @@
+import type { PreviewMode } from './genericRepoTypes';
 import type { PlanTestcaseItem } from './writeTypes';
 
 /** V2-3 原 MR 四分支再交付枚举（api-contract-v2-3-pilot.md §2.1） */
@@ -44,7 +45,8 @@ export type AcceptanceLeaseStatus =
   | 'READY'
   | 'STOPPED_EXPIRED'
   | 'RESTARTING'
-  | 'RESTORE_BLOCKED';
+  | 'RESTORE_BLOCKED'
+  | 'NOT_APPLICABLE';
 
 export type OverdueReminderStage = 'NONE' | 'DAY_2' | 'DAY_5' | 'DAY_10';
 
@@ -208,6 +210,7 @@ export interface AcceptanceRepoItem {
   repo_key: string;
   action_kind: 'CREATE_MR' | 'UPDATE_MR' | 'PLANNED_NOOP' | string;
   tested_commit: string;
+  target_branch?: string;
   mr_ref: string | null;
   mr_url: string | null;
   merge_state: MergeState | string;
@@ -234,6 +237,7 @@ export interface AcceptanceWorkspaceResponse {
   acceptance_decision_id: string | null;
   acceptance_todo_version: number;
   can_submit_acceptance: boolean;
+  preview_mode?: PreviewMode;
   access_checks: AcceptanceAccessChecks;
   preview_service: AcceptancePreviewService;
   test_report_summary: AcceptanceTestReportSummary;

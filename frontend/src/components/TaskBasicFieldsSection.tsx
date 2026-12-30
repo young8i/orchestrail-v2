@@ -1,8 +1,12 @@
 import type { BrowserProfilePolicy, BrowserRunnerMode } from '../api/executionNodeTypes';
+import type { ProjectReadinessResponse, ProjectSummary } from '../api/types';
 import { BrowserRunnerSelector } from './BrowserRunnerStatusStrip';
+import { ProjectReposSummaryCard } from './ProjectReposSummaryCard';
 
 export interface TaskBasicFieldsSectionProps {
   projectId: string;
+  projects?: ProjectSummary[];
+  projectReadiness?: ProjectReadinessResponse | null;
   taskType: string;
   title: string;
   goal: string;
@@ -24,6 +28,8 @@ export interface TaskBasicFieldsSectionProps {
 
 export function TaskBasicFieldsSection({
   projectId,
+  projects = [],
+  projectReadiness = null,
   taskType,
   title,
   goal,
@@ -42,6 +48,37 @@ export function TaskBasicFieldsSection({
   onChangeBrowserRunner,
   onChangeBrowserProfilePolicy,
 }: TaskBasicFieldsSectionProps) {
+  const projectOptions: ProjectSummary[] =
+    projects.length > 0
+      ? projects
+      : projectReadiness
+        ? [
+            {
+              project_id: projectReadiness.project_id,
+              name: projectReadiness.name,
+              readiness_status: projectReadiness.readiness_status,
+              repo_topology:
+                projectReadiness.repo_topology ??
+                (projectReadiness.repositories.length === 1 ? 'SINGLE_REPO' : 'MULTI_REPO'),
+              repo_count: projectReadiness.repositories.length,
+            },
+          ]
+        : [
+            {
+              project_id: projectId || 'default-project',
+              name: projectId || '当前项目',
+              readiness_status: 'READY',
+            },
+          ];
+
+  const hasCurrentOption = projectOptions.some((p) => p.project_id === projectId);
+  const allOptions = hasCurrentOption
+    ? projectOptions
+    : [
+        ...projectOptions,
+        { project_id: projectId, name: projectId, readiness_status: 'READY' },
+      ];
+
   return (
     <section className="flat-section stack-12">
       <h2 className="section-title">1. 基本信息与目标边界</h2>
@@ -53,10 +90,24 @@ export function TaskBasicFieldsSection({
           <select
             id="task-project"
             className="input mono"
+            data-testid="composer-project-select"
             value={projectId}
             onChange={(e) => onChangeProject(e.target.value)}
           >
-            <option value="mall-core">mall-core（核心商城项目）</option>
+            {allOptions.map((item) => {
+              const topoText =
+                item.repo_topology === 'SINGLE_REPO' || item.repo_count === 1
+                  ? '单仓'
+                  : item.repo_count && item.repo_count > 1
+                    ? `${item.repo_count} 仓`
+                    : '';
+              return (
+                <option key={item.project_id} value={item.project_id}>
+                  {item.project_id}（{item.name}
+                  {topoText ? ` · ${topoText}` : ''}）
+                </option>
+              );
+            })}
           </select>
         </div>
         <div className="stack-8">
@@ -76,6 +127,8 @@ export function TaskBasicFieldsSection({
         </div>
       </div>
 
+      {projectReadiness ? <ProjectReposSummaryCard readiness={projectReadiness} compact /> : null}
+
       <div className="stack-8">
         <label htmlFor="task-title" className="field-label">
           任务标题（必填）
@@ -87,7 +140,7 @@ export function TaskBasicFieldsSection({
           data-testid="composer-title-input"
           value={title}
           onChange={(e) => onChangeTitle(e.target.value)}
-          placeholder="例如：订单列表支持按完整订单号精确查询"
+          placeholder="例如：病历列表支持按完整编号精确查询"
         />
         {titleError ? (
           <div className="field-error" data-testid="field-error-title">

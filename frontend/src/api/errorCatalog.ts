@@ -2,9 +2,14 @@ import {
   EXECUTION_NODE_ERROR_CATALOG,
   type ExecutionNodeErrorCode,
 } from './executionNodeTypes';
+import {
+  GENERIC_REPO_ERROR_CATALOG,
+  type GenericRepoErrorCode,
+} from './genericRepoTypes';
 
 export type KnownErrorCode =
   | ExecutionNodeErrorCode
+  | GenericRepoErrorCode
   | 'UNAUTHENTICATED'
   | 'SESSION_EXPIRED'
   | 'OIDC_CALLBACK_FAILED'
@@ -352,4 +357,5 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
     defaultRetryable: true,
   },
   ...EXECUTION_NODE_ERROR_CATALOG,
+  ...GENERIC_REPO_ERROR_CATALOG,
 };

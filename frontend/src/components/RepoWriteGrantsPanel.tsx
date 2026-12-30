@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiError } from '../api/errors';
-import type { TaskDetailCore } from '../api/types';
+import type { ProjectReadinessResponse, TaskDetailCore } from '../api/types';
 import type {
   ExecutionView,
   HandoverState,
@@ -12,6 +12,8 @@ export interface RepoWriteGrantsPanelProps {
   task: TaskDetailCore;
   execution: ExecutionView | null;
   handover: HandoverState | null;
+  projectReadiness?: ProjectReadinessResponse | null;
+  deliveryMode?: 'SIMULATION' | 'REAL' | string | null;
   confirmedReposFallback?: string[];
   isTerminal: boolean;
   connectionLocked: boolean;
@@ -35,6 +37,8 @@ export function RepoWriteGrantsPanel({
   task,
   execution,
   handover,
+  projectReadiness = null,
+  deliveryMode = null,
   confirmedReposFallback = EMPTY_REPOS,
   isTerminal,
   connectionLocked,
@@ -77,6 +81,12 @@ export function RepoWriteGrantsPanel({
 
   if (confirmedRepos.length === 0 && missingRepos.length === 0) return null;
 
+  const isSingleRepo = confirmedRepos.length === 1;
+  const singleRepoKey = isSingleRepo ? confirmedRepos[0]! : null;
+  const singleRepoMeta = singleRepoKey
+    ? projectReadiness?.repositories.find((r) => r.repo_key === singleRepoKey) ?? null
+    : null;
+  const effectiveDeliveryMode = (deliveryMode ?? projectReadiness?.default_delivery_mode ?? 'SIMULATION').toUpperCase();
   const isWriteGrantErr = writeError?.code === 'WRITE_GRANT_MISSING';
   const canRetry =
     !isTerminal &&
@@ -94,7 +104,8 @@ export function RepoWriteGrantsPanel({
 
   const handleGrantSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedRepos.length === 0) {
+    const targetRepos = isSingleRepo && singleRepoKey ? [singleRepoKey] : selectedRepos;
+    if (targetRepos.length === 0) {
       setLocalError('请至少选择 1 个已确认拟修改仓库进行逐仓写授权。');
       return;
     }
@@ -105,7 +116,7 @@ export function RepoWriteGrantsPanel({
     setLocalError(null);
     await onGrantWriteAccess({
       expected_state_version: execution?.state_version ?? task.state_version,
-      repo_keys: selectedRepos,
+      repo_keys: targetRepos,
       reason: reason.trim(),
     });
     setReason('');
@@ -145,49 +156,83 @@ export function RepoWriteGrantsPanel({
       </div>
 
       <div className="callout-strip">
-        规则说明：确认方案仅锁定范围，<strong>不自动授予写权限</strong>；须另行按当前版本逐仓授权（仅联调仓永远不授权；<span className="mono">recheck_permission</span> 仅复核权限，不会授予写权）。
+        规则说明：确认方案仅锁定范围，<strong>不自动授予写权限</strong>；须另行按当前版本显式授权（仅联调仓永远不授权；<span className="mono">recheck_permission</span> 仅复核权限，不会授予写权）。
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>确认拟修改仓库</th>
-              <th>当前版本写授权态</th>
-              <th>选择补权</th>
-            </tr>
-          </thead>
-          <tbody>
-            {confirmedRepos.map((repoKey) => {
-              const granted = writableSet.has(repoKey);
-              return (
-                <tr key={repoKey} data-grant-repo={repoKey}>
-                  <td className="mono">
-                    <strong>{repoKey}</strong>
-                  </td>
-                  <td>
-                    <span className={granted ? 'st-ok' : 'st-danger'}>
-                      {granted ? '✓ 已授写权' : '✕ 缺少本版本写授权'}
-                    </span>
-                  </td>
-                  <td>
-                    <label className="switch-label">
-                      <input
-                        type="checkbox"
-                        data-testid={`grant-repo-checkbox-${repoKey}`}
-                        disabled={disabled}
-                        checked={selectedRepos.includes(repoKey)}
-                        onChange={() => toggleRepo(repoKey)}
-                      />
-                      <span>授权写入</span>
-                    </label>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {isSingleRepo && singleRepoKey ? (
+        <div
+          className="repo-single-grant-card stack-8"
+          data-testid="single-repo-write-grant-card"
+          data-grant-repo={singleRepoKey}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="badge badge-neutral">单仓强确认</span>
+              <span className="mono">
+                目标仓库：<strong>{singleRepoKey}</strong>
+              </span>
+              {singleRepoMeta?.target_branch ? (
+                <span className="code-chip mono">目标分支：{singleRepoMeta.target_branch}</span>
+              ) : null}
+              <span className={`badge ${effectiveDeliveryMode === 'REAL' ? 'badge-accent' : 'badge-sim'}`}>
+                {effectiveDeliveryMode === 'REAL' ? 'REAL 真实受控交付' : 'SIMULATION 模拟交付'}
+              </span>
+            </div>
+            <span className={writableSet.has(singleRepoKey) ? 'st-ok' : 'st-danger'}>
+              {writableSet.has(singleRepoKey) ? '✓ 已授写权' : '✕ 缺少本版本写授权'}
+            </span>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            {singleRepoMeta?.project_path ? (
+              <span className="mono" style={{ marginRight: 8 }}>
+                {singleRepoMeta.project_path}
+              </span>
+            ) : null}
+            仅授权隔离 Worktree 写权，远端推送仍须通过构建/自测、独立审查与本人交付确认。
+          </div>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>确认拟修改仓库</th>
+                <th>当前版本写授权态</th>
+                <th>选择补权</th>
+              </tr>
+            </thead>
+            <tbody>
+              {confirmedRepos.map((repoKey) => {
+                const granted = writableSet.has(repoKey);
+                return (
+                  <tr key={repoKey} data-grant-repo={repoKey}>
+                    <td className="mono">
+                      <strong>{repoKey}</strong>
+                    </td>
+                    <td>
+                      <span className={granted ? 'st-ok' : 'st-danger'}>
+                        {granted ? '✓ 已授写权' : '✕ 缺少本版本写授权'}
+                      </span>
+                    </td>
+                    <td>
+                      <label className="switch-label">
+                        <input
+                          type="checkbox"
+                          data-testid={`grant-repo-checkbox-${repoKey}`}
+                          disabled={disabled}
+                          checked={selectedRepos.includes(repoKey)}
+                          onChange={() => toggleRepo(repoKey)}
+                        />
+                        <span>授权写入</span>
+                      </label>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {isWriteGrantErr ? (
         <div
@@ -229,9 +274,13 @@ export function RepoWriteGrantsPanel({
               type="submit"
               className="btn btn-primary btn-sm"
               data-testid="submit-repo-write-grants-btn"
-              disabled={disabled || selectedRepos.length === 0}
+              disabled={disabled || (!isSingleRepo && selectedRepos.length === 0)}
             >
-              {writeBusy ? '正在授予写权...' : '授予所选仓库本版本写权'}
+              {writeBusy
+                ? '正在授予写权...'
+                : isSingleRepo && singleRepoKey
+                  ? `确认授予 ${singleRepoKey} 本版本隔离写权`
+                  : '授予所选仓库本版本写权'}
             </button>
             {canRetry ? (
               <button
