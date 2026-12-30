@@ -32,6 +32,8 @@ export interface ExecutionNodeSummary {
   active_runs: number;
   docker_ready: boolean;
   last_heartbeat_at: string | null;
+  os_family?: 'darwin' | 'linux' | 'windows' | null;
+  supported_projects?: string[];
 }
 
 export interface ExecutionNodesSummaryStats {
@@ -232,6 +234,11 @@ export function sanitizeExecutionNodeSummary(raw: unknown): ExecutionNodeSummary
   const activeRuns = typeof r.active_runs === 'number' && Number.isFinite(r.active_runs)
     ? Math.max(0, Math.floor(r.active_runs))
     : 0;
+  const osRaw = typeof r.os_family === 'string' ? r.os_family.trim().toLowerCase() : '';
+  const osFamily = osRaw === 'darwin' || osRaw === 'linux' || osRaw === 'windows' ? osRaw : null;
+  const supportedProjects = Array.isArray(r.supported_projects)
+    ? r.supported_projects.map((p) => redactNodeAndBrowserText(p, '', 64)).filter(Boolean)
+    : undefined;
   return {
     node_id: nodeId,
     status: normalizeNodeStatus(r.status),
@@ -243,6 +250,8 @@ export function sanitizeExecutionNodeSummary(raw: unknown): ExecutionNodeSummary
     active_runs: activeRuns,
     docker_ready: Boolean(r.docker_ready),
     last_heartbeat_at: typeof r.last_heartbeat_at === 'string' ? redactNodeAndBrowserText(r.last_heartbeat_at, '', 48) || null : null,
+    ...(osFamily ? { os_family: osFamily } : {}),
+    ...(supportedProjects ? { supported_projects: supportedProjects } : {}),
   };
 }
 
@@ -377,19 +386,9 @@ export function browserRunnerMeta(
   };
 }
 
-export function executionNodeStatusMeta(status: ExecutionNodeStatus | string | null | undefined): {
-  status: ExecutionNodeStatus;
-  symbol: string;
-  label: string;
-  badgeClass: string;
-  textClass: string;
-} {
+export function executionNodeStatusMeta(status: ExecutionNodeStatus | string | null | undefined) {
   const norm = normalizeNodeStatus(status);
-  if (norm === 'ONLINE') {
-    return { status: 'ONLINE', symbol: '✓', label: '✓ 在线', badgeClass: 'badge-ok', textClass: 'st-ok' };
-  }
-  if (norm === 'DRAINING') {
-    return { status: 'DRAINING', symbol: '!', label: '! 优雅下线中', badgeClass: 'badge-warn', textClass: 'st-warn' };
-  }
-  return { status: 'OFFLINE', symbol: '✕', label: '✕ 离线', badgeClass: 'badge-danger', textClass: 'st-danger' };
+  if (norm === 'ONLINE') return { status: 'ONLINE' as const, symbol: '✓', label: '✓ 在线', badgeClass: 'badge-ok', textClass: 'st-ok' };
+  if (norm === 'DRAINING') return { status: 'DRAINING' as const, symbol: '!', label: '! 优雅下线中', badgeClass: 'badge-warn', textClass: 'st-warn' };
+  return { status: 'OFFLINE' as const, symbol: '✕', label: '✕ 离线', badgeClass: 'badge-danger', textClass: 'st-danger' };
 }

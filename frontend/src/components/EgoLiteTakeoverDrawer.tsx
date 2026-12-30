@@ -93,14 +93,19 @@ export function EgoLiteTakeoverDrawer({
   const isTakeover = code === 'EGO_LITE_USER_TAKEOVER';
   const isUnavailable = code === 'EGO_LITE_UNAVAILABLE';
   const isLocked = code === 'EGO_LITE_PROFILE_LOCKED';
+  const isNonRetryable = browserError.retryable === false;
   const writeDisabled =
     connectionLocked || isViewingHistory || readOnly || !task.can_decide || writeBusy;
-  const canRetry = availableActions.length === 0 || availableActions.includes('RETRY');
+  const canRetry =
+    browserError.retryable !== false &&
+    (availableActions.length === 0 || availableActions.includes('RETRY'));
   const canCancel = availableActions.length === 0 || availableActions.includes('CANCEL');
 
-  const toneClass = isTakeover ? 'bar-accent' : 'bar-warn';
+  const toneClass = isTakeover && !isNonRetryable ? 'bar-accent' : 'bar-warn';
   const titleText = isTakeover
-    ? 'Ego Lite 任务空间已交由您接管'
+    ? isNonRetryable
+      ? 'Ego Lite 任务空间已停手（不可自动交回 · 请保留现场）'
+      : 'Ego Lite 任务空间已交由您接管'
     : isUnavailable
       ? 'Ego Lite 浏览器驱动暂不可达'
       : isLocked
@@ -169,8 +174,8 @@ export function EgoLiteTakeoverDrawer({
         </div>
 
         <div
-          className={`ai-recovery-card ${isTakeover ? 'is-accent' : 'is-warn'} stack-8`}
-          role={isUnavailable ? 'alert' : 'status'}
+          className={`ai-recovery-card ${isTakeover && !isNonRetryable ? 'is-accent' : 'is-warn'} stack-8`}
+          role={isUnavailable || isNonRetryable ? 'alert' : 'status'}
           aria-live="polite"
         >
           <p className="ai-recovery-body" style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
@@ -178,10 +183,17 @@ export function EgoLiteTakeoverDrawer({
           </p>
 
           {isTakeover ? (
-            <p className="ai-recovery-body">
-              <strong>自动化已立即停手且不自动重试，绝未触碰您的个人日常标签页与日常 Cookie。</strong>
-              请仅在当前隔离测试窗口完成所需人工登录或校验，完成后点击下方主按钮交回任务空间并从中断用例续测。
-            </p>
+            isNonRetryable ? (
+              <p className="ai-recovery-body" data-testid="egolite-non-retryable-notice">
+                <strong>自动化已立即停手且不自动重试，绝未触碰您的个人日常标签页与日常 Cookie。</strong>
+                当前状态不可自动交回续测，请保留现场并联系维护者处理（保留下方 TaskSpace 与错误码信息，切勿手动关闭隔离窗口）。
+              </p>
+            ) : (
+              <p className="ai-recovery-body">
+                <strong>自动化已立即停手且不自动重试，绝未触碰您的个人日常标签页与日常 Cookie。</strong>
+                请仅在当前隔离测试窗口完成所需人工登录或校验，完成后点击下方主按钮交回任务空间并从中断用例续测。
+              </p>
+            )
           ) : isUnavailable ? (
             <p className="ai-recovery-body">
               <strong>零静默降级为 Playwright：</strong>任务已显式选用 Ego Lite，平台拒绝在不可用时静默切换其他浏览器冒充通过，当前测试保持未完成。

@@ -45,6 +45,9 @@ function WorkspaceShell() {
     inbox,
     tasks,
     deliveries,
+    projects,
+    selectedProjectId,
+    projectReadiness,
     sseState,
     sseMeta,
     isConnectionLocked,
@@ -156,6 +159,11 @@ function WorkspaceShell() {
           <AppTopbar
             activeView={activeView}
             activeTaskId={activeTaskId}
+            activeProjectName={
+              projectReadiness?.name ??
+              projects.find((p) => p.project_id === selectedProjectId)?.name ??
+              null
+            }
             authSession={authSession}
             authBusy={authBusy}
             knownSandboxActors={knownSandboxActors}

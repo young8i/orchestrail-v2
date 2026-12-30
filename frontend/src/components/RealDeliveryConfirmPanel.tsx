@@ -111,9 +111,11 @@ export function RealDeliveryConfirmPanel({
     task.approval_expires_at ??
     decision?.expires_at ??
     null;
-  const activeChangeCount = (preflight?.repositories ?? repositories).filter(
+  const activeChangeRepos = (preflight?.repositories ?? repositories).filter(
     (r) => r.action_kind !== 'PLANNED_NOOP',
-  ).length;
+  );
+  const activeChangeCount = activeChangeRepos.length;
+  const singleRepoKey = activeChangeCount === 1 ? activeChangeRepos[0]?.repo_key ?? null : null;
 
   const isApprovalExpiredErr = writeError?.code === 'APPROVAL_EXPIRED_24H';
   const isTargetAdvancedErr = writeError?.code === 'TARGET_BRANCH_ADVANCED';
@@ -225,23 +227,13 @@ export function RealDeliveryConfirmPanel({
       </div>
 
       {isRealNotEnabledErr ? (
-        <div
-          className="callout-strip"
-          role="alert"
-          data-testid="real-delivery-not-enabled-alert"
-          style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}
-        >
+        <div className="callout-strip" role="alert" data-testid="real-delivery-not-enabled-alert" style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>
           <strong>422 REAL_DELIVERY_NOT_ENABLED：</strong>项目尚未开启 <span className="mono">real_delivery_allowed</span> 或缺少本人 GitLab 映射 / D2 权限核验，将保持待交付阻塞，绝不静默降级为模拟完成。
         </div>
       ) : null}
 
       {isApprovalExpiredErr ? (
-        <div
-          className="callout-strip stack-8"
-          role="alert"
-          data-testid="approval-expired-alert"
-          style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}
-        >
+        <div className="callout-strip stack-8" role="alert" data-testid="approval-expired-alert" style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>
           <div>
             <strong>批准已过期（APPROVAL_EXPIRED_24H）</strong>
             {writeError?.details?.expired_at ? ` · 截止 ${writeError.details.expired_at}` : ''}
@@ -255,12 +247,7 @@ export function RealDeliveryConfirmPanel({
       ) : null}
 
       {isTargetAdvancedErr ? (
-        <div
-          className="callout-strip stack-8"
-          role="alert"
-          data-testid="target-branch-advanced-alert"
-          style={{ background: 'var(--warn-soft)', color: 'var(--warn)', border: '1px solid var(--warn-border)' }}
-        >
+        <div className="callout-strip stack-8" role="alert" data-testid="target-branch-advanced-alert" style={{ background: 'var(--warn-soft)', color: 'var(--warn)', border: '1px solid var(--warn-border)' }}>
           <div>
             <strong>目标分支 Head 已前进（TARGET_BRANCH_ADVANCED）</strong> · 仓库{' '}
             <span className="mono">{writeError?.details?.repo_key ?? '目标仓'}</span>
@@ -280,12 +267,7 @@ export function RealDeliveryConfirmPanel({
       ) : null}
 
       {isStopNeedsReconcileErr ? (
-        <div
-          className="callout-strip"
-          role="alert"
-          data-testid="stop-requires-reconcile-alert"
-          style={{ background: 'var(--warn-soft)', color: 'var(--warn)', border: '1px solid var(--warn-border)' }}
-        >
+        <div className="callout-strip" role="alert" data-testid="stop-requires-reconcile-alert" style={{ background: 'var(--warn-soft)', color: 'var(--warn)', border: '1px solid var(--warn-border)' }}>
           已有仓库发出外部写入或状态不明（STOP_REQUIRES_RECONCILIATION）：已暂停后续仓库写入，请先在下方向已发出仓库执行「只读对账」，绝不按未写入处理。
         </div>
       ) : null}
@@ -307,8 +289,12 @@ export function RealDeliveryConfirmPanel({
           {writeBusy
             ? '正在执行受控真实交付...'
             : hasApprovedPendingExec
-              ? `执行已批准真实交付（${activeChangeCount || 1} 个仓库）`
-              : `确认真实交付 ${activeChangeCount || 1} 个仓库并生成 MR`}
+              ? singleRepoKey
+                ? `执行已批准真实交付（${singleRepoKey}）`
+                : `执行已批准真实交付（${activeChangeCount || 1} 个仓库）`
+              : singleRepoKey
+                ? `确认真实交付 ${singleRepoKey} 并生成 MR`
+                : `确认真实交付 ${activeChangeCount || 1} 个仓库并生成 MR`}
         </button>
 
         {isOpenRealDecision && onConfirmRealDecision ? (
@@ -352,7 +338,7 @@ export function RealDeliveryConfirmPanel({
             data-testid="stop-delivery-reason-input"
             value={stopReason}
             onChange={(e) => setStopReason(e.target.value)}
-            placeholder="例如：发现订单服务配置项需先人工复核"
+            placeholder="例如：发现目标服务配置项需先人工复核"
           />
           {stopErr ? <div className="field-error">{stopErr}</div> : null}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

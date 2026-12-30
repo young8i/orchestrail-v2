@@ -1,8 +1,9 @@
 import { Suspense } from 'react';
 import type { ReadOnlyApiClient } from '../api/client';
+import { resolveRepoTopology } from '../api/genericRepoTypes';
 import type {
-  ArtifactItem, DeliveryRepoItem, OpenDecision, TaskDetailCore, TaskRevisionDetail,
-  TaskRunDetail, TaskSubTab, TimelineEvent,
+  ArtifactItem, DeliveryRepoItem, OpenDecision, ProjectReadinessResponse, TaskDetailCore,
+  TaskRevisionDetail, TaskRunDetail, TaskSubTab, TimelineEvent,
 } from '../api/types';
 import type {
   ExecutionControlState, ExecutionView, HandoverState, ReviewRecord, TaskTestReportsResponse,
@@ -47,6 +48,7 @@ export interface TaskDetailTabsProps {
   hasFailedRun: boolean;
   isConnectionLocked: boolean;
   isViewingHistory: boolean;
+  projectReadiness?: ProjectReadinessResponse | null;
   apiClient?: ReadOnlyApiClient;
   writeActions: WorkspaceWriteActions;
   hideTabs?: boolean;
@@ -58,7 +60,7 @@ export function TaskDetailTabs({
   task, activeRevision, runs, primaryDecision, artifacts, deliveryRepositories, availableActions,
   planVersions, handover, executionControl, execution, testReports, reviews, acceptanceWorkspace,
   taskRetention, timeline, taskSubTab, hasFailedRun, isConnectionLocked, isViewingHistory,
-  apiClient, writeActions, hideTabs = false, onSelectTab, onRefreshActiveTask,
+  projectReadiness = null, apiClient, writeActions, hideTabs = false, onSelectTab, onRefreshActiveTask,
 }: TaskDetailTabsProps) {
   const tabs: Array<{ key: TaskSubTab; label: string }> = [
     { key: 'overview', label: '概览' },
@@ -75,8 +77,10 @@ export function TaskDetailTabs({
       execution?.stage?.toUpperCase() === 'TERMINAL',
   );
   const confirmedReposFallback = planVersions[0]?.confirmed_repos ?? [];
-  const writeDisabled =
-    isConnectionLocked || isViewingHistory || task.readonly_workspace_only || writeActions.writeBusy;
+  const isSingleRepoProject = Boolean(
+    projectReadiness && projectReadiness.project_id === task.project_id && resolveRepoTopology(projectReadiness) === 'SINGLE_REPO',
+  );
+  const writeDisabled = isConnectionLocked || isViewingHistory || task.readonly_workspace_only || writeActions.writeBusy;
 
   const handleReconcileRepo = async (repo: DeliveryRepoItem) => {
     const delId = repo.delivery_id ?? task.active_delivery_id;
@@ -111,6 +115,8 @@ export function TaskDetailTabs({
       task={task}
       execution={execution}
       handover={handover}
+      projectReadiness={projectReadiness}
+      deliveryMode={activeRevision?.delivery_mode}
       confirmedReposFallback={confirmedReposFallback}
       isTerminal={isTerminal}
       connectionLocked={isConnectionLocked}
@@ -163,6 +169,7 @@ export function TaskDetailTabs({
           />
           {taskRetention?.user_access_expired ? null : activeRevision ? (
             <ACMatrix
+              taskId={task.id}
               revisionNo={activeRevision.revision_no}
               criteria={activeRevision.acceptance_criteria}
               fixRoundsUsed={activeRevision.fix_rounds_used}
@@ -219,36 +226,20 @@ export function TaskDetailTabs({
             {execution || handover ? renderRepoGrantsPanel() : null}
             {execution || executionControl ? (
               <LazyTaskImpactTriggerPanel
-                task={task}
-                stateVersion={execution?.state_version ?? task.state_version}
-                isTerminal={isTerminal}
-                connectionLocked={isConnectionLocked}
-                isViewingHistory={isViewingHistory}
-                readOnly={task.readonly_workspace_only}
-                writeBusy={writeActions.writeBusy}
-                onSubmitImpact={async (body) => {
-                  await writeActions.submitTaskImpact(task.id, body);
-                }}
+                task={task} stateVersion={execution?.state_version ?? task.state_version} isSingleRepo={isSingleRepoProject}
+                isTerminal={isTerminal} connectionLocked={isConnectionLocked} isViewingHistory={isViewingHistory}
+                readOnly={task.readonly_workspace_only} writeBusy={writeActions.writeBusy}
+                onSubmitImpact={async (body) => { await writeActions.submitTaskImpact(task.id, body); }}
               />
             ) : null}
             {handover ? (
               <LazyHandoverControlPanel
-                task={task}
-                handover={handover}
-                executionPhase={execution?.phase}
-                fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0}
-                fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}
-                connectionLocked={isConnectionLocked}
-                isViewingHistory={isViewingHistory}
-                readOnly={task.readonly_workspace_only}
-                writeBusy={writeActions.writeBusy}
-                writeError={writeActions.writeError}
-                onRequestHandover={async (body) => {
-                  await writeActions.requestHandover(task.id, body);
-                }}
-                onReturnHandover={async (body) => {
-                  await writeActions.returnHandover(task.id, body);
-                }}
+                task={task} handover={handover} executionPhase={execution?.phase}
+                fixRoundsUsed={activeRevision?.fix_rounds_used ?? 0} fixRoundsLimit={activeRevision?.fix_rounds_limit ?? 3}
+                connectionLocked={isConnectionLocked} isViewingHistory={isViewingHistory} readOnly={task.readonly_workspace_only}
+                writeBusy={writeActions.writeBusy} writeError={writeActions.writeError}
+                onRequestHandover={async (body) => { await writeActions.requestHandover(task.id, body); }}
+                onReturnHandover={async (body) => { await writeActions.returnHandover(task.id, body); }}
                 onRefreshState={onRefreshActiveTask}
               />
             ) : null}
@@ -261,6 +252,7 @@ export function TaskDetailTabs({
               <RetentionNoticeCard retention={taskRetention} />
             ) : activeRevision ? (
               <ACMatrix
+                taskId={task.id}
                 revisionNo={activeRevision.revision_no}
                 criteria={activeRevision.acceptance_criteria}
                 fixRoundsUsed={activeRevision.fix_rounds_used}
@@ -268,6 +260,7 @@ export function TaskDetailTabs({
                 runs={runs}
                 artifacts={artifacts}
                 testReports={testReports}
+                apiClient={apiClient}
                 showEvidenceCards
               />
             ) : null}
@@ -350,6 +343,7 @@ export function TaskDetailTabs({
             runs={runs}
             artifacts={artifacts}
             testReports={testReports}
+            apiClient={apiClient}
             workspace={acceptanceWorkspace}
             retention={taskRetention}
             connectionLocked={isConnectionLocked}

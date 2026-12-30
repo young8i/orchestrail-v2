@@ -37,6 +37,7 @@ export interface CreateTaskDraftRequest {
   split_reason?: string | null;
   browser_runner?: BrowserRunnerMode | null;
   browser_profile_policy?: BrowserProfilePolicy | null;
+  target_repo_keys?: string[] | null;
 }
 
 /** 对齐 ff1da0f OpenAPI DraftResult */
@@ -61,6 +62,7 @@ export interface UpdateTaskDraftRequest {
   split_reason?: string | null;
   browser_runner?: BrowserRunnerMode | null;
   browser_profile_policy?: BrowserProfilePolicy | null;
+  target_repo_keys?: string[] | null;
 }
 
 export type UpdateTaskDraftResponse = CreateTaskDraftResponse;
@@ -75,6 +77,7 @@ export interface SubmitRevisionRequest {
   delivery_mode: 'SIMULATION' | 'REAL';
   browser_runner?: BrowserRunnerMode | null;
   browser_profile_policy?: BrowserProfilePolicy | null;
+  target_repo_keys?: string[] | null;
 }
 
 /** 对齐 ff1da0f OpenAPI Started */

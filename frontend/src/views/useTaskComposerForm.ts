@@ -15,17 +15,13 @@ import type {
 } from '../api/writeTypes';
 import { useWorkspace } from '../state/workspaceStore';
 
-const EMPTY_SOURCE: ExternalSourceInput = {
-  system: 'JIRA',
-  space: 'MALL',
-  kind: 'STORY',
-  external_id: '',
-};
+const EMPTY_SOURCE: ExternalSourceInput = { system: 'JIRA', space: 'PROJ', kind: 'STORY', external_id: '' };
 
 export function useTaskComposerForm() {
   const {
-    authSession, health, projectReadiness, editingDraftTaskId, taskDetail,
-    isConnectionLocked, apiClient, writeActions, openTask, setActiveView, registerDirtyGuard,
+    authSession, health, projects = [], selectedProjectId, selectProject, projectReadiness,
+    editingDraftTaskId, taskDetail, isConnectionLocked, apiClient, writeActions, openTask,
+    setActiveView, registerDirtyGuard,
   } = useWorkspace();
 
   const isResumingExisting = Boolean(
@@ -42,9 +38,15 @@ export function useTaskComposerForm() {
   );
   const stateVersionRef = useRef<number>(stateVersion);
   stateVersionRef.current = stateVersion;
-  const [projectId, setProjectId] = useState(
-    isResumingExisting ? taskDetail!.task.project_id : projectReadiness?.project_id ?? 'mall-core',
-  );
+  const resolvedDefaultProjectId =
+    (isResumingExisting ? taskDetail!.task.project_id : null) ??
+    selectedProjectId ??
+    projectReadiness?.project_id ??
+    projects[0]?.project_id ??
+    health?.default_project_id ??
+    'mall-core';
+  const [projectId, setProjectId] = useState(resolvedDefaultProjectId);
+  const projectExplicitRef = useRef(false);
   const [title, setTitle] = useState(isResumingExisting ? taskDetail!.task.title : '');
   const [taskType, setTaskType] = useState(existingRev?.task_type ?? 'FEATURE');
   const [deliveryMode, setDeliveryMode] = useState<'SIMULATION' | 'REAL'>(
@@ -106,7 +108,25 @@ export function useTaskComposerForm() {
 
   const mn01Demo = health?.mn01_demo_direct === true;
   useEffect(() => {
+    if (isResumingExisting || projectExplicitRef.current || mn01Demo || isDirty) return;
+    const nextProject = selectedProjectId || projectReadiness?.project_id || projects[0]?.project_id;
+    if (nextProject && nextProject !== projectId) setProjectId(nextProject);
+  }, [isResumingExisting, isDirty, mn01Demo, projectId, projectReadiness?.project_id, projects, selectedProjectId]);
+
+  const handleChangeProject = useCallback(
+    (nextId: string) => {
+      projectExplicitRef.current = true;
+      setProjectId(nextId);
+      setIsDirty(true);
+      setSavedReceipt(null);
+      if (typeof selectProject === 'function') void selectProject(nextId);
+    },
+    [selectProject],
+  );
+
+  useEffect(() => {
     if (!mn01Demo || savedTaskId || isDirty) return;
+    setProjectId('mall-core');
     setTitle('双仓合成验证');
     setGoal('仅将 order-api 和 shop-web 的 pending 改为 paid');
     setCriteria([{ id: 'A1', title: '双仓状态一致', expected: 'paid' }]);
@@ -150,7 +170,7 @@ export function useTaskComposerForm() {
   const buildDraftFields = useCallback(() => {
     const cleanSource = (s: ExternalSourceInput): ExternalSourceInput => ({
       system: s.system.trim() || 'JIRA',
-      space: s.space.trim() || 'MALL',
+      space: s.space.trim() || 'PROJ',
       kind: s.kind.trim() || 'STORY',
       external_id: s.external_id.trim(),
     });
@@ -255,26 +275,18 @@ export function useTaskComposerForm() {
   }, [isDirty]);
 
   const handleCheckDuplicates = async () => {
-    if (!primarySource.external_id.trim()) {
-      setDuplicateMatches([]);
-      return;
-    }
+    if (!primarySource.external_id.trim()) { setDuplicateMatches([]); return; }
     try {
       let targetId = savedTaskId;
-      if (!targetId && title.trim()) {
-        const created = await handleSaveDraft();
-        targetId = created?.taskId ?? null;
-      }
+      if (!targetId && title.trim()) targetId = (await handleSaveDraft())?.taskId ?? null;
       const matches = await writeActions.checkDuplicateSources(targetId ?? 'draft', {
         system: primarySource.system.trim() || 'JIRA',
-        space: primarySource.space.trim() || 'MALL',
+        space: primarySource.space.trim() || 'PROJ',
         kind: primarySource.kind.trim() || 'STORY',
         external_id: primarySource.external_id.trim(),
       });
       setDuplicateMatches(matches);
-    } catch {
-      // 忽略只读后端探测异常
-    }
+    } catch { /* 忽略只读后端探测异常 */ }
   };
 
   const handleSubmitInitial = async (e: React.FormEvent) => {
@@ -348,31 +360,25 @@ export function useTaskComposerForm() {
   };
 
   const handleResumeAdmission = async () => {
-    if (!savedTaskId) return;
-    setFormError(null);
-    setSoftBudgetError(null);
+      if (!savedTaskId) return;
+    setFormError(null); setSoftBudgetError(null);
     try {
       const res = await writeActions.resumeAdmission(savedTaskId, stateVersion);
-      setStateVersion(res.state_version);
-      setMissingItems([]);
-      setIsDirty(false);
-      registerDirtyGuard(null);
+      setStateVersion(res.state_version); setMissingItems([]); setIsDirty(false); registerDirtyGuard(null);
       openTask(savedTaskId, 'plan', { preserveNotice: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err);
         if (err.details?.missing_items) setMissingItems(err.details.missing_items);
-        if (err.code === 'ADMISSION_BLOCKED' || err.isVersionConflict) {
-          await syncServerVersionAfterBlocked(savedTaskId);
-        }
+        if (err.code === 'ADMISSION_BLOCKED' || err.isVersionConflict) await syncServerVersionAfterBlocked(savedTaskId);
       }
     }
   };
 
   return {
-    mn01Demo, actor: authSession.actor, projectReadiness, isConnectionLocked,
+    mn01Demo, actor: authSession.actor, projects, projectReadiness, isConnectionLocked,
     writeBusy: writeActions.writeBusy, savedTaskId, stateVersion, setStateVersion,
-    projectId, setProjectId, title, setTitle, taskType, setTaskType,
+    projectId, setProjectId, handleChangeProject, title, setTitle, taskType, setTaskType,
     deliveryMode, setDeliveryMode, browserRunner, setBrowserRunner,
     browserProfilePolicy, setBrowserProfilePolicy, goal, setGoal,
     criteria, setCriteria, primarySource, setPrimarySource, extraSources, setExtraSources,

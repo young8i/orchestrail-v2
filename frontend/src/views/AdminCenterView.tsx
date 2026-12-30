@@ -29,6 +29,8 @@ export function AdminCenterView() {
   const {
     authSession,
     health,
+    projects,
+    selectedProjectId,
     projectReadiness,
     sseState,
     sseMeta,
@@ -298,6 +300,8 @@ export function AdminCenterView() {
             writeBusy={writeActions.writeBusy}
             writeError={writeActions.writeError}
             halts={projectReadiness?.emergency_halts ?? []}
+            projects={projects}
+            defaultProjectId={selectedProjectId || projectReadiness?.project_id || projects[0]?.project_id}
             onSubmitHalt={async (body) => {
               await writeActions.submitEmergencyHalt(body);
             }}

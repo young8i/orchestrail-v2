@@ -44,6 +44,16 @@ export function BrowserRunnerStatusStrip({
   const isTakeover = lastBrowserError?.code === 'EGO_LITE_USER_TAKEOVER';
   const isUnavailable = lastBrowserError?.code === 'EGO_LITE_UNAVAILABLE';
   const isLocked = lastBrowserError?.code === 'EGO_LITE_PROFILE_LOCKED';
+  const isNonRetryable = lastBrowserError?.retryable === false;
+
+  const baseErrorTitle = isTakeover
+    ? 'Ego Lite 任务空间已交由您接管（自动化已停手 · 绝不自动重试）'
+    : isUnavailable
+      ? 'Ego Lite 浏览器驱动暂不可达（零静默降级为 Playwright）'
+      : '指定 Ego Lite 独立测试 Profile 正被占用（防会话串写）';
+  const errorTitle = isNonRetryable
+    ? `${baseErrorTitle}（不可自动交回 · 请保留现场）`
+    : baseErrorTitle;
 
   return (
     <div
@@ -73,22 +83,17 @@ export function BrowserRunnerStatusStrip({
 
       {lastBrowserError && (isTakeover || isUnavailable || isLocked) ? (
         <div
-          className={`ai-recovery-card ${isTakeover ? 'is-accent' : 'is-warn'} stack-8`}
-          role={isUnavailable ? 'alert' : 'status'}
+          className={`ai-recovery-card ${isTakeover && !isNonRetryable ? 'is-accent' : 'is-warn'} stack-8`}
+          role={isUnavailable || isNonRetryable ? 'alert' : 'status'}
           aria-live="polite"
           data-testid="browser-error-summary-banner"
           data-error-code={lastBrowserError.code}
+          data-retryable={String(!isNonRetryable)}
         >
           <div className="ai-recovery-head">
             <strong className="ai-recovery-title">
-              <span aria-hidden="true">{isTakeover ? '○' : '!'}</span>
-              <span>
-                {isTakeover
-                  ? 'Ego Lite 任务空间已交由您接管（自动化已停手 · 绝不自动重试）'
-                  : isUnavailable
-                    ? 'Ego Lite 浏览器驱动暂不可达（零静默降级为 Playwright）'
-                    : '指定 Ego Lite 独立测试 Profile 正被占用（防会话串写）'}
-              </span>
+              <span aria-hidden="true">{isTakeover && !isNonRetryable ? '○' : '!'}</span>
+              <span>{errorTitle}</span>
             </strong>
             <span className="badge badge-ok" data-testid="browser-error-no-fix-deduct">
               ✓ 未扣除 3 轮自动修复次数（当前已用 {fixRoundsUsed}/{fixRoundsLimit}）
@@ -99,11 +104,21 @@ export function BrowserRunnerStatusStrip({
             {onOpenTakeoverDrawer ? (
               <button
                 type="button"
-                className={isTakeover ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                className={
+                  isNonRetryable
+                    ? 'btn btn-secondary btn-sm'
+                    : isTakeover
+                      ? 'btn btn-primary btn-sm'
+                      : 'btn btn-secondary btn-sm'
+                }
                 data-testid="open-egolite-drawer-btn"
                 onClick={onOpenTakeoverDrawer}
               >
-                {isTakeover ? '展开接管引导并交回续测' : '查看 Ego Lite 排查与恢复引导'}
+                {isNonRetryable
+                  ? '保留现场并联系维护者（查看详情）'
+                  : isTakeover
+                    ? '展开接管引导并交回续测'
+                    : '查看 Ego Lite 排查与恢复引导'}
               </button>
             ) : null}
           </div>

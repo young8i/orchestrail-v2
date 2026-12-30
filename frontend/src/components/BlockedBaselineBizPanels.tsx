@@ -36,15 +36,15 @@ export function BaselineImpactBlockedPanel({
     impact_level: 'UNKNOWN_IMPACT',
     repo_changes: [
       {
-        repo_key: 'shop-web',
-        old_baseline: 'a31f02c',
-        new_baseline: 'c91e40b',
-        affected_commits: ['b78a112', 'c91e40b'],
-        affected_files: ['src/pages/OrderList.tsx', 'src/api/orderQuery.ts'],
-        diff_summary: '目标分支合入分页参数重构，与本次精确查询入参重叠',
+        repo_key: decision.target_ref ?? 'target-repo',
+        old_baseline: '旧基线',
+        new_baseline: '新基线',
+        affected_commits: ['待核对提交'],
+        affected_files: ['待核对受影响文件'],
+        diff_summary: '目标分支合入上游重构变更，与本次改动入参存在重叠',
       },
     ],
-    plan_adjustment_summary: '合并新分页参数结构并补测分页重置边界',
+    plan_adjustment_summary: '合并新基线结构并补测受影响边界条件',
     affected_testcases: ['TC-1', 'TC-2'],
   };
 
@@ -213,29 +213,29 @@ export function BizImpactBlockedPanel({
   const biz: BizImpactDecisionContext = decision.context?.biz_impact ?? {
     affected_modules: [
       {
-        module_name: '售后退款检索',
-        stakeholders: '客服与履约团队',
-        behavior_diff: '订单号精确查询将跳过模糊前缀扫描',
-        related_apis: ['GET /api/v1/orders', 'GET /api/v1/refunds/search'],
+        module_name: '关联业务查询模块',
+        stakeholders: '上下游业务使用方',
+        behavior_diff: '精确查询策略变更将影响既有模糊匹配调用路径',
+        related_apis: ['GET /api/v1/records', 'GET /api/v1/records/search'],
       },
     ],
-    evidence_summary: '调用链分析命中 2 个共享查询接口',
-    unknown_points: ['历史导出脚本是否依赖模糊订单号入参'],
+    evidence_summary: '调用链分析命中共享查询接口',
+    unknown_points: ['历史下游脚本是否仍依赖旧模糊入参'],
     options: [
       {
         id: 'opt-compat',
-        title: '新增 exact_order_no 参数并保留旧模糊参数兼容',
-        description: '仅订单列表使用新精确字段，售后检索行为不变',
-        extra_tests: ['TC-COMPAT-1 售后模糊查询回归'],
+        title: '新增精确查询参数并保留旧参数兼容',
+        description: '仅新入口使用精确匹配字段，上游共享接口既有行为不变',
+        extra_tests: ['TC-COMPAT-1 既有兼容路径回归'],
         residual_risk: '接口存在双参数需后续治理清理',
         recommended: true,
       },
       {
         id: 'opt-strict',
-        title: '统一将 order_no 收敛为精确匹配',
-        description: '全业务统一切换，需同步通知客服侧',
+        title: '统一收敛为精确匹配策略',
+        description: '全业务统一切换，需同步通知相关调用方',
         extra_tests: ['TC-STRICT-1 全链路精确匹配回归'],
-        residual_risk: '依赖模糊查询的旧脚本将查不到数据',
+        residual_risk: '依赖旧模糊查询的下游脚本需同步调整',
       },
     ],
   };

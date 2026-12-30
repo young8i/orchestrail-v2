@@ -115,17 +115,18 @@ export function BlockedDecisionPanel({
   }
 
   // F-13: ADD_REPO_CONFIRM
+  const fallbackRepoKey = decision.target_ref ?? 'target-repo';
   const addRepo = decision.context?.add_repo ?? {
-    repo_key: decision.target_ref ?? 'order-api',
+    repo_key: fallbackRepoKey,
     previous_role: '仅联调（只读）',
-    baseline_sha: '87ca410',
-    reason: '需同步调整接口返回字段以满足验收条件',
-    impact_scope: '仅影响订单精确查询接口，不改变已确认仓进度',
-    plan_diff: '新增 order-api 参数校验与精确匹配查询逻辑',
+    baseline_sha: '待核实',
+    reason: '需同步调整关联仓库逻辑以满足验收条件',
+    impact_scope: '仅影响目标变更接口，不改变已确认仓进度',
+    plan_diff: `新增 ${fallbackRepoKey} 参数校验与精确匹配查询逻辑`,
     extra_testcases: [
-      { id: 'TC-ADD-1', title: '增补仓接口精确匹配', expected_result: '返回精确命中订单' },
+      { id: 'TC-ADD-1', title: '增补仓接口精确匹配', expected_result: '返回精确命中记录' },
     ],
-    repo_grants: [{ repo_key: decision.target_ref ?? 'order-api', has_write_grant: true }],
+    repo_grants: [{ repo_key: fallbackRepoKey, has_write_grant: true }],
     range_confirmed: false,
   };
   const missingGrant = addRepo.repo_grants.some((g) => !g.has_write_grant);

@@ -1,3 +1,4 @@
+import type { ReadOnlyApiClient } from '../api/client';
 import type { ApiError } from '../api/errors';
 import type {
   ArtifactItem,
@@ -27,6 +28,7 @@ export interface AcceptanceWorkspacePanelProps {
   runs: TaskRunDetail[];
   artifacts: ArtifactItem[];
   testReports: TaskTestReportsResponse | null;
+  apiClient?: ReadOnlyApiClient;
   workspace: AcceptanceWorkspaceResponse | null;
   retention: TaskRetentionResponse | null;
   connectionLocked: boolean;
@@ -58,6 +60,7 @@ export function AcceptanceWorkspacePanel({
   runs,
   artifacts,
   testReports,
+  apiClient,
   workspace,
   retention,
   connectionLocked,
@@ -82,8 +85,11 @@ export function AcceptanceWorkspacePanel({
   }
 
   const { access_checks: access, preview_service: preview, test_report_summary: report } = workspace;
+  const isHeadless =
+    workspace.preview_mode === 'HEADLESS_CHECKS_ONLY' ||
+    preview.status === 'NOT_APPLICABLE';
   const missingAccess =
-    !access.preview_service_accessible ||
+    (!isHeadless && !access.preview_service_accessible) ||
     !access.test_report_accessible ||
     !access.all_required_mrs_accessible;
 
@@ -94,7 +100,7 @@ export function AcceptanceWorkspacePanel({
     mode: 'REAL',
     action_kind: r.action_kind,
     tested_commit: r.tested_commit,
-    target_branch: 'main',
+    target_branch: r.target_branch ?? 'main',
     mr_ref: r.mr_ref,
     mr_url: r.owner_can_access_mr ? r.mr_url : null,
     repo_status: r.action_kind === 'PLANNED_NOOP' ? 'PLANNED_NOOP' : 'MR_VERIFIED',
@@ -153,30 +159,44 @@ export function AcceptanceWorkspacePanel({
         data-testid="acceptance-three-in-one-strip"
         aria-label="三合一验收核对概览"
       >
-        <div className="acceptance-overview-cell">
-          <div className="metrics-label">① 受测业务系统（同源反代）</div>
-          <div className="metrics-value" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <CountdownClock
-              kind="lease"
-              expiresAt={preview.expires_at}
-              remainingSeconds={preview.remaining_seconds}
-              testId="strip-lease-clock"
-            />
-          </div>
-          {access.preview_service_accessible && preview.status === 'READY' && preview.preview_path ? (
-            <a
-              href={preview.preview_path}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="btn btn-secondary btn-sm"
-              data-testid="strip-open-preview-link"
-            >
-              打开业务系统 ↗
-            </a>
+        <div className="acceptance-overview-cell" data-testid="acceptance-preview-slot">
+          {isHeadless ? (
+            <>
+              <div className="metrics-label">① 验证运行形态</div>
+              <div className="metrics-value" data-testid="headless-acceptance-notice">
+                无可视化预览（仅构建与单测验收）
+              </div>
+              <span className="st-muted" style={{ fontSize: 12 }}>
+                本项目不拉起业务 Web 服务；请核对 ② 脱敏命令日志/审查报告 与 ③ 全部必要 MR
+              </span>
+            </>
           ) : (
-            <span className="st-muted" style={{ fontSize: 12 }}>
-              {access.preview_service_accessible ? `当前状态：${preview.status}` : '缺少访问权 · 已隐藏'}
-            </span>
+            <>
+              <div className="metrics-label">① 受测业务系统（同源反代）</div>
+              <div className="metrics-value" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <CountdownClock
+                  kind="lease"
+                  expiresAt={preview.expires_at}
+                  remainingSeconds={preview.remaining_seconds}
+                  testId="strip-lease-clock"
+                />
+              </div>
+              {access.preview_service_accessible && preview.status === 'READY' && preview.preview_path ? (
+                <a
+                  href={preview.preview_path}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="btn btn-secondary btn-sm"
+                  data-testid="strip-open-preview-link"
+                >
+                  打开业务系统 ↗
+                </a>
+              ) : (
+                <span className="st-muted" style={{ fontSize: 12 }}>
+                  {access.preview_service_accessible ? `当前状态：${preview.status}` : '缺少访问权 · 已隐藏'}
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -240,6 +260,7 @@ export function AcceptanceWorkspacePanel({
             <RetentionNoticeCard retention={retention} />
           ) : access.test_report_accessible && revision ? (
             <ACMatrix
+              taskId={task.id}
               revisionNo={revision.revision_no}
               criteria={revision.acceptance_criteria}
               fixRoundsUsed={report.fix_rounds_used}
@@ -247,6 +268,7 @@ export function AcceptanceWorkspacePanel({
               runs={runs}
               artifacts={artifacts}
               testReports={testReports}
+              apiClient={apiClient}
               showEvidenceCards
             />
           ) : (
@@ -258,6 +280,7 @@ export function AcceptanceWorkspacePanel({
       <div className="acceptance-action-grid">
         <AcceptanceLeaseCard
           previewService={preview}
+          previewMode={workspace.preview_mode}
           previewAccessible={access.preview_service_accessible}
           connectionLocked={connectionLocked}
           isViewingHistory={isViewingHistory}

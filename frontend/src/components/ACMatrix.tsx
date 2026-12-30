@@ -5,6 +5,7 @@ import type { TaskTestReportsResponse } from '../api/wave2Types';
 import { TestRoundsSection } from './TestRoundsSection';
 
 export interface ACMatrixProps {
+  taskId?: string;
   revisionNo: number;
   criteria: AcceptanceCriterion[];
   fixRoundsUsed: number;
@@ -50,6 +51,7 @@ function formatRunStatus(status: string): { label: string; className: string } {
 }
 
 export function ACMatrix({
+  taskId,
   revisionNo,
   criteria,
   fixRoundsUsed,
@@ -70,6 +72,7 @@ export function ACMatrix({
     <div className="stack-16" data-testid="ac-matrix">
       {testReports ? (
         <TestRoundsSection
+          taskId={taskId}
           testReports={testReports}
           apiClient={apiClient}
           browserRunnerMode={browserRunnerMode}

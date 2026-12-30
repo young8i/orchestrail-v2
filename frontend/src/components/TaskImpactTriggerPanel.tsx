@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { TaskDetailCore } from '../api/types';
 import type { CreateImpactRequest, TaskImpactKind } from '../api/wave2Types';
 
 export interface TaskImpactTriggerPanelProps {
   task: TaskDetailCore;
   stateVersion: number;
+  isSingleRepo?: boolean;
   isTerminal: boolean;
   connectionLocked: boolean;
   isViewingHistory: boolean;
@@ -27,6 +28,7 @@ const IMPACT_KINDS: Array<{ value: TaskImpactKind; label: string }> = [
 export function TaskImpactTriggerPanel({
   task,
   stateVersion,
+  isSingleRepo = false,
   isTerminal,
   connectionLocked,
   isViewingHistory,
@@ -35,10 +37,16 @@ export function TaskImpactTriggerPanel({
   onSubmitImpact,
 }: TaskImpactTriggerPanelProps) {
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<TaskImpactKind>('ADD_REPO');
+  const [kind, setKind] = useState<TaskImpactKind>(isSingleRepo ? 'BASELINE_CHANGED' : 'ADD_REPO');
   const [repoKey, setRepoKey] = useState('');
   const [assessment, setAssessment] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isSingleRepo && kind === 'ADD_REPO') {
+      setKind('BASELINE_CHANGED');
+    }
+  }, [isSingleRepo, kind]);
 
   if (isTerminal) return null;
 
@@ -47,12 +55,16 @@ export function TaskImpactTriggerPanel({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSingleRepo && kind === 'ADD_REPO') {
+      setLocalError('当前项目为单仓结构，无需增补仓库。');
+      return;
+    }
     if (!assessment.trim()) {
       setLocalError('请填写受阻影响评估说明。');
       return;
     }
     if (kind === 'ADD_REPO' && !repoKey.trim()) {
-      setLocalError('申请增补仓库时请填写目标仓库名（如 shop-web / order-api）。');
+      setLocalError('申请增补仓库时请填写目标仓库名（如 target-repo）。');
       return;
     }
     setLocalError(null);
@@ -114,12 +126,23 @@ export function TaskImpactTriggerPanel({
                 value={kind}
                 onChange={(e) => setKind(e.target.value as TaskImpactKind)}
               >
-                {IMPACT_KINDS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
+                {IMPACT_KINDS.map((item) => {
+                  const disabledOpt = isSingleRepo && item.value === 'ADD_REPO';
+                  return (
+                    <option key={item.value} value={item.value} disabled={disabledOpt}>
+                      {disabledOpt ? `${item.label}（当前项目为单仓结构）` : item.label}
+                    </option>
+                  );
+                })}
               </select>
+              {isSingleRepo ? (
+                <div
+                  style={{ fontSize: 12, color: 'var(--text-muted)' }}
+                  data-testid="single-repo-add-repo-disabled-note"
+                >
+                  当前项目为单仓结构，已禁用 <span className="mono">ADD_REPO</span> 增补仓库选项。
+                </div>
+              ) : null}
             </div>
             <div className="stack-8">
               <label htmlFor="impact-repo-input" className="field-label">
@@ -132,7 +155,7 @@ export function TaskImpactTriggerPanel({
                 disabled={disabled}
                 value={repoKey}
                 onChange={(e) => setRepoKey(e.target.value)}
-                placeholder="例如：shop-web / order-api"
+                placeholder="例如：target-repo"
               />
             </div>
           </div>

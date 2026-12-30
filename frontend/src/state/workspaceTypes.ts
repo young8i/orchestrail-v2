@@ -17,6 +17,7 @@ import type {
   NavView,
   Pagination,
   ProjectReadinessResponse,
+  ProjectSummary,
   RevocationNotice,
   SseConnectionState,
   TaskDetailResponse,
@@ -306,6 +307,9 @@ export interface WorkspaceContextValue {
   timeline: TimelineEvent[];
   deliveries: DeliveriesResponse['repositories'];
   deliveriesSummary: DeliveriesSummary | null;
+  projects: ProjectSummary[];
+  selectedProjectId: string;
+  selectProject: (projectId: string) => Promise<void>;
   projectReadiness: ProjectReadinessResponse | null;
   sseState: SseConnectionState;
   sseMeta: SseStatusMeta;
