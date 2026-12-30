@@ -45,6 +45,31 @@ class ProjectRow(Base):
     repos_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     checks_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
 
+    @property
+    def repositories(self):
+        from ..workspace.registry import registry
+
+        return registry(self)
+
+    def register_repositories(self, rows):
+        """For the control-plane loader only. Keep legacy alias keys on disk."""
+        import json
+        from ..workspace.registry import real
+        from ..api.errors import fail
+
+        old = self.repos_json
+        try:
+            self.repos_json = json.dumps(rows)
+            checked = self.repositories
+            if not any(r.modifiable for r in checked.values()):
+                fail(422, missing_items=["project_repositories"])
+            self.repos_json = json.dumps([r.legacy() for r in checked.values()], ensure_ascii=False)
+            if real(self):
+                self.admission = dict(self.admission or {}, real_delivery_allowed=False)
+        except Exception:
+            self.repos_json = old
+            raise
+
 
 class TaskRow(Binding, Base):
     __tablename__ = "tasks"
@@ -95,6 +120,7 @@ class TaskRevisionRow(Binding, Base):
 
 class TaskRunRow(Dispatch, Base):
     __tablename__ = "task_runs"
+    workspace_snapshot = mapped_column(JSON, nullable=True)
     approved_plan_id = mapped_column(String(64), nullable=True)
     testing_started_at = mapped_column(DateTime(timezone=True), nullable=True)
     workflow_exec_id: Mapped[str | None] = mapped_column(String(128))
@@ -350,6 +376,7 @@ class FixRoundRow(Base):
 
 class TestServiceLeaseRow(Base):
     __tablename__ = "test_service_leases"
+    workspace_metadata = mapped_column(JSON, nullable=True)
     __table_args__ = (
         ForeignKeyConstraint(
             ["task_id", "revision_id"], ["task_revisions.task_id", "task_revisions.id"]
@@ -485,6 +512,8 @@ class Execution(Base):
 
 class Node(Registry, Base):
     __tablename__ = "execution_nodes"
+    os_family = mapped_column(String(12), nullable=True)
+    supported_projects = mapped_column(JSON, nullable=True)
     id = mapped_column(String(64), primary_key=True)
     capabilities = mapped_column(JSON, nullable=False)
     heartbeat = mapped_column(DateTime(timezone=True), nullable=False)

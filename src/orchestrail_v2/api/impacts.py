@@ -36,7 +36,6 @@ def impact(task_id: i.Id, body: Impact, w: Tx) -> wire.StepResult:
         r, x = current(w, body, "DEVELOP", "TEST", "FIX", "REVIEW", "PREFLIGHT", "BASELINE_CHANGED")
         if body.kind == "ADD_REPO" and (
             body.repo_key not in repos(w.project)
-            or body.repo_key not in lab.FILES
             or body.repo_key in x.data["keys"]
         ):
             fail(422, "WRITE_GRANT_MISSING")
@@ -95,7 +94,7 @@ def apply_choice(w, r, x, d, choice):
     if "drill_target" in x.data and item["kind"] in ("ADD_REPO", "BASELINE_CHANGED"):
         invalid()
     if item.get("new_heads") and any(
-        lab.git(lab.tree(r.id, k), "rev-parse", "main") != sha
+        lab.git(lab.tree(r.id, k), "rev-parse", e.branch_ref(x.data, k)) != sha
         for k, sha in item["new_heads"].items()
     ):
         invalid()
@@ -121,7 +120,7 @@ def apply_choice(w, r, x, d, choice):
             invalid()
         changes.update(
             baselines=repos(w.project),
-            heads={k: lab.git(lab.tree(r.id, k), "rev-parse", "main") for k in x.data["heads"]},
+            heads={k: lab.git(lab.tree(r.id, k), "rev-parse", e.branch_ref(x.data, k)) for k in x.data["heads"]},
         )
         phase = "TEST" if x.data["commits"] else "DEVELOP"
     e.transition(

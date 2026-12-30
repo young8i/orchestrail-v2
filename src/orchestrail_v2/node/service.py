@@ -11,6 +11,7 @@ from sqlalchemy import select
 from temporalio.client import Client
 from temporalio.worker import Worker
 
+from ..workspace.platform import family
 from ..api import engine
 from ..infra import preflight, runtime
 from ..persistence import models as m
@@ -62,11 +63,16 @@ class Monitor:
 
     def register(self):
         ready, runners = health()
-        caps = ["order-api", "shop-web", "snapshot", "docker"]
+        caps = ["snapshot", "docker"]
+        with self.factory() as db:
+            current = db.get(m.Node, engine.NODE)
+            org = current and current.org_id or auth.trust(engine.NODE)["org_id"]
+            projects = list(registry.supported(db, engine.NODE, org))
         if os.getenv("ORCHESTRAIL_AI_EXECUTOR") == "cli_agent":
             caps.append("cli_agent:engineer")
         self.post(
             "register",
+            os_family=family(), supported_projects=projects,
             deployment_mode=os.getenv("ORCHESTRAIL_NODE_DEPLOYMENT", "LOCAL_ISOLATED"),
             temporal_task_queue=registry.queue(engine.NODE),
             max_concurrency=self.slots,
@@ -82,6 +88,12 @@ class Monitor:
         with self.factory() as db:
             row = db.get(m.Node, engine.NODE)
             total = registry.active(db, row)
+            projects = list(registry.supported(db, engine.NODE, row.org_id))
+            from ..runner.preview import reap
+            from ..workspace.maintenance import collect
+
+            reap(db)
+            collect(db, engine.NODE)
             known = set(
                 db.scalars(
                     select(m.TestServiceLeaseRow.id).where(
@@ -92,6 +104,7 @@ class Monitor:
             )
         result = self.post(
             "heartbeat",
+            os_family=family(), supported_projects=projects,
             active_runs=total,
             active_lease_ids=list(inventory),
             docker_ready=ready,

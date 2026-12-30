@@ -21,7 +21,7 @@ def conflicts(paths, requested):
         result.append(
             dict(
                 repo_key=key,
-                file_path=file or lab.FILES[key],
+                file_path=file or ".",
                 conflict_type="MERGE_CONFLICT" if key in requested else "OUT_OF_SCOPE",
                 summary="交还时检测到工作区差异，请核对后重试",
             )
@@ -91,10 +91,10 @@ def impact_context(db, t, r, x, p):
         biz_impact=dict(
             affected_modules=[
                 dict(
-                    module_name="订单",
+                    module_name="、".join(x.data["keys"]),
                     stakeholders="任务本人",
                     behavior_diff=summary,
-                    related_apis=["/api/order"],
+                    related_apis=[],
                 )
             ],
             evidence_summary=summary,
@@ -235,7 +235,7 @@ def detail(db, t, selected, editable, decisions):
         diff_summary="已核对人工改动仓库数 " + str(len(d["manual"])),
         last_operation_id=d.get("operation"),
     )
-    if can_edit and r.dispatch_mode == "LOCAL_TICK":
+    if can_edit and r.dispatch_mode == "LOCAL_TICK" and not d.get("real_git"):
         paths = [lab.tree(r.id, k) for k in requested]
         hand.update(
             workspace_path=str(paths[0]) if len(paths) == 1 else str(paths[0].parent),

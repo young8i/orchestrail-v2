@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from ..ai import wire as ai
-from ..node.wire import ExecutionNodeUpdated
+from ..node.wire import ExecutionNodeUpdated, NodeOsFamily
+from ..workspace.registry import RepoTopology, GitTransportPolicy, PreviewMode, RepoRole, WorkspaceKind
+from ..runner.profile import CommandSlot
 from . import inputs as i, wave2_types as w2
 from pydantic import AfterValidator, BaseModel
 
@@ -45,6 +47,8 @@ BrowserRunnerMode = Literal["playwright_chromium", "ego_lite", "deterministic_st
 
 
 class Health(BaseModel):
+    default_project_id: str | None = None
+    workspace_scope_summary: str | None = None
     dispatch_mode: DispatchMode = "LOCAL_TICK"
     default_browser_runner: BrowserRunnerMode = "playwright_chromium"
     available_browser_runners: list[BrowserRunnerMode] = []
@@ -276,7 +280,47 @@ class Deliveries(BaseModel):
     repositories: list[Repository]
 
 
+class ProjectSummary(BaseModel):
+    project_id: str
+    name: str
+    readiness_status: str
+    repo_topology: RepoTopology
+    repo_count: int
+    default_delivery_mode: i.Mode = "SIMULATION"
+    real_delivery_allowed: bool = False
+    preview_mode: PreviewMode
+    transport_policy: GitTransportPolicy
+    policy_version: str
+
+
+class Projects(BaseModel):
+    actor: User
+    items: list[ProjectSummary]
+    default_project_id: str | None = None
+
+
+class CommandSummary(BaseModel):
+    repo_key: str
+    slot: CommandSlot
+    display_command: str
+    timeout_seconds: int
+    required: bool
+
+
+class CommandProfileSummary(BaseModel):
+    profile_version: str
+    config_source: Literal["CONTROL_PLANE_ALLOWLIST"]
+    preview_mode: PreviewMode
+    steps: list[CommandSummary]
+
+
 class ProjectRepo(BaseModel):
+    display_name: str | None = None
+    repo_role: RepoRole | None = None
+    workspace_kind: WorkspaceKind | None = None
+    remote_origin_redacted: str | None = None
+    project_path: str | None = None
+    transport_policy: GitTransportPolicy | None = None
     baseline: str | None = None
     repo_key: str
     target_branch: str
@@ -292,6 +336,8 @@ class Check(BaseModel):
 
 
 class ExecutionNodeSummary(BaseModel):
+    os_family: NodeOsFamily | None = None
+    supported_projects: list[str] | None = None
     node_id: str
     status: Literal["ONLINE", "DRAINING", "OFFLINE"]
     deployment_mode: Literal["LOCAL_ISOLATED", "REMOTE_NODE"]
@@ -305,6 +351,10 @@ class ExecutionNodeSummary(BaseModel):
 
 
 class Readiness(BaseModel):
+    repo_topology: RepoTopology | None = None
+    preview_mode: PreviewMode | None = None
+    transport_policy: GitTransportPolicy | None = None
+    command_profile_summary: CommandProfileSummary | None = None
     real_delivery_allowed: bool = False
     default_delivery_mode: i.Mode = "SIMULATION"
     default_browser_runner: BrowserRunnerMode = "playwright_chromium"

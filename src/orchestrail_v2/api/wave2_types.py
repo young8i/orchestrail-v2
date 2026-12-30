@@ -4,6 +4,8 @@ from ..ai import wire as ai
 from typing import Literal
 from datetime import datetime
 from ..node import wire as nw
+from ..workspace.registry import PreviewMode
+from ..runner.profile import CommandSlot
 from pydantic import BaseModel
 
 
@@ -98,7 +100,45 @@ class ACResult(BaseModel):
     quarantined_count: int
 
 
+type CommandStepStatus = Literal[
+    "PASS", "ENV_COMMAND_ERROR", "COMMAND_TIMEOUT", "COMMAND_NOT_ALLOWED",
+    "BUILD_COMPILE_FAILURE", "TEST_ASSERTION_FAILURE", "LINT_FAILURE", "QUARANTINED",
+]
+
+
+class CommandStepResult(BaseModel):
+    step_id: str
+    repo_key: str
+    slot: CommandSlot
+    status: CommandStepStatus
+    exit_code: int | None
+    duration_ms: int
+    failure_category: Literal["ENV_INTERRUPTED", "FUNCTIONAL_FAILURE", "EVIDENCE_INCOMPLETE"] | None
+    counts_against_fix_limit: Literal[False]
+    sanitization_status: Literal["CLEAN", "QUARANTINED"]
+    log_artifact_id: str | None
+    truncated: bool
+    summary: str
+
+
+class CommandLogView(BaseModel):
+    artifact_id: str
+    task_id: str
+    run_id: str
+    round_no: int
+    repo_key: str
+    slot: CommandSlot
+    tested_commits_hash: str
+    exit_code: int | None
+    duration_ms: int
+    sanitization_status: Literal["CLEAN"]
+    truncated: bool
+    content: str
+
+
 class Round(BaseModel):
+    preview_mode: PreviewMode | None = None
+    command_steps: list[CommandStepResult] | None = None
     executed_node_id: str | None = None
     browser_run: nw.BrowserRunEvidence | None = None
     round_no: int

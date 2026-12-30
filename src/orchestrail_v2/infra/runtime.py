@@ -9,7 +9,8 @@ from contextlib import contextmanager, suppress
 
 import httpx
 
-from ..diagnostics import run_child
+from ..diagnostics import PrivateDict, run_child
+from ..workspace.platform import docker_endpoint
 
 SERVER = """
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -35,11 +36,11 @@ os.rename('/data/in','/data/ready')
 
 def docker(*args, data=None):
     result = run_child(
-        ["docker", "--host", "unix:///var/run/docker.sock", *args],
+        ["docker", "--host", docker_endpoint(), *args],
         input=data,
         capture_output=True,
         timeout=6,
-        env={"PATH": os.environ["PATH"], "HOME": "/nonexistent"},
+        env=PrivateDict(PATH=os.environ["PATH"], HOME=os.devnull),
     )
     if result.returncode:
         raise RuntimeError("Docker operation failed")

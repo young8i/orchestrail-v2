@@ -9,11 +9,13 @@ from . import engine, lab
 from ..node import preview as proxy
 from . import inputs as i
 from .auth import assert_task_read_access, roles
-from .control import WRITE, Tx, event, expired, uid
+from .control import WRITE, Tx, event, expired, uid, fingerprint
+from ..runner import preview as managed
+from ..runner.output import LIMIT, sensitive
 from .errors import fail
 from .execution import Actor
 from .plans import invalid
-from .wave2_types import QuarantineDetail, CopyResult
+from .wave2_types import QuarantineDetail, CopyResult, CommandLogView
 from fastapi.responses import JSONResponse
 
 router = APIRouter(responses=WRITE)
@@ -45,8 +47,10 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
         if (
             not lease
             or lease.status != "READY"
+            or (lease.workspace_metadata or {}).get("preview_mode") == "HEADLESS_CHECKS_ONLY"
             or expired(lease.expires_at)
-            or path not in proxy.PATHS
+            or not managed.valid(path)
+            or request.url.query
         ):
             fail(404)
         t, owner = assert_task_read_access(db, actor, lease.task_id)
@@ -54,9 +58,13 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
             fail(403)
         run = db.get(m.TaskRunRow, lease.run_id)
         proxy.validate(lease, run)
-        if not engine.online(db, run) or not db.get(m.Execution, run.id):
+        execution = db.get(m.Execution, run.id)
+        if not engine.online(db, run) or not execution:
             fail(404)
-        if path.startswith("api/order/") and not lease.snapshot_manifest_ref.startswith("snap://"):
+        generic = execution.data.get("real_git")
+        if generic and execution.data["preview_mode"] != "MANAGED_PREVIEW":
+            fail(404)
+        if not generic and path.startswith("api/order/") and not lease.snapshot_manifest_ref.startswith("snap://"):
             fail(404)
         from .control import owner_access
 
@@ -70,6 +78,10 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
             ).get("preview", True):
                 fail(403, "ACCEPTANCE_ACCESS_MISSING", missing_access_items=["preview"])
         data = proxy.read(db, run, lease, path)
+        if generic:
+            return Response(data, media_type=managed.mime(path), headers={
+                **HEADERS, "Content-Security-Policy": managed.CSP, "Referrer-Policy": "no-referrer"
+            })
         return Response(data, media_type="application/json" if path else "text/html", headers=HEADERS)
 
 
@@ -100,6 +112,7 @@ def clean(artifact_id: i.Id, request: Request, actor: Actor):
         a = db.get(m.ArtifactRow, artifact_id)
         if (
             not a
+            or a.kind == "COMMAND_LOG"
             or a.storage_bucket != "evidence-clean"
             or a.sanitization_status != "CLEAN"
             or not a.object_key
@@ -124,6 +137,69 @@ def clean(artifact_id: i.Id, request: Request, actor: Actor):
         elif expired(a.audit_retain_until) and not history["audit_hold"]:
             fail(404)
         return Response(read(a), media_type="image/png", headers=HEADERS)
+
+
+@router.get(
+    "/v2/tasks/{task_id}/command-logs/{artifact_id}",
+    responses={200: {"headers": {
+        name: {"schema": {"type": "string", "const": value}} for name, value in HEADERS.items()
+    }}},
+)
+def command_log(task_id: i.Id, artifact_id: i.Id, request: Request, actor: Actor) -> CommandLogView:
+    from .lifecycle import retention
+
+    with request.app.state.session_factory() as db:
+        a = db.get(m.ArtifactRow, artifact_id)
+        if (not a or a.kind != "COMMAND_LOG" or a.task_id != task_id or a.org_id != actor["org_id"]
+            or a.sanitization_status != "CLEAN" or a.storage_bucket != "evidence-clean"
+            or a.object_key != a.id):
+            fail(404)
+        task = db.get(m.TaskRow, task_id)
+        if not task or task.org_id != actor["org_id"]:
+            fail(404)
+        history = retention(db, task)
+        if "AUDITOR" in roles(db, actor, task.project_id):
+            if (not a.audit_retain_until or expired(a.audit_retain_until)) and not history["audit_hold"]:
+                fail(404)
+        else:
+            assert_task_read_access(db, actor, task_id)
+            if not a.user_access_until or expired(a.user_access_until):
+                if history["closed_at"]:
+                    fail(403, "EVIDENCE_RETENTION_EXPIRED", **history)
+                fail(404)
+        admission = db.get(m.ProjectRow, task.project_id).admission or {}
+        if not admission.get("report", True):
+            fail(403, "ACCEPTANCE_ACCESS_MISSING", missing_access_items=["report"])
+        run = db.get(m.TaskRunRow, a.run_id)
+        x = db.get(m.Execution, a.run_id)
+        if not run or not x or run.task_id != task_id or run.revision_id != a.revision_id:
+            fail(404)
+        matches = [
+            step for report in x.data["reports"]
+            if report["run_id"] == a.run_id and report["round_no"] == a.round_no
+            and report["tested_commits_hash"] == a.tested_commits_hash == fingerprint(report["tested_commits_map"])
+            for step in report.get("command_steps") or []
+            if step["step_id"] == a.step_id and step["repo_key"] == a.ac_id
+            and step["repo_key"] in report["tested_commits_map"] and step["slot"] == a.summary
+            and step["log_artifact_id"] == a.id and step["sanitization_status"] == "CLEAN"
+            and step["status"] != "QUARANTINED"
+        ]
+        if len(matches) != 1:
+            fail(404)
+        try:
+            raw = lab.blob(a.storage_bucket, a.object_key)
+            if len(raw) > LIMIT or lab.digest(raw) != a.sha256:
+                fail(404)
+            content = raw.decode()
+            if sensitive(content):
+                fail(404)
+        except (OSError, ValueError):
+            fail(404)
+        result = CommandLogView(
+            **matches[0], artifact_id=a.id, task_id=task.id, run_id=run.id, round_no=a.round_no,
+            tested_commits_hash=a.tested_commits_hash, content=content,
+        )
+        return JSONResponse(result.model_dump(), headers=HEADERS)
 
 
 class RestrictedArtifact(BaseModel):

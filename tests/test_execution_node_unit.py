@@ -86,7 +86,13 @@ def test_schema_baseline():
     )
     assert len(old["paths"]) == 56 and len(old["components"]["schemas"]) == 150
     assert sum(map(len, old["x-error-codes"].values())) == 42
-    assert sum(map(len, current["x-error-codes"].values())) == 49
+    previous = json.loads(subprocess.check_output([
+        "git", "show", "42ba44c62d0d0a4532e347df5d19497aaf0dff6e:contracts/openapi.json"
+    ]))["x-error-codes"]
+    assert sum(map(len, previous.values())) == 49
+    for status, codes in previous.items():
+        assert set(codes) <= set(current["x-error-codes"][status])
+    assert sum(map(len, current["x-error-codes"].values())) == 56
     for name, schema in old["components"]["schemas"].items():
         now = current["components"]["schemas"][name]
         assert set(schema.get("required", [])) == set(now.get("required", [])), name
@@ -178,6 +184,7 @@ def test_upgrade_preserves_legacy_data(request, tmp_path, pg):
                     )
                     == 1
                 )
+    migrate("upgrade head")
     migrate("check")
     if not pg:
         engine.dispose()

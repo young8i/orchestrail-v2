@@ -44,6 +44,7 @@ class AC(Input):
 
 
 class DraftFields(Input):
+    target_repo_keys: list[Id] | None = None
     task_type: Id | None = None
     primary_source: Source | None = None
     extra_sources: list[Source] = []
@@ -81,6 +82,7 @@ class NextDraft(Input):
 
 
 class Submit(NextDraft, BrowserOptions):
+    target_repo_keys: list[Id] | None = None
     expected_state_version: Version
     mode: Literal["SUBMIT_INITIAL", "SWITCH_NEW_REVISION"]
     delivery_mode: Mode
@@ -235,12 +237,14 @@ class Saved(BaseModel):
 
 
 class DraftResult(Saved):
+    target_repo_keys: list[Id] | None = None
     revision_id: str
     status: Literal["DRAFT", "ADMISSION_BLOCKED"]
     missing_admission_items: list[str]
 
 
 class Started(Saved):
+    target_repo_keys: list[Id] | None = None
     revision_id: str
     run_id: str
     pinned_policy_release_id: str
