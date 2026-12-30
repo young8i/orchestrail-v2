@@ -1,12 +1,12 @@
 # Orchestrail V2 全栈基础设施接线、独立执行节点解耦与 Ego Lite 浏览器自测驱动实施计划
 
-**版本**　v2.2（2026-12-30 Wave N-1 ~ N-4 全部代码已合入 `main` 基线 `b7dc19a` 并推送远端 `github` · 即刻进入 `mn01` 现场受控上线实测） · 更新于 2026-12-30  
+**版本**　v2.3（2026-12-30 已在 `b7dc19a` 基础上合入安全防再犯修复 `young8i/fix-diag-secret-redaction` `971da46` → `81067e4` 至 `main` · `mn01` `28443` 保持回滚后 `0aa0c0e` / 数据库 `0005` / `SIMULATION` 稳定体验态，待主人确认正式主机、全新凭据与实名 GitLab 映射后再发起下一轮切换） · 更新于 2026-12-30  
 **关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [真实 AI 执行器实施计划](v2-real-ai-executor-plan.md) · [V2-3 试点实施计划](v2-3-pilot-delivery-plan.md) · [交互流程规范](../design/v2-fullstack-node-egolite-ux-flows.md) · [增量界面规范](../design/v2-fullstack-node-egolite-ui-spec.md) · [API 与错误码契约](../architecture/api-contract-v2-fullstack-egolite.md)
 
 > **术语与范围声明**：
 > - 本系列文档中的 **`fullstack`** 指 **`mn01` `28443` 常驻入口的全栈基础设施 7/7 接线**（PostgreSQL 16 + OIDC + AI 执行器 `CLI_AGENT` + GitLab CE 19443 + Docker 受控运行时 + RustFS 物理双桶 + Temporal 1.27.2）；**`node`** 指 **独立执行节点（Execution Node）**（控制面 API 与独立受控执行节点解耦），**并非 Node.js 应用模板**。
 > - **已确认产品要求**：[V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）、[V2-017](../decisions/architecture-decisions.md#v2-017)（本人三次决定）、[V2-019](../decisions/architecture-decisions.md#v2-019)（不自动合并与发布）、[F-21](../product/orchestrail-v2-feature-list.md)（隔离服务启动与 Ego Lite 浏览器自动测试）、[V2-004](../decisions/open-decisions.md#v2-004)（逐仓写授权交集）、[V2-005](../decisions/open-decisions.md#v2-005)（执行节点粘性绑定与 `attempt_fence_token` 停写栅栏）、[V2-009](../decisions/open-decisions.md#v2-009)（故障三分类与 3 轮跨仓自动修复精确计次）、[V2-010](../decisions/open-decisions.md#v2-010)（24h 独立时钟与原版重启）、[V2-011](../decisions/open-decisions.md#v2-011)（脱敏双桶隔离）及 [V2-038](../decisions/architecture-decisions.md#v2-038)（四条止损红线）。
-> - **已签核边界与最新合入基线声明（2026-12-30）**：本文针对 Track A / Track B / Track C 的 4 项核心前置决策（F1–F4）已于 **2026-12-29 获主人正式签核**（全部采纳推荐方案 A，详见[第 6 节 F1–F4 签核结论](#6-开工前待主人拍板的-4-项核心决策f1f4)）。**2026-12-30**，Wave N-1 ~ N-4 全部工程代码已按主人授权合入本地 `main`（代码合入基线 **`b7dc19a`**，保留 `b579aee -> 70ba2ad (61a860b) -> b7dc19a (15d3ee9)` 拓扑）并推送远端 `github`，本地/离线与 PG 16.16 集成验收全绿：**后端 pytest 449/449（含 16 个临时 PG 16.16 集群与 Alembic `0006` 升降级，0 跳过）、OpenAPI 0 diff（61 路径 / 169 Schema / 7 类 SSE / 49 语义错误码，100% 向后兼容）、前端 Vitest 133/133、契约 E2E 21/21、合并真后端 Live E2E 6/6（0 `console.error` / 0 `pageerror`）、生产构建 0 条 >500 kB 告警（最大 142.79 kB）**（详见[第 7 节合入与诚实边界记录](#7-2026-12-30-wave-n-1--n-4-合入基线与诚实未实测边界)）。**诚实未实测边界**：以上均为本地/离线与 PG 16.16 集成验证；`mn01` `28443` 现场受控升级至 7/7 全栈、真实 Temporal 1.27.2 服务、真实 Docker 容器、物理 RustFS 双桶 `review.sock` 与真机 `ego-browser` 隔离 Profile 自测即刻进入下一项受控上线；既有门禁 G3 剩余 4 项人工现场核验仍诚实保留暂不放行，独立由主人另行补证。
+> - **已签核边界与最新合入基线声明（2026-12-30）**：本文针对 Track A / Track B / Track C 的 4 项核心前置决策（F1–F4）已于 **2026-12-29 获主人正式签核**（全部采纳推荐方案 A，详见[第 6 节 F1–F4 签核结论](#6-开工前待主人拍板的-4-项核心决策f1f4)）。**2026-12-30**，Wave N-1 ~ N-4 全部工程代码已按主人授权合入本地 `main`（`b7dc19a`，保留 `b579aee -> 70ba2ad (61a860b) -> b7dc19a (15d3ee9)` 拓扑），并随后无冲突合入安全防再犯修复 `young8i/fix-diag-secret-redaction`（`971da46` → 合并基线 **`81067e4`**），将全仓诊断/预检/部署脚本统一收口为零字符泄露脱敏（仅输出存在态/固定状态/`[REDACTED]` 及脱敏映射汇总，隔离子进程参数/输出/异常链），新增 **92 项**防再犯测试（**31 项**行为 + **61 项**覆盖 **152 文件**的静态防退化测试），本地/离线与 PG 16.16 集成验收全绿：**后端 pytest 541/541（含 PG 16.16 集群与 Alembic `0006` 升降级，0 跳过）、OpenAPI 逐字节 0 diff（61 路径 / 169 Schema / 7 类 SSE / 49 语义错误码，100% 向后兼容）、前端 Vitest 133/133、契约 E2E 21/21、合并真后端 Live E2E 6/6（0 `console.error` / 0 `pageerror`）、生产构建 0 条 >500 kB 告警（最大 142.79 kB）**（详见[第 7 节合入与诚实边界记录](#7-2026-12-30-wave-n-1--n-4-合入基线与诚实未实测边界)）。**诚实未实测边界**：以上均为本地/离线与 PG 16.16 集成验证，且**仓库门禁不覆盖仓外临时手工命令**；`mn01` `28443` 当前保持回滚后的 **`0aa0c0e` / 数据库 `0005` / `SIMULATION` 稳定体验态**（Temporal 试切轮询已精准单条终止，受影响凭据已由主人按内部流程处置），待主人确认正式主机、全新凭据与实名 GitLab 映射后再发起下一轮 7/7 全栈、真实 Temporal 1.27.2 服务、真实 Docker 容器、物理 RustFS 双桶 `review.sock` 与真机 `ego-browser` 隔离 Profile 自测切换；既有门禁 G3 剩余 4 项人工现场核验仍诚实保留暂不放行，独立由主人另行补证。
 
 ---
 
@@ -191,13 +191,13 @@ flowchart LR
 | **L2 离线契约与故障注入** | 每波收口前 | `uv run pytest tests/test_execution_node_contract.py tests/test_browser_runner_faults.py -q`（验证节点离线 `EXECUTION_NODE_OFFLINE` 不漂移、`DRAINING` 拒新 Run、Temporal 派发失败对账补发、`EGO_LITE_UNAVAILABLE` 零静默降级、`EGO_LITE_USER_TAKEOVER` 不自动重试、`EGO_LITE_PROFILE_LOCKED` 锁冲突、0 修复扣次、双桶脱敏与 `7+1` 探针） | Playwright 契约 E2E（覆盖 `7+1` 探针矩阵、节点与 Temporal 状态条、Playwright/Ego Lite 驱动徽章、Ego Lite 接管抽屉、脱敏截图预览、DryRun/REAL 防呆 + `1440×900` / `390×844` 双视口） | 每波收口集中运行一次 |
 | **L3 合并全量门禁 + `mn01` 28443 实测** | 合入主干前 | ① 默认离线模式全量 `uv run pytest -v`（**确保既有 321+ 后端测试含 PG 16.16 0 跳过全绿**）；② 在 `mn01` 28443 验证 `manage preflight` 达 **7/7 READY**、独立执行节点经 Temporal 1.27.2 + Docker 跑通闭环、且真机 `ego-browser` v2.3.1 在独立隔离 Profile 跑通 1 次自测并 `task.finish({ keep: [] })` 零残留 | `npm --prefix frontend run build`（**0 条 >500 kB chunk 告警**）+ 全量 `112+` Vitest + 全量 Playwright E2E + 双视口键盘 A11y 检查 | 真机与 `mn01` 演练仅在 L3 验收阶段执行，且演练前核对零影响原 11 容器与 `main` |
 
-### 5.2 门禁 G-FSN 退出核验清单（2026-12-30 离线/PG16 集成全绿 · 现场实测待下一阶段受控上线签核）
+### 5.2 门禁 G-FSN 退出核验清单（2026-12-30 离线/PG16 集成与安全防再犯修复全绿 · 现场实测待确认正式主机、全新凭据与实名 GitLab 映射后发起）
 
-- [x] **离线零回归与契约兼容（2026-12-30 已在合并基线 `b7dc19a` 全绿通过）**：默认离线与 PG 16.16 集成模式下全量 **449/449 后端测试（含 16 个临时 PG 16.16 集群与 Alembic 迁移 `0006_execution_node_browser` 升降级复验）+ 133/133 前端 Vitest + 21/21 契约 E2E + 6/6 合并真后端 Live E2E（0 `console.error` / 0 `pageerror`）** 100% 通过且 **0 跳过**、生产构建 **0 条 >500 kB chunk 告警（最大 142.79 kB）**、`contracts/openapi.json` **0 diff**（**61 路径 / 169 Schema / 7 类 SSE / 49 语义错误码**，既有 56 路径 / 42 错误码 / 6 SSE 帧 100% 向后兼容）。
-- [ ] **Track A（`mn01` 28443 现场 7/7 READY · 代码已合入 `main`，待下一项现场受控上线实测）**：`28443` 常驻入口现场受控升级后通过 `infra.preflight` 全部 **7/7 READY**（PG16、OIDC、CLI_AGENT、GitLab CE 19443 + 本人映射、Docker 非 Root 镜像、物理 RustFS 双桶 + 独立 `review.sock` 跨桶 `AccessDenied`、真实 Temporal 1.27.2）；DryRun（`SIMULATION`）与 `REAL` 切换开关生效且 DryRun 保持 `real_remote_writes == 0`。
-- [ ] **Track B（独立执行节点真环境解耦 · 本地/PG16 契约全绿，待真 Temporal 1.27.2 与真 Docker 现场实测）**：控制面 API 与独立执行节点在 `mn01` 通过 PG Outbox + 真实 Temporal 1.27.2 `TaskRunWorkflow` + 节点定向队列与真 Docker 容器跑通 `PLAN → DEV → TEST → REVIEW` 闭环；现场复验 `ONLINE / DRAINING / OFFLINE` 状态机、并发槽位、API 无直接 Docker Socket 依赖的签名预览转发、节点离线不静默漂移及 `attempt_fence_token` 零双写。
-- [ ] **Track C（真机 Ego Lite 驱动与隔离红线 · 本地/离线故障注入全绿，待真机 `ego-browser` 隔离 Profile 实测）**：`playwright_chromium` 默认无头与 `ego_lite` 显式切换双路径已在离线与 Live E2E 验证通过；待真机 `ego-browser` v2.3.1 使用独立测试 Profile / TaskSpace 跑通实机自测并核验 0 残留标签页、0 读取主人日常 Cookie、0 触碰 `(user)` 页；故障注入已离线证明 `EGO_LITE_UNAVAILABLE` 绝不静默切 Playwright、`EGO_LITE_USER_TAKEOVER` 停手不自动重试、全部浏览器/节点异常 `fix_rounds_used` 增量均为 `0`。
-- [ ] **真环境安全与脱敏红线（离线/PG16 已全绿，待 `mn01` 受控上线后现场复查签核）**：全量扫描现场 DB、API 响应、SSE 帧、`GET /v2/admin/infra-readiness` 与前端 DOM，确认 **0 条凭据/密钥/隔离原件/主人 Cookie 泄露**，且 V2-4 后移 3 项（`V2-096`/`V2-056`/`V2-058`）负向验证保持关闭。
+- [x] **离线零回归、安全防再犯脱敏与契约兼容（2026-12-30 已在合并基线 `81067e4` / `971da46` 全绿通过）**：默认离线与 PG 16.16 集成模式下全量 **541/541 后端测试（含 PG 16.16 集群、Alembic 迁移 `0006_execution_node_browser` 升降级复验及新增 92 项防再犯脱敏测试：31 项行为 + 61 项覆盖 152 文件的静态防退化测试）+ 133/133 前端 Vitest + 21/21 契约 E2E + 6/6 合并真后端 Live E2E（0 `console.error` / 0 `pageerror`）** 100% 通过且 **0 跳过**、生产构建 **0 条 >500 kB chunk 告警（最大 142.79 kB）**、`contracts/openapi.json` 逐字节 **0 diff**（**61 路径 / 169 Schema / 7 类 SSE / 49 语义错误码**，既有 56 路径 / 42 错误码 / 6 SSE 帧 100% 向后兼容）。
+- [ ] **Track A（28443 现场 7/7 READY · 代码已合入 `main`，当前 `mn01` `28443` 维持回滚后 `0aa0c0e` / 数据库 `0005` / `SIMULATION` 稳定体验态，待确认正式主机、全新凭据与实名 GitLab 映射后发起下一轮切换）**：现场受控升级后通过 `infra.preflight` 全部 **7/7 READY**（PG16、OIDC、CLI_AGENT、GitLab CE 19443 + 本人映射、Docker 非 Root 镜像、物理 RustFS 双桶 + 独立 `review.sock` 跨桶 `AccessDenied`、真实 Temporal 1.27.2）；DryRun（`SIMULATION`）与 `REAL` 切换开关生效且 DryRun 保持 `real_remote_writes == 0`。
+- [ ] **Track B（独立执行节点真环境解耦 · 本地/PG16 契约全绿，待下一轮受控切换中完成真 Temporal 1.27.2 与真 Docker 现场实测）**：控制面 API 与独立执行节点通过 PG Outbox + 真实 Temporal 1.27.2 `TaskRunWorkflow` + 节点定向队列与真 Docker 容器跑通 `PLAN → DEV → TEST → REVIEW` 闭环；现场复验 `ONLINE / DRAINING / OFFLINE` 状态机、并发槽位、API 无直接 Docker Socket 依赖的签名预览转发、节点离线不静默漂移及 `attempt_fence_token` 零双写。
+- [ ] **Track C（真机 Ego Lite 驱动与隔离红线 · 本地/离线故障注入全绿，待下一轮受控切换中完成真机 `ego-browser` 隔离 Profile 实测）**：`playwright_chromium` 默认无头与 `ego_lite` 显式切换双路径已在离线与 Live E2E 验证通过；待真机 `ego-browser` v2.3.1 使用独立测试 Profile / TaskSpace 跑通实机自测并核验 0 残留标签页、0 读取主人日常 Cookie、0 触碰 `(user)` 页；故障注入已离线证明 `EGO_LITE_UNAVAILABLE` 绝不静默切 Playwright、`EGO_LITE_USER_TAKEOVER` 停手不自动重试、全部浏览器/节点异常 `fix_rounds_used` 增量均为 `0`。
+- [ ] **真环境安全与脱敏红线（离线/PG16 与全仓 92 项防再犯门禁已全绿；注意仓库门禁不覆盖仓外临时手工命令，待下一轮受控切换后现场复查签核）**：全量扫描现场 DB、API 响应、SSE 帧、`GET /v2/admin/infra-readiness` 与前端 DOM，确认 **0 条凭据/密钥/隔离原件/主人 Cookie 泄露**，且 V2-4 后移 3 项（`V2-096`/`V2-056`/`V2-058`）负向验证保持关闭。
 
 ---
 
@@ -218,14 +218,15 @@ flowchart LR
 
 ## 7. 2026-12-30 Wave N-1 ~ N-4 合入基线与诚实未实测边界
 
-- **合入拓扑与推送状态（2026-12-30 已合入 `main` 并推送远端 `github`）**：
+- **合入拓扑与安全防再犯修复收口（2026-12-30 已合入 `main`）**：
   - Wave N-1（Track A 28443 7/7 私有基础设施受控接线、显式 `REAL` 交付门控与前端 `7+1` 探针/运维面板）：`cd388c1`（后端 `d50453e`）→ `b579aee`（前端 `1fb86e1`）；
-  - Wave N-2 / N-3 / N-4（Track B 独立执行节点协议与 Temporal 解耦、Track C Ego Lite 隔离 Profile 浏览器自测驱动、Alembic 迁移 `0006_execution_node_browser`、OpenAPI 契约导出与前端浏览器驱动切回全量对齐）：`b579aee -> 70ba2ad`（后端 `61a860b`）`-> b7dc19a`（前端 `15d3ee9`）。
+  - Wave N-2 / N-3 / N-4（Track B 独立执行节点协议与 Temporal 解耦、Track C Ego Lite 隔离 Profile 浏览器自测驱动、Alembic 迁移 `0006_execution_node_browser`、OpenAPI 契约导出与前端浏览器驱动切回全量对齐）：`b579aee -> 70ba2ad`（后端 `61a860b`）`-> b7dc19a`（前端 `15d3ee9`）；
+  - **2026-12-30 安全防再犯修复收口**：合入 `young8i/fix-diag-secret-redaction`（`971da46` → `81067e4`），全仓诊断、预检、健康检查与部署脚本统一收口为零字符泄露脱敏（仅输出存在态、固定状态、`[REDACTED]` 及脱敏映射汇总，隔离子进程参数、输出与异常链），新增 **92 项**防再犯测试（**31 项**行为测试 + **61 项**覆盖 **152 文件**的静态防退化测试）。
 - **精确验证数据（本地/离线与 PG 16.16 集成验收）**：
-  - **后端 pytest**：**449/449**（含 **16 个临时 PG 16.16 集群**与 Alembic `0006` 升级/降级/回升复验，**0 跳过**）；
-  - **OpenAPI 契约**：导出比对 **0 diff**（**61 路径 / 169 Schema / 7 类 SSE / 49 语义错误码**，100% 向后兼容）；
+  - **后端 pytest**：Wave N-1 ~ N-4 基线 `b7dc19a` 为 **449/449**（含 **16 个临时 PG 16.16 集群**与 Alembic `0006` 升级/降级/回升复验，**0 跳过**）；合入 `81067e4`（`971da46`）新增 92 项防再犯测试后，后端全量含 PG 16.16 达 **541/541** 通过；
+  - **OpenAPI 契约**：导出逐字节比对 **0 diff**（**61 路径 / 169 Schema / 7 类 SSE / 49 语义错误码**，100% 向后兼容）；
   - **前端与浏览器 E2E**：Vitest **133/133**、契约 E2E **21/21**、合并真后端 Live E2E **6/6**（**0 `console.error` / 0 `pageerror`**）、生产构建 **0 条 >500 kB 告警（最大 142.79 kB）**。
-- **诚实未实测边界与下一步受控上线**：
-  - 以上全部验证结果均为**本地/离线与 PG 16.16 集成验证**，不替代真实宿主机与外部基础设施现场实测；
-  - **`mn01` `28443` 现场受控升级至 7/7 全栈、真实 Temporal 1.27.2 服务、真实 Docker 容器、物理 RustFS 双桶 `review.sock` 与真机 `ego-browser` 隔离 Profile 自测**即刻进入下一项受控上线，完成实机闭环后再行签核门禁 `G-FSN`；
+- **诚实未实测边界与下一轮受控切换前置条件**：
+  - 以上全部验证结果均为**本地/离线与 PG 16.16 集成验证**，不替代真实宿主机与外部基础设施现场实测；且**仓库门禁不覆盖仓外临时手工命令**；
+  - **`mn01` `28443` 现场状态**：保持回滚后的 **`0aa0c0e` / 数据库 `0005` / `SIMULATION` 稳定体验态**（Temporal 试切轮询已精准单条终止，受影响凭据已由主人按内部流程处置），待主人确认正式主机、全新凭据与实名 GitLab 映射后再发起下一轮 7/7 全栈、真实 Temporal 1.27.2 服务、真实 Docker 容器、物理 RustFS 双桶 `review.sock` 与真机 `ego-browser` 隔离 Profile 自测切换并签核门禁 `G-FSN`；
   - **既有门禁 G3 剩余 4 项人工现场核验仍诚实保留暂不放行**（详见[实施状态](../../IMPLEMENTATION_STATE.md)与[技术架构评审](../decisions/open-decisions.md#2026-12-28-g3-closure)）。
