@@ -1,12 +1,12 @@
 # Orchestrail V2 通用单仓/多仓真实业务项目执行与交付实施计划
 
-**版本**　v1.0（`oil-plan` L3 实施规格 · 待 R1–R4 拍板 · 基于 `main` `28dc1f7`，含 `8f80041` 与 `634c1c6`） · 更新于 2026-12-30  
+**版本**　v1.1（`oil-plan` L3 实施规格 · **2026-12-30 R1–R4 主人已正式签核** · 规划已合入本地 `main` `9a3251f`，授权并行开工 Wave R-1 后端与 Wave R-3 前端 · 基于 `main` `28dc1f7`，含 `8f80041` 与 `634c1c6`） · 更新于 2026-12-30  
 **关联文档**　[实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md) · [产品决策](../decisions/architecture-decisions.md) · [自动化测试与验收需求](../product/orchestrail-v2-automated-testing.md) · [首版功能清单](../product/orchestrail-v2-feature-list.md) · [技术架构评审](../decisions/open-decisions.md) · [全栈 7/7、独立执行节点与 Ego Lite 实施计划](v2-fullstack-node-egolite-plan.md) · [交互流程规范](../design/v2-generic-business-repo-ux-flows.md) · [增量界面规范](../design/v2-generic-business-repo-ui-spec.md) · [API 与错误码契约](../architecture/api-contract-v2-generic-business-repo.md)
 
 > **范围、基线与合规声明**：
 > - **目标定位**：将 Orchestrail V2 从当前内置的 `mall-core`（`order-api` + `shop-web`）双仓合成模板，升级为**通用 `1..N` 真实业务项目执行与交付平台**——**首批真实靶标为单仓 `http://10.67.76.72:8888/crb/hospital_case_management`（绝不伪造第二仓）**，同时无缝兼容 `2..N` 多仓业务项目及既有 `mall-core` 演示双仓回归基线。
 > - **已确认产品要求（不可削弱）**：[V2-102](../decisions/architecture-decisions.md#v2-102)（单人负责到验收）、[V2-016](../decisions/architecture-decisions.md#v2-016)（单项目下 `1..N` 授权仓库统一修改与验证）、[V2-017](../decisions/architecture-decisions.md#v2-017)（本人三次核心决定）、[V2-018](../decisions/architecture-decisions.md#v2-018)（缺一仓权限整单阻塞、逐仓写前复核）、[V2-019](../decisions/architecture-decisions.md#v2-019)（严禁自动合并与生产发布）、[V2-004](../decisions/open-decisions.md#v2-004)（逐仓写授权交集）、[V2-005](../decisions/open-decisions.md#v2-005)（原节点粘性绑定与 `attempt_fence_token` 停写栅栏）、[V2-009](../decisions/open-decisions.md#v2-009)（故障分类与 3 轮跨仓共享自动修复精确计次）、[V2-011](../decisions/open-decisions.md#v2-011)（脱敏双桶隔离）及 [V2-038](../decisions/architecture-decisions.md#v2-038)（四条止损红线）。
-> - **候选实现与安全红线**：本文架构设计、分波方案与字段扩展属**候选实现**，须经主人拍板 [R1–R4](#6-开工前待主人拍板的-4-项核心决策r1r4) 后方可开工编码；全过程**严禁引入 V2-4 后移 3 项（[V2-096](../decisions/architecture-decisions.md#v2-096) / [V2-056](../decisions/architecture-decisions.md#v2-056) / [V2-058](../decisions/architecture-decisions.md#v2-058)）与自动 Merge（[V2-019](../decisions/architecture-decisions.md#v2-019)）**，**严禁写入任何真实凭据或弱化既有 `92+` 零子串脱敏防线**（基线 `81067e4` / `971da46`）。
+> - **已签核边界与安全红线（2026-12-30）**：主人已正式签核 [R1–R4](#6-开工前待主人拍板的-4-项核心决策r1r4)（全部锁定推荐方案 A）并授权立即合入规划文档（本地 `main` 合并基线 `9a3251f`）、**并行开工 Wave R-1 后端与 Wave R-3 前端首波开发**（具体实现细节与代码结构仍以实测通过门禁 `G-GBR` 为准）；全过程**严禁引入 V2-4 后移 3 项（[V2-096](../decisions/architecture-decisions.md#v2-096) / [V2-056](../decisions/architecture-decisions.md#v2-056) / [V2-058](../decisions/architecture-decisions.md#v2-058)）与自动 Merge（[V2-019](../decisions/architecture-decisions.md#v2-019)）**，**严禁写入任何真实凭据或弱化既有 `92+` 零子串脱敏防线**（基线 `81067e4` / `971da46`）。
 > - **兼容性基线**：基于 `main`（`8f80041`，后端 `541/541` + 前端 `133/133` + OpenAPI `61` 路径 / `169` Schema / `7` 类 SSE / `49` 语义错误码），同时完全兼容并吸收 `634c1c6`（分支 `young8i/mn01-gitlab-transition-214`，新增 `78` 项单仓受控只读 HTTP 核验测试，合并后端全量基准 `619+`）。
 
 ---
@@ -156,12 +156,12 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  PLAN["本批次 4 份规格文档\n（分支 young8i/v2-generic-repo-project-plan）"] --> DEC{"主人拍板 R1–R4\n授权开工"}
-  DEC --> WR1["Wave R-1（后端基建）\n1..N 项目仓库注册表\n真实 Git Mirror/Worktree\n白名单命令执行器\n跨平台节点抽象"]
-  WR1 --> WR2["Wave R-2（后端交付与安全）\nGenericGitLabAdapter\n受控精确 host:port HTTP\n默认 SIMULATION / 显式 REAL\n92+ 脱敏红线扩展"]
-  WR2 --> WR3["Wave R-3（前端对齐与缺陷修复）\n动态 1..N 仓库提单/授权/验收\n命令日志抽屉\nEgo 不可重试文案修复"]
-  WR3 --> GATE["门禁 G-GBR\n619+ 后端 / 133+ 前端零回归\nOpenAPI 100% 兼容"]
-  GATE --> TARGET["另行授权窗口实测\nhttp://10.67.76.72:8888/crb/hospital_case_management"]
+  PLAN["规划文档已合入 main\n（9a3251f · 2026-12-30 R1–R4 已签核）"] --> WR1["Wave R-1（后端基建 · 首波并行）\n1..N 项目仓库注册表\n真实 Git Mirror/Worktree\n白名单命令执行器\n跨平台节点抽象"]
+  PLAN --> WR3["Wave R-3（前端对齐 · 首波并行）\n动态 1..N 仓库提单/授权/验收\n命令日志抽屉\nEgo 不可重试文案修复"]
+  WR1 --> WR2["Wave R-2（后端交付与安全 · 续接）\nGenericGitLabAdapter\n受控精确 host:port HTTP\n默认 SIMULATION / 显式 REAL\n92+ 脱敏红线扩展"]
+  WR2 --> GATE["门禁 G-GBR\n619+ 后端 / 133+ 前端零回归\nOpenAPI 100% 兼容"]
+  WR3 --> GATE
+  GATE --> TARGET["三步走实测靶标（另行授权窗口）\nhttp://10.67.76.72:8888/crb/hospital_case_management"]
 ```
 
 ### 3.2 各波允许修改目录、复用基建与控频红线
@@ -198,38 +198,46 @@ flowchart LR
 | **L0 静态、契约与安全红线** | Ruff 静态检查；TypeScript 严格类型检查；前端单组件 `≤ 400` 行与生产构建 `0` 条 `>500 kB` chunk 告警；OpenAPI 增量向后兼容核验（保留既有 `61` 路径 / `169` Schema / `7` 类 SSE / `49` 错误码零破坏性变更）；**`92+` 防泄密静态与行为防退化测试全覆盖新增模块** | `uv run ruff check src tests`；`uv run pytest tests/test_secret_redaction*.py`；`cd frontend && npx tsc --noEmit && npm run build` | 退出码均为 `0`；0 凭据子串泄露；0 条 >500 kB 告警；新增组件均 ≤ 400 行 |
 | **L1 单元与跨平台隔离测试** | 单仓（`1` 仓）与多仓（`2..3` 仓）全流程状态机；真实 Bare Mirror + Linked Worktree 隔离、路径穿越/符号链接拦截与原子回滚；白名单命令执行器超时/进程组强杀/输出截断/脱敏隔离与 `ENV_COMMAND_ERROR`（0 扣次）vs `TEST_ASSERTION_FAILURE`（进 FIX 扣 1 次）精确分类；`GenericGitLabAdapter` 受控精确 `host:port` HTTP 正向与 8 类负向测试（禁 `301/302/303/307/308` 跳转/禁代理/禁公网 IP/禁 `169.254.0.0/16` 链路本地与 IPv4 映射 IPv6/禁通配/禁降级/禁 `DEMO` 账号/禁非白名单端口）；macOS/Linux/Windows 路径、锁重试与 `GIT_ASKPASS` 平台单测；前端 `retryable === false` 不可重试文案先失败后转绿单测 | `uv run pytest tests/test_generic_repo_*.py tests/test_generic_gitlab_*.py`；`cd frontend && npx vitest run src/__tests__/genericBusinessRepo*.test.tsx` | 100% 通过、0 跳过；所有负向安全用例精确拦截 |
 | **L2 全量离线与 PG 16.16 集成回归** | 兼容 `8f80041`（`541`）+ `634c1c6`（`78`）全量 **`619+` 后端测试**（含临时 PG 16.16 集群与 Alembic `0001`~`0007` 升/降/回升复验）；**`133+` 前端 Vitest** + `21+` 契约 E2E + `6+` 合并真后端 Live E2E（含 `1440×900` 与 `390×844` 双视口与键盘 A11y） | 后端全量 `pytest`（含 PG 16.16）；前端 `npm test` + Playwright E2E | 后端 `619+` 全绿（0 跳过）；前端 `133+` 全绿；0 `console.error` / 0 `pageerror`；OpenAPI 100% 向后兼容 |
-| **L3 首批真实单仓受控实测（另行获准窗口）** | 仅在主人完成 [R1–R4](#6-开工前待主人拍板的-4-项核心决策r1r4) 拍板并另行授权窗口后，针对 `http://10.67.76.72:8888/crb/hospital_case_management` 依次实测：① 匿名/实名只读预检；② `SIMULATION` 真实克隆 + 白名单构建/自测 + 审查（外部写入 = 0）；③ 主人显式开启 `REAL` 后单仓受控推送与 MR 核实（零自动合并） | 独立受控演练脚本（凭据仅本机控制台私有文件注入） | 实测未执行前诚实标注「未验证」；严守 `V2-038` 四条红线（越权写入、重复外写、失效批准生效、关键证据泄露均为 0） |
+| **L3 首批真实单仓受控实测（另行获准窗口）** | 按 2026-12-30 已签核的 [R4](#6-开工前待主人拍板的-4-项核心决策r1r4) 三步走节奏，于门禁 `G-GBR` 合并后在另行授权窗口针对 `http://10.67.76.72:8888/crb/hospital_case_management` 依次实测：① 只读核验通过；② 默认 `SIMULATION` 模拟交付跑通单仓全流程（真实克隆 + 白名单构建/自测 + 审查，外部写入 = 0）；③ 确认稳定后再经主人显式切换 `REAL` 执行单仓受控推送与 MR 核实（零自动合并） | 独立受控演练脚本（凭据仅本机控制台私有文件注入） | 实测未执行前诚实标注「未验证」；严守 `V2-038` 四条红线（越权写入、重复外写、失效批准生效、关键证据泄露均为 0） |
 
 ---
 
-## 6. 开工前待主人拍板的 4 项核心决策（R1–R4）
+<a id="6-开工前待主人拍板的-4-项核心决策r1r4"></a>
 
-在进入 Wave R-1 代码开发前，以下 4 项直接影响安全边界、真实项目适配形态与首批靶标验证节奏的取舍需主人明确拍板：
+## 6. 通用单仓/多仓真实业务项目前置核心决策（R1–R4 · 2026-12-30 主人已正式签核）
+
+> **2026-12-30 主人正式签核结论（R1–R4 全部锁定推荐方案 A，授权立即合入规划文档并行开工 Wave R-1 后端与 Wave R-3 前端首波开发）**：
+> - **R1（2026-12-30 已签核 · 方案 A）**：以控制面项目白名单配置为构建/测试/预览命令唯一来源（SSOT），严格限定允许命令、超时与资源上限，拒绝执行仓库内未经审核的任意脚本；
+> - **R2（2026-12-30 已签核 · 方案 A）**：支持双模式按项目切换——托管预览服务（`MANAGED_PREVIEW`）与纯无头构建自测模式（`HEADLESS_CHECKS_ONLY`）；
+> - **R3（2026-12-30 已签核 · 方案 A）**：各执行节点本地维护只读裸镜像仓库（Bare Mirror），每次任务派生独立隔离工作树（Linked Worktree）并统一跨 macOS/Linux/Windows 路径协议；
+> - **R4（2026-12-30 已签核 · 方案 A）**：首批单仓 `crb/hospital_case_management` 采用三步走（只读核验通过 → 默认模拟交付跑通单仓全流程 → 确认稳定后再显式切真实合并请求），授权立即合入规划文档（本地 `main` 合并基线 `9a3251f`）并**并行开工 Wave R-1 后端与 Wave R-3 前端首波开发**（Wave R-2 续接 Wave R-1 后汇合门禁 `G-GBR`）。
+
+以下保留 R1–R4 原方案对比明细并标注最终签核状态：
 
 ### 决策 R1：真实业务项目构建与自测命令的配置来源与白名单边界
 
 | 选项 | 做法说明 | 优点 | 代价 / 风险边界 |
 | --- | --- | --- | --- |
-| **方案 A（推荐）** | **控制面受控项目注册配置作为唯一来源（SSOT）**：仅允许具备项目配置权限的管理员在控制面登记预审 `argv` 白名单模板（如 `["mvn", "test", "-B"]`、`["npm", "run", "build"]`），严禁自动执行被改仓库内未受审的配置文件或 AI 动态生成的命令 | 彻底阻断“AI/恶意 PR 改写仓库内构建脚本即实现任意代码执行”的供应链风险；命令模板可审计、可按项目版本冻结 | 业务项目新增构建步骤时需由管理员在项目配置中更新白名单 |
-| **方案 B** | 允许读取仓库内 `.orchestrail.yml` 声明命令，但要求绑定目标分支基线哈希且每次变更须人工二次签批 | 研发可在仓库内随代码维护构建脚本 | 增加审批链路与解析攻击面，首次接入复杂度更高 |
+| **方案 A（2026-12-30 主人已签核锁定）** | **控制面受控项目注册配置作为唯一来源（SSOT）**：仅允许具备项目配置权限的管理员在控制面登记预审 `argv` 白名单模板（如 `["mvn", "test", "-B"]`、`["npm", "run", "build"]`），严格限定允许命令、超时与资源上限，拒绝执行仓库内未经审核的任意脚本或 AI 动态生成的命令 | 彻底阻断“AI/恶意 PR 改写仓库内构建脚本即实现任意代码执行”的供应链风险；命令模板可审计、可按项目版本冻结 | 业务项目新增构建步骤时需由管理员在项目配置中更新白名单 |
+| **方案 B（未采纳）** | 允许读取仓库内 `.orchestrail.yml` 声明命令，但要求绑定目标分支基线哈希且每次变更须人工二次签批 | 研发可在仓库内随代码维护构建脚本 | 增加审批链路与解析攻击面，首次接入复杂度更高 |
 
 ### 决策 R2：真实业务仓预览服务的运行形态
 
 | 选项 | 做法说明 | 优点 | 代价 / 风险边界 |
 | --- | --- | --- | --- |
-| **方案 A（推荐）** | **按项目显式声明双态并行**：支持 `MANAGED_PREVIEW`（由项目白名单 `preview_start` 拉起受控容器/本地预览，并通过同源签名反代供 Playwright/Ego Lite 与本人验收访问真实 URL），同时允许后端服务/纯库/首期尚未容器化的项目显式配置 `HEADLESS_CHECKS_ONLY`（仅跑构建 + 单测 + 静态检查先过交付，界面诚实标明「无可视化预览」） | 既不卡死首批单仓（如 `hospital_case_management` 若首期缺完整联调数据库依赖可先以无预览构建/单测闭环），又为具备前端/完整容器预览的项目原生提供真 URL 浏览器自测与三合一验收 | 需在验收界面清晰区分有预览与无预览两态，防止误判“已人工试用页面” |
-| **方案 B** | 强制所有真实业务仓必须配置可运行预览环境方可进入测试与交付 | 所有交付均具备统一可视化预览 | 首批真实业务仓若依赖复杂内网数据库/中间件，接入周期会显著拉长 |
+| **方案 A（2026-12-30 主人已签核锁定）** | **按项目显式声明双模式切换**：支持托管预览服务（`MANAGED_PREVIEW`，由项目白名单 `preview_start` 拉起受控容器/本地预览，并通过同源签名反代供 Playwright/Ego Lite 与本人验收访问真实 URL），同时支持纯无头构建自测模式（`HEADLESS_CHECKS_ONLY`，仅跑构建 + 单测 + 静态检查先过交付，界面诚实标明「无可视化预览」） | 既不卡死首批单仓（如 `hospital_case_management` 若首期缺完整联调数据库依赖可先以无预览构建/单测闭环），又为具备前端/完整容器预览的项目原生提供真 URL 浏览器自测与三合一验收 | 需在验收界面清晰区分有预览与无预览两态，防止误判“已人工试用页面” |
+| **方案 B（未采纳）** | 强制所有真实业务仓必须配置可运行预览环境方可进入测试与交付 | 所有交付均具备统一可视化预览 | 首批真实业务仓若依赖复杂内网数据库/中间件，接入周期会显著拉长 |
 
 ### 决策 R3：跨平台执行节点（`mn01` 过渡 → Linux / Windows）的 Git 克隆镜像与工作树存储策略
 
 | 选项 | 做法说明 | 优点 | 代价 / 风险边界 |
 | --- | --- | --- | --- |
-| **方案 A（推荐）** | **节点私有共享只读 Bare Mirror + 逐 Run 隔离 Linked Worktree**：在执行节点私有目录按 `project_id/repo_key` 维护共享裸镜像（带跨平台文件锁互斥 `fetch`），每个 Run 独立 `git worktree add --detach` 并在 24h 租约或结案后自动清理；统一经 `WorkspacePathOps` 屏蔽 macOS/Linux/Windows 路径与权限差异 | 大中型真实业务仓克隆极快、省磁盘、支持同节点多任务并发隔离，且一套逻辑平滑覆盖 `mn01`（macOS）→ 正式 Linux / Windows 执行节点 | 需实现裸镜像并发拉取锁与定期 `git worktree prune` / `gc` 清理 |
-| **方案 B** | 每次 Run 从远端独立浅克隆（`git clone --depth=1`）至临时目录，结束即删 | 实现更简单，无共享镜像锁 | 多轮任务/大仓重复拉取耗时长、带宽占用高，且浅克隆在历史对比/三方合并时易受限 |
+| **方案 A（2026-12-30 主人已签核锁定）** | **节点本地共享只读 Bare Mirror + 逐任务隔离 Linked Worktree**：各执行节点本地私有目录按 `project_id/repo_key` 维护只读裸镜像（带跨平台文件锁互斥 `fetch`），每次任务派生独立隔离工作树（`git worktree add --detach`）并在 24h 租约或结案后自动清理；统一经 `WorkspacePathOps` 屏蔽 macOS/Linux/Windows 路径与权限协议差异 | 大中型真实业务仓克隆极快、省磁盘、支持同节点多任务并发隔离，且一套逻辑平滑覆盖 `mn01`（macOS）→ 正式 Linux / Windows 执行节点 | 需实现裸镜像并发拉取锁与定期 `git worktree prune` / `gc` 清理 |
+| **方案 B（未采纳）** | 每次 Run 从远端独立浅克隆（`git clone --depth=1`）至临时目录，结束即删 | 实现更简单，无共享镜像锁 | 多轮任务/大仓重复拉取耗时长、带宽占用高，且浅克隆在历史对比/三方合并时易受限 |
 
 ### 决策 R4：首批 `hospital_case_management` 单仓接入时的默认交付与验证节奏
 
 | 选项 | 做法说明 | 优点 | 代价 / 风险边界 |
 | --- | --- | --- | --- |
-| **方案 A（推荐）** | **三步渐进受控放行**：① 接入项目注册表时默认锁定 `SIMULATION`（`real_delivery_allowed = false`），先跑通单仓真实只读克隆 + 白名单构建/自测 + 独立审查 + 零远端写入闭环；② 另行在独立受控窗口完成本人实名映射、`634c1c6` 双 Bot 与精确 `http://10.67.76.72:8888` 只读预检核验；③ 经主人显式打开 `real_delivery_allowed = true` 后再执行首单真实单仓推送与 MR 核实（严禁自动合并） | 最大限度守住 `V2-038` 四条止损红线，先验执行链再开真实远端写入，零误推风险 | 需一次显式切换开关动作才能从模拟验证进入首单真实 MR |
-| **方案 B** | 接入即同步开启 `REAL` 交付，首单直接推送真实业务分支并建 MR | 少一次模式切换 | 若构建/自测/AI 改码尚在磨合期，易在真实业务仓产生无效试验 MR |
+| **方案 A（2026-12-30 主人已签核锁定）** | **三步走渐进受控放行 + 授权首波并行开工**：① 首批单仓 `crb/hospital_case_management` 先完成只读核验通过（含 `634c1c6` 双 Bot、实名映射与精确 `http://10.67.76.72:8888` 只读预检）；② 默认模拟交付（`SIMULATION`，`real_delivery_allowed = false`）跑通单仓全流程（真实只读克隆 + 白名单构建/自测 + 独立审查 + 零远端写入）；③ 确认稳定后再由主人显式切换真实合并请求交付（`REAL`，严禁自动合并）；同步授权立即合入规划文档并**并行开工 Wave R-1 后端与 Wave R-3 前端首波开发** | 最大限度守住 `V2-038` 四条止损红线，先验执行链再开真实远端写入，零误推风险；前后端按冻结契约并行提速 | 需一次显式切换开关动作才能从模拟验证进入首单真实 MR |
+| **方案 B（未采纳）** | 接入即同步开启 `REAL` 交付，首单直接推送真实业务分支并建 MR | 少一次模式切换 | 若构建/自测/AI 改码尚在磨合期，易在真实业务仓产生无效试验 MR |

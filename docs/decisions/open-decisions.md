@@ -386,6 +386,15 @@ S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输�
   - **`mn01` `28443` 现场受控升级至 7/7 全栈、真实 Temporal 1.27.2 服务、真实 Docker 容器、物理 RustFS 双桶 `review.sock` 与真机 `ego-browser` 隔离 Profile 自测**即刻进入下一项受控上线，完成现场实测后再行签核门禁 `G-FSN`；
   - **既有门禁 G3 仍诚实保留暂不放行**（`V2-006`、`V2-011`、`V2-012` 缺真环境实证与 `V2-038` 四条红线记「未验证」均维持不变）。
 
+### 2026-12-30 · 通用单仓/多仓真实业务项目执行与交付前置决策（R1–R4）主人正式签核记录
+
+- **决策主体与日期**：2026-12-30 · 需求提出人（主人）正式签核通用单仓/多仓真实业务项目主线全部 4 项前置决策（详见[通用单仓/多仓真实业务项目实施计划 §6](../plans/v2-generic-business-repo-plan.md#6-开工前待主人拍板的-4-项核心决策r1r4)与 [API 契约](../architecture/api-contract-v2-generic-business-repo.md)），规划文档分支 `young8i/v2-generic-repo-project-plan`（`1070d33`）已通过 `--no-ff` 无冲突合入本地 `main`（合并基线 `9a3251f`），授权立即并行开工 Wave R-1 后端与 Wave R-3 前端首波开发：
+  - **R1（2026-12-30 已签核）**：以控制面项目白名单配置为构建/测试/预览命令唯一来源（SSOT），严格限定允许命令、超时与资源上限，拒绝执行仓库内未经审核的任意脚本；
+  - **R2（2026-12-30 已签核）**：支持双模式按项目切换——托管预览服务（`MANAGED_PREVIEW`）与纯无头构建自测模式（`HEADLESS_CHECKS_ONLY`）；
+  - **R3（2026-12-30 已签核）**：各执行节点本地维护只读裸镜像仓库（Bare Mirror），每次任务派生独立隔离工作树（Linked Worktree）并统一跨 macOS/Linux/Windows 路径协议；
+  - **R4（2026-12-30 已签核）**：首批单仓 `crb/hospital_case_management` 采用三步走（只读核验通过 → 默认模拟交付跑通单仓全流程 → 确认稳定后再显式切真实合并请求），授权立即合入规划文档并并行开工 Wave R-1 后端与 Wave R-3 前端首波开发。
+- **对既有技术议题与门禁边界的影响**：上述签核锁定了 `V2-004`（通用 `1..N` 逐仓写授权交集，单仓绝不伪造第二仓）、`V2-005`（跨 macOS/Linux/Windows 执行节点本地 Bare Mirror + Linked Worktree 隔离及 `attempt_fence_token` 停写栅栏）、`V2-006`（默认强 HTTPS + 精确私有 `host:port` 受控内网 HTTP 禁跳转/禁代理 + 默认 `SIMULATION` / 显式 `REAL` 零自动合并）、`V2-009`（环境/超时/越权命令失败归类 `ENV_INTERRUPTED` 且不扣 3 轮自动修复次数）、`V2-010`（`MANAGED_PREVIEW` 与 `HEADLESS_CHECKS_ONLY` 双模式诚实态）及 `V2-011`（脱敏命令日志与截图 `92+` 零子串防线及双桶隔离）在新主线中的工程边界；门禁 `G-GBR` 独立于既有门禁 G3 与 `G-FSN`，既有门禁 G3 剩余 4 项人工现场核验仍保持暂不放行，待主人另行补证。
+
 ### 建议评审安排
 
 下表沿用已有分工建议。其余议题按验证阶段准备材料。
