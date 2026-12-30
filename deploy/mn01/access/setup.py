@@ -197,7 +197,7 @@ def services(root):
         write_private(root / f"{name}.plist", plistlib.dumps(config))
 
 
-if __name__ == "__main__":
+def main():
     os.umask(0o077)
     root = Path.cwd()
     account = pwd.getpwuid(os.getuid())
@@ -229,3 +229,11 @@ if __name__ == "__main__":
             "local ot196 ot196_owner,ot196_api,ot196_worker,ot196_review peer map=local196\n"
         )
     services(root)
+
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        raise SystemExit("startup failed") from None

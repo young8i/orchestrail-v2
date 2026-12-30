@@ -8,8 +8,11 @@ from pathlib import Path
 from subprocess import CalledProcessError
 
 import httpx
+
 from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
 from orchestrail_v2.delivery.port import RepoDeliveryRequest
+
+from ..diagnostics import child_call
 from . import lab
 from .errors import fail
 
@@ -78,14 +81,16 @@ class LocalGitLab:
                 "GIT_CONFIG_GLOBAL": "/dev/null",
                 "GIT_ALLOW_PROTOCOL": "",
             }
-            pack = subprocess.check_output(
+            pack = child_call(
+                subprocess.check_output,
                 ["git", "pack-objects", "--stdout", "--revs"],
                 input=(head + "\n").encode(),
                 cwd=src,
                 env=env,
                 stderr=subprocess.PIPE,
             )
-            subprocess.run(
+            child_call(
+                subprocess.run,
                 ["git", "unpack-objects"],
                 cwd=p,
                 input=pack,

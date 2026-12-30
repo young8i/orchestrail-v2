@@ -15,7 +15,8 @@ SENSITIVE = re.compile(
 def secrets():
     for name, value in os.environ.items():
         if len(value) >= 8 and (
-            name.startswith(("ORCHESTRAIL_GITLAB_TOKEN_", "ORCHESTRAIL_GITLAB_OBSERVER"))
+            name == "ORCHESTRAIL_GITLAB_USERS"
+            or name.startswith(("ORCHESTRAIL_GITLAB_TOKEN_", "ORCHESTRAIL_GITLAB_OBSERVER"))
             or (
                 name.startswith(("ORCHESTRAIL_", "CLEAN_", "QUARANTINE_"))
                 and name.endswith(("KEY", "SECRET", "TOKEN", "PASSWORD"))
@@ -42,7 +43,7 @@ def clean(value):
     if not isinstance(value, str):
         return value
     for key in secrets():
-        value = value.replace(key, "[hidden]")
+        value = value.replace(key, "[REDACTED]")
     if re.fullmatch("[a-f0-9]{32,64}", value):
         return value
-    return re.sub(r"(?<![\da-f])\d{7,}(?![\da-f])", "[hidden]", CREDENTIAL.sub("[hidden]", value))
+    return re.sub(r"(?<![\da-f])\d{7,}(?![\da-f])", "[REDACTED]", CREDENTIAL.sub("[REDACTED]", value))

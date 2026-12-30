@@ -1,3 +1,5 @@
+import logging
+
 from sqlalchemy.exc import SQLAlchemyError
 from uuid import uuid4
 
@@ -176,7 +178,13 @@ def responses(*statuses):
 def install_errors(app):
     @app.middleware("http")
     async def protect(request, call_next):
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            # Starlette's server-error handler re-raises to the ASGI logger after
+            # sending a response. Terminate unexpected failures at this boundary.
+            logging.error("API request failed: INTERNAL_ERROR")
+            response = await handle(request, None)
         if request.url.path.startswith("/v2/quarantine"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; frame-ancestors 'none'; sandbox"
@@ -192,8 +200,8 @@ def install_errors(app):
     @app.exception_handler(StarletteError)
     @app.exception_handler(RequestValidationError)
     async def handle(request, exc):
-        status = getattr(exc, "status_code", 500)
-        detail = getattr(exc, "detail", None)
+        status = exc.status_code if isinstance(exc, StarletteError) else 500
+        detail = exc.detail if isinstance(exc, StarletteError) else None
         if isinstance(exc, RequestValidationError):
             status = 422
             detail = dict(
@@ -218,7 +226,7 @@ def install_errors(app):
         from ..ai.redaction import contains_credentials
 
         key = request.headers.get("Idempotency-Key", "")
-        if contains_credentials(key):
+        if contains_credentials(key) or key in request.cookies.values():
             key = ""
         return JSONResponse(
             {

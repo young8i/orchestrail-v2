@@ -1,13 +1,16 @@
 """One S3 identity per process. Restricted reads never cross the ingest API."""
 
 import os
-from pathlib import Path
 import stat
 from io import BytesIO
+from pathlib import Path
+
 import httpx
+import urllib3
 from minio import Minio
 from minio.error import S3Error
-import urllib3
+
+from ..diagnostics import PrivateDict, private_requests
 
 CLEAN = "evidence-clean"
 RESTRICTED = "evidence-quarantine"
@@ -20,7 +23,7 @@ def isolate_worker():
     if restricted() or _worker_keys is not None:
         raise ValueError("invalid worker identity")
     identity()
-    _worker_keys = {k: os.environ.pop(k) for k in ("CLEAN_ACCESS_KEY", "CLEAN_SECRET_KEY")}
+    _worker_keys = PrivateDict((k, os.environ.pop(k)) for k in ("CLEAN_ACCESS_KEY", "CLEAN_SECRET_KEY"))
 
 
 def restricted():
@@ -80,6 +83,7 @@ def socket_path(*, binding=False):
     return path
 
 
+@private_requests()
 def bridge(method, path, data=None):
     if restricted():
         raise PermissionError()
@@ -94,6 +98,7 @@ def bridge(method, path, data=None):
         ).raise_for_status()
 
 
+@private_requests()
 def check():
     s3 = client()
     own, other = (RESTRICTED, CLEAN) if restricted() else (CLEAN, RESTRICTED)
@@ -110,6 +115,7 @@ def check():
     return restricted() or bridge("GET", "/check").status_code == 204
 
 
+@private_requests()
 def transfer(bucket, key, data, delete):
     try:
         identity()

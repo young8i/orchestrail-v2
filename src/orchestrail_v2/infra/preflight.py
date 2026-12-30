@@ -1,18 +1,20 @@
 """Only allowlisted outcomes leave a probe. No database initialization."""
 
-import argparse
 import asyncio
 import json
 import os
-from ..ai.probe import probe as probe_ai
-from ..ai.port import mode as ai_mode
 from datetime import UTC, datetime
-from threading import Thread, BoundedSemaphore
+from threading import BoundedSemaphore, Thread
 from typing import Literal
+
 import httpx
 from pydantic import BaseModel
 
-from . import identity, storage, runtime
+from ..ai.port import mode as ai_mode
+from ..ai.probe import probe as probe_ai
+from ..diagnostics import ArgumentParser, private_requests
+from . import identity, runtime, storage
+from .database import engine_for
 
 
 class InfraCheck(BaseModel):
@@ -42,12 +44,10 @@ class InfraReadiness(BaseModel):
 
 
 def postgres():
-    from sqlalchemy import create_engine
-
     url = os.environ["ORCHESTRAIL_DATABASE_URL"]
     if not url.startswith("postgresql+psycopg://"):
         return False
-    engine = create_engine(
+    engine = engine_for(
         url, connect_args={"connect_timeout": 3, "options": "-c statement_timeout=2500"}
     )
     try:
@@ -81,8 +81,8 @@ def docker():
 
 
 async def temporal():
-    from temporalio.client import Client
     from temporalio.api.workflowservice.v1 import DescribeNamespaceRequest
+    from temporalio.client import Client
 
     ns = os.environ["ORCHESTRAIL_TEMPORAL_NAMESPACE"]
     client = await Client.connect(os.environ["ORCHESTRAIL_TEMPORAL"], namespace=ns)
@@ -140,7 +140,8 @@ def check(name, sandbox=False):
 
     def run():
         try:
-            result[0] = "READY" if probe() else "DEGRADED"
+            with private_requests():
+                result[0] = "READY" if probe() else "DEGRADED"
         except KeyError:
             result[0] = "NOT_CONFIGURED"
         except (ValueError, TypeError, httpx.HTTPStatusError):
@@ -178,7 +179,7 @@ def report(admin=False, sandbox=False):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = ArgumentParser(prog="preflight")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     data = report()

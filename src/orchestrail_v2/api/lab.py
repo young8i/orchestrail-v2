@@ -8,12 +8,11 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 from pathlib import Path
 
-from ..browser.playwright_runner import probe as probe
-
 from ..ai.redaction import SENSITIVE as SENSITIVE
+from ..browser.playwright_runner import probe as probe
+from ..diagnostics import child_call
 
 FILES = {"order-api": "order.json", "shop-web": "index.html"}
 TEMPLATE = Path(__file__).resolve().parents[3] / "sandbox_demo"
@@ -26,7 +25,8 @@ def root():
 
 
 def git(path, *args):
-    return subprocess.check_output(
+    return child_call(
+        subprocess.check_output,
         [
             "git",
             "-c",

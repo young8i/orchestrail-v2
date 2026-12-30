@@ -88,10 +88,10 @@ def scoped(service, task, sample, reviewer):
 def create():
     if os.getenv("ORCHESTRAIL_ALLOW_SANDBOX_AUTH") == "true":
         raise ValueError("sandbox forbidden")
-    from sqlalchemy.engine import make_url
+    from .database import database_url
     from orchestrail_v2.api.drill190 import endpoint
 
-    if not endpoint(make_url(os.environ["ORCHESTRAIL_DATABASE_URL"]), "g3-190-2471-receipt"):
+    if not endpoint(database_url(os.environ["ORCHESTRAIL_DATABASE_URL"]), "g3-190-2471-receipt"):
         raise ValueError("wrong review database")
     return scoped(
         review.create(),

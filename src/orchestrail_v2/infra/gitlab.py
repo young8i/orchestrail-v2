@@ -1,22 +1,34 @@
 """Approved mall-core repositories only. No remote supplied by a request."""
 
-from datetime import datetime, UTC, date
 import json
 import os
 import re
 import ssl
+from datetime import UTC, date, datetime
 
 import httpx
+
 from orchestrail_v2.ai.drivers.live import unique
-from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
-from orchestrail_v2.delivery.port import RepoDeliveryRequest
 from orchestrail_v2.api import lab
 from orchestrail_v2.api.errors import fail
+from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
+from orchestrail_v2.delivery.port import RepoDeliveryRequest
+
+from ..diagnostics import PrivateDict, private_requests
 
 
 def require(condition):
     if not condition:
         raise ValueError("unverified GitLab policy")
+
+
+def mapping(name):
+    try:
+        data = json.loads(os.environ[name], object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        data = None
+    require(isinstance(data, dict) and data)
+    return PrivateDict(data)
 
 
 def check_token(data):
@@ -51,16 +63,10 @@ class LiveGitLab:
     def __init__(self):
         self.base = os.environ["ORCHESTRAIL_GITLAB_BASE_URL"].rstrip("/")
         require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self.base))
-        self.projects = json.loads(
-            os.environ["ORCHESTRAIL_GITLAB_PROJECTS"], object_pairs_hook=unique
-        )
-        self.users = json.loads(os.environ["ORCHESTRAIL_GITLAB_USERS"], object_pairs_hook=unique)
+        self.projects = mapping("ORCHESTRAIL_GITLAB_PROJECTS")
+        self.users = mapping("ORCHESTRAIL_GITLAB_USERS")
         require(
-            isinstance(self.projects, dict)
-            and self.projects
-            and self.projects.keys() <= lab.FILES.keys()
-            and isinstance(self.users, dict)
-            and self.users
+            self.projects.keys() <= lab.FILES.keys()
             and all(
                 name.strip() == name and name and type(uid) is int and uid > 0
                 for name, uid in self.users.items()
@@ -124,8 +130,8 @@ class LiveGitLab:
             and token.isprintable()
             and not any(c.isspace() for c in token)
         )
-        res = self.service._read(self.base + "/api/v4/" + path, headers={"PRIVATE-TOKEN": token})
-        res.raise_for_status()
+        res = self.service._read(self.base + "/api/v4/" + path, headers=PrivateDict({"PRIVATE-TOKEN": token}))
+        require(200 <= res.status_code < 300)
         require(
             not res.headers.get("x-next-page") and 'rel="next"' not in res.headers.get("link", "")
         )
@@ -134,7 +140,8 @@ class LiveGitLab:
     def verify_admin_denial(self, key):
         # This proves a current capability denial, never an account attribute.
         url = self.base + "/api/v4/application/statistics"
-        response = self.http.get(url, headers={"PRIVATE-TOKEN": self.secret(key)[1]})
+        with private_requests():
+            response = self.http.get(url, headers=PrivateDict({"PRIVATE-TOKEN": self.secret(key)[1]}))
         require(
             response.status_code == 403
             and str(response.url) == url

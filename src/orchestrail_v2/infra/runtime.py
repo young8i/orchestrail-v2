@@ -4,10 +4,12 @@ import base64
 import json
 import os
 import re
-import subprocess
 import time
 from contextlib import contextmanager, suppress
+
 import httpx
+
+from ..diagnostics import run_child
 
 SERVER = """
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -32,7 +34,7 @@ os.rename('/data/in','/data/ready')
 
 
 def docker(*args, data=None):
-    result = subprocess.run(
+    result = run_child(
         ["docker", "--host", "unix:///var/run/docker.sock", *args],
         input=data,
         capture_output=True,

@@ -1,4 +1,3 @@
-from ..ai import ledger, port
 import json
 import os
 from collections import Counter
@@ -6,7 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import case, create_engine, func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -26,9 +25,13 @@ from orchestrail_v2.persistence.models import (
 )
 from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
 
+from ..ai import ledger, port
+from ..infra.database import database_url as parse_database_url
+from ..infra.database import engine_for
+from ..node import registry
+from ..node import routes as node_routes
 from . import governance, plans, views
 from . import schemas as s
-from ..node import registry, routes as node_routes
 from . import tasks as task_routes
 from .auth import (
     COOKIE,
@@ -94,11 +97,10 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         if url in ("sqlite://", "sqlite:///:memory:"):
             options["poolclass"] = StaticPool
     if sandbox and os.getenv("ORCHESTRAIL_LOCAL_PILOT") == "true":
-        from sqlalchemy.engine import make_url
-        from pathlib import Path
         import tempfile
+        from pathlib import Path
 
-        parsed = make_url(url)
+        parsed = parse_database_url(url)
         path = (
             parsed.query.get("host", "")
             if parsed.get_backend_name() == "postgresql"
@@ -114,7 +116,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             )
         ):
             raise ValueError("pilot requires a temporary local database or socket")
-    engine = create_engine(url, pool_pre_ping=True, **options)
+    engine = engine_for(url, pool_pre_ping=True, **options)
     factory = sessionmaker(engine, expire_on_commit=False)
     if engine.dialect.name == "sqlite":
         Base.metadata.create_all(engine)
@@ -142,8 +144,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     app.state.session_factory = factory
     app.state.broker = broker
     app.state.sandbox = sandbox
+    from ..infra.gitlab import configured
+    from ..infra.gitlab import enabled as delivery_enabled
     from .local_gitlab import LocalGitLab
-    from ..infra.gitlab import configured, enabled as delivery_enabled
     app.state.pilot = (
         LocalGitLab()
         if sandbox
@@ -477,11 +480,11 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             emergency_halts=halts(db, p),
         )
 
-    from . import evidence, execution, simulation, pilot_views
+    from . import evidence, execution, pilot_views, simulation
 
     modules = [task_routes, plans, governance]
     if os.getenv("ORCHESTRAIL_EXECUTION") == "true":
-        from . import delivery_real, acceptance, execution_reads, impacts
+        from . import acceptance, delivery_real, execution_reads, impacts
 
         modules.extend([execution, execution_reads, impacts, evidence, simulation, delivery_real, acceptance, node_routes])
     if sandbox and app.state.execution:
