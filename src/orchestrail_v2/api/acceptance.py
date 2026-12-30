@@ -11,18 +11,33 @@ from . import (
     ledger as l,
     lifecycle as life,
 )
-from .control import WRITE, Tx, owner_access, expired, event, state, uid, check_halt
+from .control import WRITE, Tx, owner_access, expired, event, state, uid, check_halt, fingerprint
 from .execution import Actor
 from .errors import fail, responses
 from .pilot import missing, require_access, remote, iso
 from .plans import invalid, append
 from .auth import roles
+from ..workspace import registry
+from .simulation import command_evidence
 
 router = APIRouter(prefix="/v2/tasks/{task_id}", responses=WRITE)
 
 
+def evidence_ok(db, t, p, d, x):
+    if not registry.real(p):
+        return True
+    run = db.get(m.TaskRunRow, d.run_id)
+    return (
+        x.data.get("real_git") is True
+        and x.data["commits"] == {k: v["tested_commit"] for k, v in d.context["plan"].items()}
+        and bool(command_evidence(db, t, p, run, x.data))
+    )
+
+
 def activate(w, d):
     db, t = w.db, w.task
+    if d.mode != "REAL" or not evidence_ok(db, t, w.project, d, db.get(m.Execution, d.run_id)):
+        fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
     require_access(w, d.context["plan"])
     bad = l.verify_all(db, remote(w), d)
     if bad:
@@ -68,7 +83,33 @@ def current(db, t):
     d = db.get(m.DeliveryRow, x.data["delivery"])
     if not d.can_enter_acceptance or d.mode != "REAL":
         invalid()
-    return d, x, db.get(m.TestServiceLeaseRow, d.context["lease"])
+    lease = db.get(m.TestServiceLeaseRow, d.context["lease"])
+    if (
+        not lease
+        or lease.task_id != t.id
+        or lease.revision_id != t.current_revision_id
+        or lease.run_id != d.run_id
+        or d.run_id != t.active_run_id
+        or (lease.workspace_metadata or {}).get("preview_mode", registry.MANAGED)
+        != x.data.get("preview_mode", registry.MANAGED)
+    ):
+        invalid()
+    if x.data.get("real_git"):
+        ref = lease.snapshot_manifest_ref
+        snap = db.get(m.PilotRecord, ref.removeprefix("snap://"))
+        if (
+            lease.tested_commits_hash != fingerprint(x.data["commits"])
+            or lease.workspace_metadata["target_branches"] != x.data["target_branches"]
+            or not snap
+            or snap.kind != "SNAPSHOT"
+            or snap.task_id != t.id
+            or snap.data.get("run") != d.run_id
+            or lease.endpoint_token_hash != fingerprint([lease.id, ref, snap.data])
+            or snap.data["manifest"]["commits"] != x.data["commits"]
+            or snap.data["manifest"]["config"] != x.data["registry_binding"]
+        ):
+            invalid()
+    return d, x, lease
 
 
 @router.get("/acceptance-workspace")
@@ -77,12 +118,16 @@ def workspace(task_id: i.Id, request: Request, actor: Actor) -> types.Workspace:
         t = db.get(m.TaskRow, task_id)
         owner_access(db, actor, t)
         d, x, lease = current(db, t)
-        git = request.app.state.pilot
+        from ..infra.gitlab import for_project
+
+        p = db.get(m.ProjectRow, t.project_id)
+        git = for_project(p, request.app.state.pilot)
         if not git:
             fail(422, "REAL_DELIVERY_NOT_ENABLED")
-        p = db.get(m.ProjectRow, t.project_id)
         miss = missing(p, t, d.context["plan"], git)
         bad = l.verify_all(db, git, d)
+        if not evidence_ok(db, t, p, d, x) and "report" not in miss:
+            miss.append("report")
         if not (p.admission or {}).get("read_allowed", True):
             fail(403, "PERMISSION_REVOKED")
         v = db.get(m.TaskRevisionRow, t.current_revision_id)
@@ -93,6 +138,7 @@ def workspace(task_id: i.Id, request: Request, actor: Actor) -> types.Workspace:
                 repo_key=a.repo_key,
                 action_kind=a.action_kind,
                 tested_commit=a.tested_commit,
+                target_branch=a.target_branch,
                 mr_ref=a.mr_ref,
                 mr_url=l.url(d, a, git) if a.repo_key not in miss else None,
                 owner_can_access_mr=a.repo_key not in miss,
@@ -112,6 +158,7 @@ def workspace(task_id: i.Id, request: Request, actor: Actor) -> types.Workspace:
             can_submit_acceptance=not miss
             and not bad
             and not t.review_required
+            and lease.status == "READY"
             and not expired(lease.expires_at),
             access_checks=dict(
                 preview_service_accessible="preview" not in miss,
@@ -154,7 +201,11 @@ def restart(task_id: i.Id, body: types.Restart, w: Tx) -> types.Restarted:
         require_access(w, d.context["plan"])
         if w.task.review_required:
             invalid()
-        if body.previous_lease_id != lease.id or not expired(lease.expires_at):
+        if (
+            x.data.get("preview_mode") == registry.HEADLESS
+            or body.previous_lease_id != lease.id
+            or not expired(lease.expires_at)
+        ):
             invalid()
         if lease.status == "READY":
             lease.status = "STOPPED_EXPIRED"
@@ -207,7 +258,9 @@ def repair(db, t, r, x, d, git):
                     current_target_head=head,
                     frozen_target_head=a.target_head,
                 )
-    if d and x.data["commits"]:
+    if d and x.data.get("real_git"):
+        life.record(db, t, "REPRODUCTION", delivery=d.id, preview_mode=x.data["preview_mode"])
+    elif d and x.data["commits"]:
         next_page = x.data.get("generation", 1) + 1
         original = e.files(r.id, x.data["commits"])
         life.record(
@@ -256,7 +309,9 @@ def decide(w, r, x, dec, b):
                 unverified_repos=bad,
             )
         if b.action == "ACCEPT_PASS" and (payload is None or isinstance(payload, i.AcceptanceNote)):
-            if expired(lease.expires_at) or lease.status != "READY":
+            if not evidence_ok(db, t, w.project, d, x):
+                fail(422, "QUARANTINE_EVIDENCE_BLOCKED")
+            if lease.status != "READY" or expired(lease.expires_at):
                 fail(403, "ACCEPTANCE_ACCESS_MISSING", missing_access_items=["preview"])
             life.close(db, t, d, "COMPLETED")
         elif b.action == "REJECT_RETURN" and isinstance(payload, i.Rejection):

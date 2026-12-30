@@ -186,3 +186,10 @@ def initialize(root):
                     os.open(path, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600), "w"
                 ) as f:
                     f.write(value + "\n")
+
+
+def projects(root):
+    """An explicit API-only entry point, separate from the 196 demo settings."""
+    from orchestrail_v2.infra.gitlab_transition import load_projects
+
+    return load_projects(root / "private/infra/projects")

@@ -1,6 +1,5 @@
 """Local-only delivery. No remote transport or credential factory."""
 
-import json
 from datetime import timedelta
 from subprocess import CalledProcessError
 from typing import Literal
@@ -15,6 +14,9 @@ from orchestrail_v2.delivery.dry_run import DryRunDeliveryAdapter
 from orchestrail_v2.delivery.port import DeliveryMode, RepoDeliveryRequest
 from orchestrail_v2.persistence import models as m
 
+from ..runner.output import LIMIT, sensitive
+from ..runner.profile import profile
+from ..workspace import registry
 from . import engine as e
 from . import inputs as i
 from . import lab
@@ -47,6 +49,91 @@ class Simulation(BaseModel):
     repositories: list[SimulatedRepo]
 
 
+def reviewed(data):
+    if not data.get("reports") or not data.get("reviews"):
+        return False
+    review, report = data["reviews"][-1], data["reports"][-1]
+    return (
+        review["reviewer_profile"] == "INDEPENDENT_REVIEWER"
+        and review["verdict"] == "PASS"
+        and not review["blocking_issues"]
+        and review["covers_manual_changes"]
+        and review["reviewed_commits_map"] == report["tested_commits_map"] == data["commits"]
+        and report["outcome_category"] == "PASS"
+        and review["refs"][-2:] == [fingerprint(report), fingerprint(data["manual"])]
+    )
+
+
+def command_evidence(db, t, p, r, data):
+    """Bind every required command and its clean log to the reviewed version."""
+    if not reviewed(data):
+        return None
+    report = data["reports"][-1]
+    commits = data["commits"]
+    digest = fingerprint(commits)
+    plan = db.get(m.PlanVersionRow, r.approved_plan_id)
+    steps = report.get("command_steps") or []
+    expected = profile(p).steps
+    mode = registry.preview_mode(p)
+    if (
+        not plan
+        or data.get("registry_binding") != registry.binding(p)
+        or report.get("preview_mode") != mode
+        or data.get("preview_mode") != mode
+        or report.get("run_id") != r.id
+        or report.get("round_no") != len(data["reports"])
+        or report.get("testcase_digest") != plan.testcase_artifact_ref
+        or report.get("tested_commits_hash") != digest
+        or not report.get("ac_results")
+        or sorted(ac["ac_id"] for ac in report["ac_results"])
+        != sorted(case["ac_id"] for case in plan.snapshot["testcases"])
+        or any(ac["status"] != "PASS" or ac["quarantined_count"] for ac in report["ac_results"])
+        or len(steps) != len(expected)
+        or not steps
+        or len({s.get("step_id") for s in steps}) != len(steps)
+        or db.scalar(
+            select(m.ArtifactRow.id).filter_by(run_id=r.id, sanitization_status="QUARANTINED")
+        )
+    ):
+        return None
+    deadlines = []
+    for step, command in zip(steps, expected, strict=True):
+        key = step.get("log_artifact_id")
+        a = db.get(m.ArtifactRow, key) if key else None
+        if (
+            step.get("status") != "PASS"
+            or step.get("exit_code") != (None if command.slot == "preview_start" else 0)
+            or step.get("failure_category") is not None
+            or step.get("sanitization_status") != "CLEAN"
+            or not a
+            or a.kind != "COMMAND_LOG"
+            or a.org_id != t.org_id
+            or a.task_id != t.id
+            or a.revision_id != r.revision_id
+            or a.run_id != r.id
+            or a.round_no != report["round_no"]
+            or a.tested_commits_hash != digest
+            or not a.step_id
+            or a.step_id != step.get("step_id")
+            or not (a.ac_id == command.repo_key == step.get("repo_key") and a.ac_id in commits)
+            or not a.summary == command.slot == step.get("slot")
+            or a.storage_bucket != "evidence-clean"
+            or a.sanitization_status != "CLEAN"
+            or a.object_key != key
+            or not a.user_access_until
+            or expired(a.user_access_until)
+        ):
+            return None
+        try:
+            raw = lab.blob(a.storage_bucket, key)
+            if len(raw) > LIMIT or lab.digest(raw) != a.sha256 or sensitive(raw.decode()):
+                return None
+        except (OSError, ValueError, TypeError):
+            return None
+        deadlines.append(a.user_access_until)
+    return deadlines
+
+
 def inspect(w, r, x, confirm=False):
     db, t, p, d = w.db, w.task, w.project, x.data
     v = db.get(m.TaskRevisionRow, r.revision_id)
@@ -59,9 +146,12 @@ def inspect(w, r, x, confirm=False):
     if not e.online(db, r) or repos(p) != d["baselines"] or not pack or pack.project_id != p.id:
         invalid()
     try:
-        if lab.snapshot(r.id, d["keys"]) != commits or any(
-            lab.git(lab.tree(r.id, k), "rev-parse", e.tracking(d)) != sha
-            for k, sha in d["heads"].items()
+        if (
+            not commits
+            or set(commits) != set(d["keys"])
+            or set(commits) != set(d["heads"])
+            or lab.snapshot(r.id, d["keys"]) != commits
+            or e.drift(r, d, p)
         ):
             invalid()
     except (CalledProcessError, OSError, ValueError):
@@ -72,23 +162,27 @@ def inspect(w, r, x, confirm=False):
             invalid()
         fail(422, code)
 
-    if (
-        review["reviewer_profile"] != "INDEPENDENT_REVIEWER"
-        or review["verdict"] != "PASS"
-        or review["blocking_issues"]
-        or not review["covers_manual_changes"]
-        or review["reviewed_commits_map"] != commits
-        or report["tested_commits_map"] != commits
-        or report["outcome_category"] != "PASS"
-        or review["refs"][-2:] != [fingerprint(report), fingerprint(d["manual"])]
-    ):
+    if not reviewed(d):
         block("INDEPENDENT_REVIEW_INCOMPLETE")
     if db.scalar(
         select(m.ArtifactRow.id).filter_by(run_id=r.id, sanitization_status="QUARANTINED")
     ):
         block("QUARANTINE_EVIDENCE_BLOCKED")
     deadlines = [m.utcnow() + timedelta(hours=24)]
+    generic = registry.real(p)
+    if generic != bool(d.get("real_git")):
+        invalid()
+    if generic:
+        valid = command_evidence(db, t, p, r, d)
+        if not valid:
+            block("QUARANTINE_EVIDENCE_BLOCKED")
+        deadlines.extend(valid)
+    headless = generic and d["preview_mode"] == registry.HEADLESS
     for ac in report["ac_results"]:
+        if headless:
+            if ac["sanitized_screenshots"] or report.get("browser_run"):
+                block("QUARANTINE_EVIDENCE_BLOCKED")
+            continue
         if not ac["sanitized_screenshots"]:
             block("QUARANTINE_EVIDENCE_BLOCKED")
         for key in ac["sanitized_screenshots"]:
@@ -122,37 +216,45 @@ def inspect(w, r, x, confirm=False):
     from .drill190 import scope
 
     drill = scope(db.info.get("pilot"))
-    target = "main"
     if drill:
         drill.check(t, r, commits)
         if v.delivery_mode != "REAL" or d.get("drill_target") != drill.target:
             invalid()
-        target = drill.target
-        if set(d["heads"]) != set(commits):
-            invalid()
     elif "drill_target" in d:
         invalid()
-    configured = [a for a in json.loads(p.repos_json) if a["repo_key"] in commits]
-    if (
-        drill
-        and (len(configured) != len(commits) or {a["repo_key"] for a in configured} != set(commits))
-    ) or any(a.get("target_branch") != target for a in configured):
+    configured = registry.registry(p)
+    targets = {k: e.tracking(d, k) for k in commits}
+    if any(
+        k not in configured
+        or not configured[k].modifiable
+        or configured[k].default_target_branch != target
+        or (generic and d.get("target_branches", {}).get(k) != target)
+        or (not generic and not drill and target != lab.TEMPLATE_BRANCH)
+        for k, target in targets.items()
+    ):
         invalid()
     rows = [
         dict(
             repo_key=k,
             action_kind="CREATE_MR" if k in changed else "PLANNED_NOOP",
             tested_commit=sha,
-            target_branch=target,
+            target_branch=targets[k],
             frozen_target_head=d["heads"][k],
             has_delivery_permission=True,
         )
         for k, sha in sorted(commits.items())
     ]
     checks = d.get("optional_checks", {})
-    if checks != e.optional_checks(pack, e.files(r.id, commits)) or any(
-        value != "PASS" for value in checks.values()
-    ):
+    expected = (
+        {
+            k: "PASS" if any(s["slot"] == k for s in report["command_steps"]) else "FAILED"
+            for k, on in pack.optional_checks_json.items()
+            if on
+        }
+        if generic
+        else e.optional_checks(pack, e.files(r.id, commits))
+    )
+    if checks != expected or any(value != "PASS" for value in checks.values()):
         invalid()
     binding = "sha256:" + fingerprint(
         [
@@ -163,6 +265,7 @@ def inspect(w, r, x, confirm=False):
             fingerprint(review),
             checks,
             d["baselines"],
+            *([d["registry_binding"], d["integration_heads"]] if generic else []),
             r.attempt_fence_token,
         ]
     )
@@ -242,10 +345,11 @@ def approve_ready(db, t, p, r, x):
             db.info.get("pilot")
             and db.get(m.TaskRevisionRow, r.revision_id).delivery_mode == "REAL"
         ):
-            from .pilot import prepare
+            from .pilot import prepare, remote
 
+            git = remote(worker)
             for key, head in x.data["heads"].items():
-                db.info["pilot"].seed(r.id, key, head)
+                git.seed(r.id, key, head)
             prepare(worker, r, x, True)
             return
         data = inspect(worker, r, x)
@@ -370,7 +474,7 @@ def perform(w, body):
             repo_key=key,
             action_kind=repo["action_kind"],
             tested_commit=sha,
-            target_branch="main",
+            target_branch=repo["target_branch"],
             target_head=repo["frozen_target_head"],
             repo_status=status,
             merge_state="SIMULATED_NO_MR",
@@ -388,7 +492,7 @@ def perform(w, body):
                 "",
                 "",
                 "simulation",
-                "main",
+                repo["target_branch"],
                 sha,
                 "",
                 "",

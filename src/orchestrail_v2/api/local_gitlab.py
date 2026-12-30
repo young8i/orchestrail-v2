@@ -12,7 +12,7 @@ import httpx
 from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
 from orchestrail_v2.delivery.port import RepoDeliveryRequest
 
-from ..diagnostics import child_call
+from ..diagnostics import PrivateDict, child_call
 from . import lab
 from .errors import fail
 
@@ -63,6 +63,8 @@ class LocalGitLab:
         return path
 
     def seed(self, run, key, head):
+        # The isolated drill creates its own target after seeding the demo baseline.
+        branch = lab.TEMPLATE_BRANCH
         path = self.bare(run, key)
         if path.exists():
             return
@@ -70,17 +72,17 @@ class LocalGitLab:
         with tempfile.TemporaryDirectory(dir=path.parent) as temp:
             p = Path(temp) / "remote"
             p.mkdir()
-            lab.git(p, "init", "--bare", "-b", "main")
-            src = lab.tree(run, key).with_name(key + ".base") / ".git"
+            lab.git(p, "init", "--bare", "-b", branch)
+            src = lab.tree(run, key)
             # Transfer only the baseline, never an unapproved commit.
             import subprocess
 
-            env = {
+            env = PrivateDict({
                 "PATH": os.environ["PATH"],
                 "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_ALLOW_PROTOCOL": "",
-            }
+            })
             pack = child_call(
                 subprocess.check_output,
                 ["git", "pack-objects", "--stdout", "--revs"],
@@ -98,7 +100,7 @@ class LocalGitLab:
                 capture_output=True,
                 check=True,
             )
-            lab.git(p, "update-ref", "refs/heads/main", head)
+            lab.git(p, "update-ref", "refs/heads/" + branch, head)
             (p / "mrs.json").write_text("[]")
             p.rename(path)
 

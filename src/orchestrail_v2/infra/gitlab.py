@@ -1,17 +1,25 @@
-"""GitLab identity and branch policy. Live delivery stays scoped to mall-core."""
+"""GitLab identity and branch policy. Project-scoped delivery and the isolated demo transport."""
 
 import json
 import os
 import re
 import ssl
 from datetime import UTC, date, datetime
+from urllib.parse import quote
+from fastapi import HTTPException
 
 import httpx
 
 from orchestrail_v2.ai.drivers.live import unique
 from orchestrail_v2.api import lab
 from orchestrail_v2.api.errors import fail
-from orchestrail_v2.delivery.builtin_gitlab import BuiltinGitLabDeliveryService
+from orchestrail_v2.delivery.builtin_gitlab import (
+    BuiltinGitLabDeliveryService,
+    TransportViolation,
+    checked_json,
+    check_origin,
+)
+from ..workspace import registry, git as mirrors
 from orchestrail_v2.delivery.port import RepoDeliveryRequest
 
 from ..diagnostics import PrivateDict, private_requests
@@ -57,9 +65,13 @@ def branch_user_ok(identity, uid):
 
 
 class _LiveGitLabTransport:
-    def __init__(self):
-        self.base = os.environ["ORCHESTRAIL_GITLAB_BASE_URL"].rstrip("/")
-        require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self.base))
+    def __init__(
+        self, *, origin=None, transport_policy=registry.HTTPS, controlled_http_origin=None
+    ):
+        self.base = origin or os.environ["ORCHESTRAIL_GITLAB_BASE_URL"].rstrip("/")
+        if origin is None:
+            require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", self.base))
+        check_origin(self.base, transport_policy, controlled_http_origin)
         self.projects = mapping("ORCHESTRAIL_GITLAB_PROJECTS")
         self.users = mapping("ORCHESTRAIL_GITLAB_USERS")
         require(
@@ -94,7 +106,10 @@ class _LiveGitLabTransport:
         if self.admin_check:
             self.protection.append(self.admin_check)
         self.http = httpx.Client(
-            verify=ssl.create_default_context(cafile=ca), timeout=4, trust_env=False
+            verify=ssl.create_default_context(cafile=ca),
+            timeout=4,
+            trust_env=False,
+            follow_redirects=False,
         )
         self.service = BuiltinGitLabDeliveryService(
             gitlab_base_url=self.base,
@@ -103,6 +118,8 @@ class _LiveGitLabTransport:
             timeout_seconds=15,
             projects={k: p["path"] for k, p in self.projects.items()},
             ca_bundle=ca,
+            transport_policy=transport_policy,
+            controlled_http_origin=controlled_http_origin,
         )
 
     def secret(self, key):
@@ -127,18 +144,28 @@ class _LiveGitLabTransport:
             and token.isprintable()
             and not any(c.isspace() for c in token)
         )
-        res = self.service._read(self.base + "/api/v4/" + path, headers=PrivateDict({"PRIVATE-TOKEN": token}))
+        res = self.service._read(
+            self.base + "/api/v4/" + path, headers=PrivateDict({"PRIVATE-TOKEN": token})
+        )
         require(200 <= res.status_code < 300)
         require(
             not res.headers.get("x-next-page") and 'rel="next"' not in res.headers.get("link", "")
         )
-        return res.json()
+        return checked_json(res)
 
     def verify_admin_denial(self, key):
         # This proves a current capability denial, never an account attribute.
         url = self.base + "/api/v4/application/statistics"
+        self.service._bound()
+        if self.base != self.service._origin:
+            raise TransportViolation("ORIGIN")
         with private_requests():
-            response = self.http.get(url, headers=PrivateDict({"PRIVATE-TOKEN": self.secret(key)[1]}))
+            request = httpx.Request(
+                "GET", url, headers=PrivateDict({"PRIVATE-TOKEN": self.secret(key)[1]})
+            )
+            response = self.http.send(request, follow_redirects=False, auth=None)
+        if response.is_redirect:
+            raise TransportViolation("REDIRECT")
         require(
             response.status_code == 403
             and str(response.url) == url
@@ -157,17 +184,61 @@ class _LiveGitLabTransport:
         return "ORCHESTRAIL_GITLAB_OBSERVER" not in os.environ
 
 
+def protected_target(branch, rules, target):
+    if (
+        branch.get("name") != target
+        or branch.get("protected") is not True
+        or branch.get("can_push") is not False
+        or not isinstance(rules, list)
+    ):
+        return False
+    matches = [r for r in rules if r["name"] == target]
+    if len(matches) != 1 or matches[0].get("allow_force_push") is not False:
+        return False
+    if any(
+        any(c in rule["name"] for c in "*?[") or rule["name"].startswith("orchestrail/")
+        for rule in rules
+    ):
+        return False
+    for kind in ("push_access_levels", "merge_access_levels"):
+        levels = matches[0].get(kind)
+        if not levels or any(
+            type(level.get("access_level")) is not int
+            or level["access_level"] not in (0, 40, 50)
+            or any(
+                level.get(k) is not None
+                for k in ("user_id", "group_id", "deploy_key_id", "member_role_id")
+            )
+            for level in levels
+        ):
+            return False
+    return True
+
+
 class GitLabPolicy:
-    """Shared read-only checks. Only LiveGitLab supplies delivery operations."""
+    """Shared D2 checks. The isolated demo retains its historical target and admin proof."""
+
+    strict = False
 
     def verify(self, key, user):
         require(user in self.users and key in self.projects)
         p = self.projects[key]
         root = self.project_root(key)
+        strict = self.strict
+        destination = p["target_branch"] if strict else lab.TEMPLATE_BRANCH
 
         def read(path):
             return self.get(key, root + path, True)
 
+        if strict:
+            principal = self.get(key, "user", True)
+            require(
+                principal["id"] == p["observer_bot"]
+                and principal["bot"] is True
+                and principal["is_admin"] is False
+                and principal["state"] == "active"
+                and principal.get("locked", False) is False
+            )
         observer = self.get(key, "personal_access_tokens/self", True)
         require(
             observer["active"] is True
@@ -223,10 +294,17 @@ class GitLabPolicy:
         require(
             project["id"] == p["id"]
             and project["path_with_namespace"] == p["path"]
-            and project["archived"] is False
-            and project["default_branch"] == "main"
+            and (
+                strict
+                or (project["archived"] is False and project["default_branch"] == destination)
+            )
         )
-        for uid in (p["bot"], self.users[user]):
+        if strict and project["archived"] is not False:
+            self.invalid_target(key)
+        levels = {p["bot"]: (30,), self.users[user]: (30, 40, 50)}
+        if strict:
+            levels[p["observer_bot"]] = (40,)
+        for uid, permitted in levels.items():
             require(type(uid) is int and uid > 0)
             member = read(f"/members/all/{uid}")
             require(
@@ -241,19 +319,22 @@ class GitLabPolicy:
                 and not member.get("locked")
                 and member.get("membership_state", "active") == "active"
             )
-            require(
-                member["access_level"] == 30
-                if uid == p["bot"]
-                else member["access_level"] in (30, 40, 50)
-            )
+            require(member["access_level"] in permitted)
         require(self.users[user] != p["bot"])
-        require(
-            branch_user_ok(self.get(key, "users/" + str(self.users[user]), True), self.users[user])
-        )
-        branch = self.get(key, root + "/repository/branches/main")
-        require(branch["protected"] is True and branch["can_push"] is False)
+        human = self.get(key, "users/" + str(self.users[user]), True)
+        require(branch_user_ok(human, self.users[user]))
+        if strict:
+            from .gitlab_transition import named_actor
+
+            require(named_actor(human.get("username", user)))
+        branch = self.get(key, root + "/repository/branches/" + quote(destination, safe=""))
         rules = read("/protected_branches?per_page=100")
-        require(any(r["name"] == "main" for r in rules))
+        if strict:
+            if not protected_target(branch, rules, destination):
+                self.invalid_target(key)
+            return True
+        require(branch["protected"] is True and branch["can_push"] is False)
+        require(any(r["name"] == destination for r in rules))
         from orchestrail_v2.api.drill190 import scope
 
         drill = scope(self)
@@ -264,7 +345,7 @@ class GitLabPolicy:
             require(sum(r["name"] == drill.target for r in rules) == 1)
         for rule in rules:
             require("*" not in rule["name"] and not rule["name"].startswith("orchestrail/"))
-            if rule["name"] == "main" or (drill and rule["name"] == drill.target):
+            if rule["name"] == destination or (drill and rule["name"] == drill.target):
                 if pilot:
                     require(rule.get("allow_force_push") is False)
                 for kind in ("push_access_levels", "merge_access_levels"):
@@ -377,33 +458,372 @@ class LiveGitLab(_LiveGitLabTransport, GitLabPolicy):
         return self.service.upsert_mr(req, previous=previous)
 
 
-def configured(sandbox):
-    if (
-        not sandbox
-        and os.getenv("ORCHESTRAIL_GITLAB_BASE_URL")
-        and os.getenv("ORCHESTRAIL_EXECUTION") == "true"
-    ):
+class GenericGitLabAdapter(GitLabPolicy):
+    """One private installation per project. Never dispatch on repo key alone."""
+
+    live = project_observer = strict = True
+    admin_check = None
+    denied = frozenset()
+
+    def __init__(self, config):
+        from .gitlab_transition import check_binding
+
+        self.project = registry.identifier(config["project_id"])
+        self.org = registry.identifier(config["org_id"])
+        self.base = config["origin"]
+        self.policy = config.get("transport_policy", registry.HTTPS)
+        pin = self.base if self.policy == registry.HTTP else None
+        check_origin(self.base, self.policy, pin)
+        self.users = PrivateDict(config["users"])
+        self.projects = PrivateDict()
+        self._pairs = PrivateDict()
+        self.write_enabled = config.get("real_delivery_allowed") is True
+        unique_fields = (set(), set(), set(), set(), set())
+        for repo in config["repos"]:
+            key = registry.identifier(repo["repo_key"])
+            require(key not in self.projects)
+            entry = PrivateDict(
+                path=repo["project_path"],
+                id=repo["gitlab_project_id"],
+                target_branch=registry.branch(repo["target_branch"]),
+                role=repo.get("repo_role", "MODIFIABLE"),
+                bot=repo["bot_user_id"],
+                token_id=repo["delivery_token_id"],
+                observer_bot=repo["observer_bot_id"],
+                observer_id=repo["observer_token_id"],
+            )
+            require(type(entry["id"]) is int and entry["id"] > 0)
+            require(entry["role"] in ("MODIFIABLE", "INTEGRATION_ONLY"))
+            pair = PrivateDict(config["credentials"][key])
+            check_binding(
+                self.users,
+                entry["bot"],
+                entry["token_id"],
+                entry["observer_bot"],
+                entry["observer_id"],
+                pair["delivery"],
+                pair["observer"],
+            )
+            fields = (
+                {entry["id"]},
+                {entry["path"].casefold()},
+                {entry["bot"], entry["observer_bot"]},
+                {entry["token_id"], entry["observer_id"]},
+                {pair["delivery"], pair["observer"]},
+            )
+            for seen, values in zip(unique_fields, fields, strict=True):
+                require(seen.isdisjoint(values))
+                seen.update(values)
+            self.projects[key] = entry
+            self._pairs[key] = pair
+        require(self.projects and self.project != "mall-core")
+        require(set(self.projects) == set(config["credentials"]))
+        self.protection = PrivateDict(
+            project=self.project,
+            org=self.org,
+            origin=self.base,
+            policy=self.policy,
+            projects=self.projects,
+            users=self.users,
+        )
+        self.service = BuiltinGitLabDeliveryService(
+            gitlab_base_url=self.base,
+            transport_policy=self.policy,
+            controlled_http_origin=pin,
+            credential_provider=self.secret,
+            ca_bundle=config.get("ca_bundle"),
+            timeout_seconds=15,
+            projects={k: p["path"] for k, p in self.projects.items()},
+            targets={k: p["target_branch"] for k, p in self.projects.items()},
+            project_ids={k: p["id"] for k, p in self.projects.items()},
+        )
+        self.http = self.service._http
+
+    def check_checkout(self, project, run, data):
+        snap = run.workspace_snapshot
+        require(snap["binding"] == data["registry_binding"] == registry.binding(project))
+        require(set(snap["heads"]) == set(self.projects))
+        require(
+            data["target_branches"] == {k: self.projects[k]["target_branch"] for k in data["keys"]}
+        )
+        require(snap["heads"] == {**data["heads"], **data["integration_heads"]})
+        for key, head in snap["heads"].items():
+            path = mirrors.linked(lab.root(), run.id, key, self.project)
+            target = self.projects[key]["target_branch"]
+            require(lab.git(path, "rev-parse", "refs/heads/" + target) == head)
+        require(lab.matches(run.id, snap["heads"]))
+
+    def matches(self, project):
+        if project.id != self.project or project.org_id != self.org:
+            return False
+        repos = registry.registry(project)
+        if (project.admission or {}).get("transport_policy", registry.HTTPS) != self.policy:
+            raise TransportViolation("PROJECT_BINDING")
+        if repos.keys() != self.projects.keys():
+            return False
+        for k, repo in repos.items():
+            p = self.projects[k]
+            if (
+                repo.remote_origin != self.base
+                or repo.transport != self.policy
+                or repo.project_path != p["path"]
+                or repo.gitlab_project_id != p["id"]
+            ):
+                raise TransportViolation("PROJECT_BINDING")
+            if repo.default_target_branch != p["target_branch"]:
+                self.invalid_target(k)
+            if repo.repo_role != p["role"] or repo.workspace_kind != registry.REAL:
+                return False
+        return True
+
+    def invalid_target(self, key):
+        fail(
+            422,
+            "REPO_TARGET_BRANCH_INVALID",
+            project_id=self.project,
+            repo_key=key,
+            target_branch=self.projects[key]["target_branch"],
+            reason="UNVERIFIED_TARGET",
+        )
+
+    def secret(self, key):
+        return "oauth2", self._pairs[key]["delivery"]
+
+    def project_root(self, key):
+        return f"projects/{self.projects[key]['id']}"
+
+    def get(self, key, path, observer=False):
+        from .gitlab_transition import SELF, token_evidence
+
+        if self.base != self.service._origin or key not in self.projects:
+            raise TransportViolation("PROJECT_BINDING")
+        root = self.project_root(key)
+        project = self.projects[key]
+        if (
+            self.service.projects[key] != project["path"]
+            or self.service.project_ids[key] != project["id"]
+            or self.service.targets[key] != project["target_branch"]
+        ):
+            raise TransportViolation("PROJECT_BINDING")
+        target = root + "/repository/branches/" + quote(project["target_branch"], safe="")
+        rules = root + "/protected_branches?per_page=100"
+        own = root + "/access_tokens/" + str(project["observer_id"])
+        delivery = root + "/access_tokens/" + str(project["token_id"])
+        if observer:
+            routes = {SELF, "user", rules, own, delivery, f"users/{project['bot']}"}
+            routes.update(f"users/{uid}" for uid in self.users.values())
+            routes.update(
+                f"{root}/members/all/{uid}"
+                for uid in (project["bot"], project["observer_bot"], *self.users.values())
+            )
+        else:
+            routes = {SELF, "user", root, target}
+        if path not in routes:
+            raise TransportViolation("PROJECT_PATH")
+        headers = PrivateDict(
+            {"PRIVATE-TOKEN": self._pairs[key]["observer" if observer else "delivery"]}
+        )
+        response = self.service._read(self.base + "/api/v4/" + path, headers=headers)
+        if path == target and response.status_code == 404:
+            self.invalid_target(key)
+        require(response.status_code == 200)
+        data = checked_json(response)
+        if path in (SELF, own, delivery):
+            token_evidence(data, project, observer and path != delivery)
+        elif path not in (rules, target):
+            require(type(data["id"]) is int)
+        return data
+
+    def verify(self, key, user):
         try:
-            return LiveGitLab()
+            return super().verify(key, user)
+        except TransportViolation as exc:
+            exc.detail["details"].update(project_id=self.project, repo_key=key)
+            raise
+        except HTTPException:
+            raise
         except Exception:
-            return None
+            pass
+        raise ValueError("unverified GitLab policy")
+
+    def readable(self, key, user):
+        if user not in self.users or key not in self.projects:
+            return False
+        try:
+            uid = self.users[user]
+            member = self.get(key, self.project_root(key) + f"/members/all/{uid}", True)
+            return (
+                member["id"] == uid
+                and member["state"] == "active"
+                and type(member["access_level"]) is int
+                and member["access_level"] >= 20
+                and not member.get("locked")
+                and member.get("membership_state", "active") == "active"
+                and (
+                    not member.get("expires_at")
+                    or date.fromisoformat(member["expires_at"]) > datetime.now(UTC).date()
+                )
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            return False
+
+    def seed(self, run, key, head):
+        require(key in self.projects)
+
+    def head(self, run, key, branch):
+        return self.service.fetch_branch_head(self.projects[key]["path"], branch, repo_key=key)
+
+    def history_count(self, run, key, expected, actual):
+        if not actual:
+            return 0
+        return len(
+            self.service.commit_history(self.projects[key]["path"], expected, actual, repo_key=key)
+        )
+
+    def request(self, run, row, branch):
+        key = row.repo_key
+        p = self.projects[key]
+        require(p["role"] == "MODIFIABLE" and row.target_branch == p["target_branch"])
+        require(re.fullmatch("orchestrail/" + run + "-[1-9][0-9]*", branch))
+        return RepoDeliveryRequest(
+            row.delivery_id,
+            row.task_id,
+            row.revision_id,
+            key,
+            str(mirrors.linked(lab.root(), run, key, self.project)),
+            self.base + "/" + p["path"] + ".git",
+            p["path"],
+            branch,
+            row.target_branch,
+            row.tested_commit,
+            "Orchestrail " + key,
+            "Tested " + row.tested_commit + " previous " + (row.previous_mr_ref or ""),
+            frozen_target_head=row.target_head,
+        )
+
+    def perform(self, req, kind, previous, *, user):
+        p = self.projects[req.repo_key]
+        require(self.write_enabled and kind in ("PUSH", "MR") and p["role"] == "MODIFIABLE")
+        require(req.target_branch == p["target_branch"] and req.gitlab_project_path == p["path"])
+        require(req.remote_url == self.base + "/" + p["path"] + ".git")
+        match = re.fullmatch(r"orchestrail/([a-f0-9]{32})-[1-9][0-9]*", req.source_branch)
+        require(match and req.source_branch != req.target_branch)
+        path = mirrors.linked(lab.root(), match[1], req.repo_key, self.project)
+        require(str(path) == req.worktree_path and user in self.users)
+        require(self.verify(req.repo_key, user))
+        require(
+            req.frozen_target_head
+            and self.head(match[1], req.repo_key, req.target_branch) == req.frozen_target_head
+        )
+        if kind == "PUSH":
+            return self.service.push_branch(req)
+        return self.service.upsert_mr(req, previous=previous)
+
+
+class ProjectGitLab:
+    """The API and DB session share one immutable project routing table."""
+
+    def __init__(self, configs, demo=None):
+        self.adapters = PrivateDict()
+        self.demo = demo
+        try:
+            for key, config in configs.items():
+                require(key == config["project_id"])
+                self.adapters[key] = GenericGitLabAdapter(config)
+        except HTTPException:
+            self.close()
+            raise
+        except Exception:
+            self.close()
+        else:
+            return
+        raise ValueError("invalid project bindings")
+
+    @property
+    def live(self):
+        # Only the legacy demo engine consults the unscoped flag.
+        return self.demo is not None
+
+    def prepare(self, run, key, user):
+        require(self.demo is not None)
+        return self.demo.prepare(run, key, user)
+
+    def close(self):
+        for adapter in self.adapters.values():
+            adapter.http.close()
+        if self.demo:
+            self.demo.http.close()
+
+
+def for_project(project, git):
+    if isinstance(git, ProjectGitLab):
+        git = git.demo if project.id == "mall-core" else git.adapters.get(project.id)
+    if isinstance(git, GenericGitLabAdapter):
+        return git if git.matches(project) else None
+    return git if project.id == "mall-core" else None
+
+
+def configured(sandbox):
+    if sandbox or os.getenv("ORCHESTRAIL_EXECUTION") != "true":
+        return None
+    try:
+        root = os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR")
+        demo = LiveGitLab() if os.getenv("ORCHESTRAIL_GITLAB_BASE_URL") else None
+        if root:
+            from .gitlab_transition import load_projects
+
+            return ProjectGitLab(load_projects(root), demo)
+        return demo
+    except Exception:
+        return None
 
 
 def enabled(project):
     return (
         project is not None
-        and project.id == "mall-core"
         and isinstance(project.admission, dict)
         and project.admission.get("real_delivery_allowed") is True
     )
 
 
+def mapped(db, project, actor, git):
+    from .gitlab_transition import named_actor
+    from ..persistence.models import UserRow
+
+    if not enabled(project) or not git or actor not in getattr(git, "users", {}):
+        return False
+    if isinstance(git, GenericGitLabAdapter):
+        user = db.get(UserRow, actor)
+        return (
+            git.write_enabled
+            and user is not None
+            and user.org_id == project.org_id
+            and bool(user.oidc_issuer)
+            and named_actor(user.oidc_subject)
+            and named_actor(actor)
+        )
+    return isinstance(git, LiveGitLab) and project.id == "mall-core"
+
+
 def allowed(project, user, git, keys):
     """No cached authority. Evaluate only the logged-in human and the bound repositories."""
-    if not enabled(project) or not isinstance(git, LiveGitLab) or not keys:
+    if not enabled(project) or not keys:
         return False
     try:
+        git = for_project(project, git)
+        if isinstance(git, GenericGitLabAdapter):
+            if not git.write_enabled or not set(keys) <= {
+                k for k, r in registry.registry(project).items() if r.modifiable
+            }:
+                return False
+            keys = git.projects
+        elif not isinstance(git, LiveGitLab):
+            return False
         return all(git.verify(key, user) is True for key in sorted(keys))
+    except HTTPException:
+        raise
     except Exception:
         return False
 
@@ -411,22 +831,72 @@ def allowed(project, user, git, keys):
 def require_delivery(w, keys, *, submitting=False):
     from ..api.local_gitlab import LocalGitLab
 
-    git = w.request.app.state.pilot if hasattr(w, "request") else w.db.info.get("pilot")
-    # The isolated bare-repository fixture cannot address HTTPS remotes. Legacy
-    # offline tests may also plan an inert REAL revision without a transport.
+    backend = w.request.app.state.pilot if hasattr(w, "request") else w.db.info.get("pilot")
+    git = for_project(w.project, backend)
     admission = w.project.admission or {}
     if (
-        isinstance(admission, dict)
+        w.project.id == "mall-core"
+        and isinstance(admission, dict)
         and "real_delivery_allowed" not in admission
         and (
             type(git) is LocalGitLab or (submitting and git is None and w.request.app.state.sandbox)
         )
     ):
         return
-    if git is not w.db.info.get("pilot") or not allowed(w.project, w.actor["id"], git, keys):
+    if (
+        backend is not w.db.info.get("pilot")
+        or not mapped(w.db, w.project, w.actor["id"], git)
+        or not allowed(w.project, w.actor["id"], git, keys)
+    ):
         fail(
             422,
             "REAL_DELIVERY_NOT_ENABLED",
             project_id=w.project.id,
             missing_items=["gitlab_policy" if enabled(w.project) else "real_delivery_allowed"],
         )
+
+
+def stage_plan(db, task, project, run, revision):
+    """Only the control plane opens the private transport, before handing off PLAN."""
+    from ..delivery.builtin_gitlab import DeliverySafetyError, reject_proxy
+
+    reject_proxy()
+    backend = db.info.get("pilot")
+    git = for_project(project, backend)
+    if run.workspace_snapshot.get("binding") != registry.binding(project):
+        fail(409, "APPROVAL_BINDING_INVALIDATED")
+    if not isinstance(git, GenericGitLabAdapter):
+        if isinstance(backend, ProjectGitLab) or os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR"):
+            raise TransportViolation("PROJECT_BINDING")
+        return
+    actor = task.owner_user_id
+    if actor not in git.users or (
+        revision.delivery_mode == "REAL" and not mapped(db, project, actor, git)
+    ):
+        fail(422, "REAL_DELIVERY_NOT_ENABLED", missing_items=["gitlab_policy"])
+    for key in git.projects:
+        try:
+            git.verify(key, actor)
+        except ValueError:
+            fail(
+                503,
+                "REAL_REPO_MIRROR_UNAVAILABLE",
+                project_id=project.id,
+                repo_key=key,
+                node_id=run.node_id,
+                reason="UNVERIFIED_POLICY",
+            )
+    for key in git.projects:
+        try:
+            mirrors.prepare(lab.root(), project, run.id, key, fetch_branch=git.service.fetch_branch)
+        except TransportViolation:
+            raise
+        except DeliverySafetyError:
+            fail(
+                503,
+                "REAL_REPO_MIRROR_UNAVAILABLE",
+                project_id=project.id,
+                repo_key=key,
+                node_id=run.node_id,
+                reason="CHECKOUT",
+            )

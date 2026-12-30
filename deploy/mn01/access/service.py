@@ -89,6 +89,80 @@ def project(db, uid, subject, issuer):
     db.add(ProjectRoleRow(user_id=uid, project_id="mall-core", role="DEVELOPER"))
 
 
+def load_business_projects(db, root):
+    """Provision registered OIDC accounts only. No bot material enters the database."""
+    from orchestrail_v2.infra.gitlab import ProjectGitLab
+    from orchestrail_v2.infra.gitlab_transition import named_actor
+    from orchestrail_v2.persistence.models import ProjectRow, ProjectRoleRow, UserRow
+    from orchestrail_v2.runner.profile import profile
+    from orchestrail_v2.workspace import registry
+
+    configs = injection.projects(root)
+    bindings = ProjectGitLab(configs)
+    try:
+        with db.begin_nested():
+            for key, config in configs.items():
+                git = bindings.adapters[key]
+                admission = dict(config["admission"])
+                injection.require(set(admission) <= {
+                    "preview_mode", "command_profile", "read_allowed", "write",
+                    "deliver", "accept", "preview", "report",
+                })
+                admission["transport_policy"] = git.policy
+                if git.policy == registry.HTTP:
+                    admission["controlled_http_origin"] = git.base
+                record = ProjectRow(
+                    id=key, org_id=git.org, name=config["name"],
+                    policy_version=registry.identifier(config["policy_version"]),
+                    repos_json="[]", checks_json="[]", admission=admission,
+                )
+                record.register_repositories([
+                    dict(
+                        repo_key=r["repo_key"], display_name=r.get("display_name", r["repo_key"]),
+                        remote_origin=git.base, project_path=r["project_path"],
+                        gitlab_project_id=r["gitlab_project_id"],
+                        default_target_branch=r["target_branch"], node_selector=r["node_selector"],
+                        repo_role=r.get("repo_role", "MODIFIABLE"), workspace_kind=registry.REAL,
+                        baseline=r.get("baseline"),
+                    )
+                    for r in config["repos"]
+                ])
+                injection.require(git.matches(record) and profile(record))
+                for action in ("write", "deliver", "accept"):
+                    rights = admission.get(action, {})
+                    injection.require(rights.keys() <= git.users.keys())
+                    for keys in rights.values():
+                        injection.require(isinstance(keys, list) and all(
+                            record.repositories[k].modifiable for k in keys
+                        ))
+                # New registrations always start disabled. Changing the private
+                # config alone cannot enable a write in the control plane.
+                db.add(record)
+                db.flush()
+                for actor in git.users:
+                    user = db.get(UserRow, actor)
+                    injection.require(
+                        user and user.org_id == git.org and user.oidc_issuer
+                        and named_actor(user.oidc_subject)
+                    )
+                    db.add(ProjectRoleRow(user_id=actor, project_id=key, role="DEVELOPER"))
+                db.flush()
+        return
+    except Exception:
+        pass
+    finally:
+        bindings.close()
+    raise ValueError("business project registration failed")
+
+
+def business_project_settings(root):
+    """Supply the API process with a directory reference, never credentials."""
+    from orchestrail_v2.diagnostics import PrivateDict
+
+    injection.projects(root)
+    return PrivateDict(ORCHESTRAIL_GITLAB_PROJECTS_DIR=str(root / "private/infra/projects"))
+
+
 def provision():
     import psycopg
     from sqlalchemy import create_engine, text

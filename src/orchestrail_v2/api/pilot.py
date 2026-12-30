@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import httpx
 from sqlalchemy import select
 from orchestrail_v2.persistence import models as m
+from ..workspace import registry
 from . import engine as e, inputs as i
 from .control import as_utc, expired, fingerprint, state, todo, uid
 from .errors import fail
@@ -16,8 +17,11 @@ def iso(stamp):
 
 
 def remote(w):
-    git = w.request.app.state.pilot if hasattr(w, "request") else w.db.info.get("pilot")
-    if not git or w.project.id != "mall-core":
+    from ..infra.gitlab import for_project
+
+    backend = w.request.app.state.pilot if hasattr(w, "request") else w.db.info.get("pilot")
+    git = for_project(w.project, backend)
+    if not git:
         fail(
             422,
             "REAL_DELIVERY_NOT_ENABLED",
@@ -36,15 +40,24 @@ def remote(w):
 
 
 def missing(p, t, keys, git):
+    from ..infra.gitlab import for_project
+
+    git = for_project(p, git)
     admission = p.admission or {}
     items = [
         k
         for k in keys
-        if k not in e.rights(p, t, "accept")
+        if not git
+        or k not in e.rights(p, t, "accept")
         or (t.owner_user_id, k, "read") in git.denied
         or (getattr(git, "live", False) and not git.readable(k, t.owner_user_id))
     ]
-    return items + [k for k in ("preview", "report") if admission.get(k, True) is not True]
+    required = (
+        ("report",)
+        if registry.real(p) and registry.preview_mode(p) == registry.HEADLESS
+        else ("preview", "report")
+    )
+    return items + [k for k in required if admission.get(k, True) is not True]
 
 
 def require_access(w, keys):
@@ -117,7 +130,7 @@ def prepare(w, r, x, issue):
     previous = (
         w.db.get(m.DeliveryRow, x.data["prior_delivery"]) if x.data.get("prior_delivery") else None
     )
-    if previous and "drill_target" in x.data:
+    if previous and ("drill_target" in x.data or x.data.get("real_git")):
         from .ledger import check_scope
 
         check_scope(w.db, git, previous)
@@ -309,7 +322,7 @@ def resolve_pilot(w, r, d, b):
             mode="REAL",
             binding_hash=d.binding_hash,
             status="APPROVED_PENDING_EXEC",
-            context=dict(plan=plan, base=data["base"]),
+            context=dict(plan=plan, base=data["base"], project_id=w.project.id),
         )
         if x.phase == "DELIVERING":
             from .ledger import unlocked
