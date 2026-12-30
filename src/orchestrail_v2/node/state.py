@@ -9,11 +9,14 @@ from . import registry as reg
 COMMANDS = ("NODE_REOPEN", "PLAN", "DEVELOP", "STEPS_CONFIRM", "STEPS_CANCEL")
 
 
-def error(code, **details):
+def error(code, *, retryable=None, **details):
+    lost = code == "EGO_LITE_USER_TAKEOVER" and (
+        retryable is False or details.get("reason") in ("HANDLE_LOST", "HANDLE_EXPIRED")
+    )
     return dict(
         code=code,
-        message=MESSAGES[code],
-        retryable=code != "BROWSER_RUNNER_NOT_ALLOWED",
+        message="请保留现场并联系维护者" if lost else MESSAGES[code],
+        retryable=not lost and BLOCKS[code] != 422,
         counts_against_fix_limit=False,
         occurred_at=m.utcnow().isoformat(),
         **details,
@@ -29,6 +32,8 @@ def raise_block(block):
             "last_heartbeat_at",
             "safe_stop_available",
         ),
+        "REAL_REPO_MIRROR_UNAVAILABLE": ("node_id", "project_id", "repo_key", "reason"),
+        "REPO_TARGET_BRANCH_INVALID": ("project_id", "repo_key", "reason"),
         "TEMPORAL_DISPATCH_FAILED": ("command_key", "task_queue", "outbox_status"),
         "EGO_LITE_UNAVAILABLE": ("runner_mode", "reason", "mcp_fallback_hint"),
         "EGO_LITE_PROFILE_LOCKED": ("profile_policy", "locked_by_hint"),
@@ -42,6 +47,8 @@ def raise_block(block):
     fail(
         BLOCKS[code],
         code,
+        message=block["message"],
+        retryable=block["retryable"],
         **{key: block[key] for key in fields.get(code, ()) if key in block},
     )
 
@@ -75,6 +82,8 @@ def projection(db, t, run, result, owner, raise_on_block):
     n = db.get(m.Node, run.node_id) if run.node_id != "CONTROL_ONLY" else None
     if n and n.org_id not in (None, t.org_id):
         n = None
+    if run.workspace_snapshot:
+        result.pop("workspaces", None)
     node_error = run.last_node_error
     if run.node_id != "CONTROL_ONLY" and reg.status(n) == "OFFLINE":
         node_error = error(
@@ -82,6 +91,18 @@ def projection(db, t, run, result, owner, raise_on_block):
         )
     if owner and raise_on_block and (node_error or run.last_browser_error):
         raise_block(node_error or run.last_browser_error)
+    if owner and raise_on_block and t.stage_label == "ENV_INTERRUPTED":
+        execution = db.get(m.Execution, run.id)
+        reports = execution.data["reports"] if execution else []
+        steps = reports[-1].get("command_steps") if reports else None
+        if steps and steps[-1]["status"] in {"ENV_COMMAND_ERROR", "COMMAND_TIMEOUT", "COMMAND_NOT_ALLOWED"}:
+            step = steps[-1]
+            code = step["status"]
+            details = dict(repo_key=step["repo_key"], slot=step["slot"], reason=code,
+                           exit_code=step["exit_code"], log_artifact_id=step["log_artifact_id"])
+            if code == "COMMAND_TIMEOUT":
+                details["timeout_seconds"] = execution.data["last_timeout"]
+            fail(BLOCKS[code], code, **details)
     cmd = m.OutboxRow
     outstanding = db.scalar(
         select(cmd).where(
@@ -110,6 +131,8 @@ def projection(db, t, run, result, owner, raise_on_block):
         last_node_error=node_error,
         last_browser_error=run.last_browser_error,
     )
+    if run.last_browser_error and not run.last_browser_error.get("retryable", True):
+        result["available_actions"] = ["CANCEL"] if owner else []
     if run.status == "STOP_UNKNOWN":
         result.update(phase=run.status, available_actions=[])
     if n:

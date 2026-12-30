@@ -28,6 +28,8 @@ from orchestrail_v2.persistence.seed import seed_v2_1_demo_data
 from ..ai import ledger, port
 from ..infra.database import database_url as parse_database_url
 from ..infra.database import engine_for
+from ..workspace import registry as projects
+from ..runner.profile import summary as command_summary
 from ..node import registry
 from ..node import routes as node_routes
 from . import governance, plans, views
@@ -171,6 +173,8 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     @app.get("/v2/health")
     def health(db: DB) -> s.Health:
         return dict(
+            default_project_id=None,
+            workspace_scope_summary="登录后仅显示本人所属项目，默认模拟交付。",
             status="ok", ai_executor_mode=port.mode(), **registry.health(db, app.state.execution),
             **app.state.auth_policy,
             milestone="V2-3",
@@ -343,6 +347,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
                 ArtifactRow.org_id == actor["org_id"],
                 ArtifactRow.task_id == task_id,
                 ArtifactRow.revision_id == selected,
+                ArtifactRow.kind != "COMMAND_LOG",
             )
             .order_by(ArtifactRow.id)
         )
@@ -463,6 +468,22 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             ),
         )
 
+    @app.get("/v2/projects", responses={
+        **read, 200: {"headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}},
+    })
+    def project_list(actor: Actor, db: DB) -> s.Projects:
+        visible = select(ProjectRoleRow.project_id).where(ProjectRoleRow.user_id == actor["id"])
+        rows = db.scalars(select(ProjectRow).where(
+            ProjectRow.org_id == actor["org_id"], ProjectRow.id.in_(visible)
+        ).order_by(ProjectRow.id))
+        items = [
+            dict(project_id=p.id, name=p.name, policy_version=p.policy_version,
+                 readiness_status=p.readiness_status, repo_count=len(projects.registry(p)),
+                 real_delivery_allowed=delivery_enabled(p), **projects.settings(p))
+            for p in rows
+        ]
+        return dict(actor=actor, items=items, default_project_id=items[0]["project_id"] if items else None)
+
     @app.get("/v2/projects/{project_id}/readiness", responses=read)
     def readiness(project_id: str, actor: Actor, db: DB) -> s.Readiness:
         p = db.get(ProjectRow, project_id)
@@ -475,7 +496,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             project_id=p.id, **registry.readiness(db, p, sandbox),
             real_delivery_allowed=delivery_enabled(p),
             blocking_reasons=[] if p.readiness_status == "READY" else [p.readiness_status],
-            repositories=json.loads(p.repos_json),
+            repositories=[r.wire() for r in projects.registry(p).values()],
+            command_profile_summary=command_summary(p),
+            **projects.settings(p),
             checks=governance.checks(p),
             emergency_halts=halts(db, p),
         )

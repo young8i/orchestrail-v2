@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
+type NodeOsFamily = Literal["darwin", "linux", "windows"]
 BrowserRunnerMode = Literal["playwright_chromium", "ego_lite", "deterministic_stub"]
 BrowserProfilePolicy = Literal["ISOLATED_EPHEMERAL", "NAMED_TEST_PROFILE"]
 ExecutionNodeStatus = Literal["ONLINE", "DRAINING", "OFFLINE"]
@@ -19,7 +20,12 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Register(Input):
+class ProjectSupport(Input):
+    os_family: NodeOsFamily | None = None
+    supported_projects: list[NodeId] | None = None
+
+
+class Register(ProjectSupport):
     node_id: NodeId
     deployment_mode: NodeDeploymentMode
     temporal_task_queue: str
@@ -30,7 +36,7 @@ class Register(Input):
     preview_proxy_endpoint: str | None = None
 
 
-class Heartbeat(Input):
+class Heartbeat(ProjectSupport):
     active_runs: Slots
     docker_ready: StrictBool
     browser_runners: list[BrowserRunnerMode]

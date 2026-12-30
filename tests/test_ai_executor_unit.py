@@ -34,6 +34,7 @@ def test_compatibility():
         "/v2/internal/nodes/register", "/v2/internal/nodes/heartbeat",
         "/v2/internal/nodes/{node_id}/heartbeat", "/v2/admin/execution-nodes",
         "/v2/admin/execution-nodes/{node_id}/drain",
+        "/v2/projects", "/v2/tasks/{task_id}/command-logs/{artifact_id}",
     }
     for name, schema in old["components"]["schemas"].items():
         now = current["components"]["schemas"][name]

@@ -39,6 +39,21 @@ def runners(body, caps):
     return sorted(set(body.browser_runners))
 
 
+def update_support(db, row, body, *, register=False):
+    with db.no_autoflush:
+        catalog = reg.supported(db, row.id, row.org_id)
+    if register:
+        dynamic = {key for keys in catalog.values() for key in keys}
+        if not set(body.capabilities) <= reg.CAPABILITIES | dynamic:
+            fail(403, "ROLE_FORBIDDEN")
+    if body.supported_projects is not None:
+        if not set(body.supported_projects) <= catalog.keys():
+            fail(403, "ROLE_FORBIDDEN")
+        row.supported_projects = sorted(set(body.supported_projects))
+    if body.os_family:
+        row.os_family = body.os_family
+
+
 @router.post("/internal/nodes/register")
 def register(request: Request, body: w.Register, actor: Node) -> w.Registration:
     node, spec = actor
@@ -46,7 +61,6 @@ def register(request: Request, body: w.Register, actor: Node) -> w.Registration:
         node != body.node_id
         or body.preview_proxy_endpoint != spec.get("endpoint")
         or body.temporal_task_queue != reg.queue(node)
-        or not set(body.capabilities) <= reg.CAPABILITIES
     ):
         fail(403, "ROLE_FORBIDDEN")
     with request.app.state.session_factory.begin() as db:
@@ -71,6 +85,7 @@ def register(request: Request, body: w.Register, actor: Node) -> w.Registration:
             fail(403, "ROLE_FORBIDDEN")
         elif body.max_concurrency < reg.used(db, row):
             fail(409, "ACTIVE_RUN_CONFLICT")
+        update_support(db, row, body, register=True)
         row.heartbeat = m.utcnow()
         row.deployment_mode = body.deployment_mode
         row.temporal_task_queue = body.temporal_task_queue
@@ -109,6 +124,7 @@ def beat(
         row.heartbeat = m.utcnow()
         row.docker_ready = body.docker_ready
         row.browser_runners = runners(body, row.capabilities)
+        update_support(db, row, body)
         row.active_runs = body.active_runs
         row.status = reg.status(row)
         stopped = []

@@ -10,6 +10,7 @@ def exercise(params):
         + ";\n"
         + r"""
 const entry = (await listTaskSpaces()).find(t => t.name === p.name);
+if (!entry && (p.resume || p.continuation) && p.managed) throw Error('OT:LOST');
 if ((entry && !p.reconnect) || (!entry && p.resume) ||
     (entry && (entry.ownership === 'user' ||
       (entry.profileId !== undefined && entry.profileId !== p.profileId)))) {
@@ -35,14 +36,31 @@ const own = tabs.find(t => t.label === 'p1');
 if (!own || !own.openedBy || own.openedBy === 'unknown') throw Error('OT:UNSAFE');
 const page = task.page('p1');
 if (page.openedBy === 'unknown') throw Error('OT:UNSAFE');
-if (!entry) await page.goto(p.url);
+if (p.managed) {
+    // Refuse to navigate unless the isolated context can enforce the network boundary.
+    if (!page.context) throw Error('OT:UNSAFE');
+    const ctx = page.context();
+    if (!ctx.route || !ctx.routeWebSocket) throw Error('OT:UNSAFE');
+    const origin = new URL(p.url).origin;
+    await ctx.route('**/*', route => {
+        const req = route.request(), url = new URL(req.url());
+        if (req.method() !== 'GET' || url.origin !== origin || url.username || url.password ||
+            url.search || url.hash || (req.isNavigationRequest() && req.url() !== p.url))
+            return route.abort();
+        return route.continue({headers:{accept:'*/*'}});
+    });
+    await ctx.routeWebSocket('**/*', ws => ws.close());
+}
+if (!entry || p.continuation) await page.goto(p.url);
 if ((await page.url()) !== p.url) throw Error('OT:UNSAFE');
-const state = await page.evaluate(() => {
+const state = await page.evaluate(config => {
     if (document.querySelector('input[type=password],input[autocomplete=one-time-code],input[name*=captcha i],[data-manual-step]') ||
         /登录|验证码|人工验证|手动确认|双重验证|captcha|sign[ -]?in|log[ -]?in|verify your identity|manual step|two.factor|one.time code/i.test(document.body.innerText))
         return 'manual';
+    if (config?.managed)
+        return document.body.innerText.includes(config.expected) ? 'pass' : 'mismatch';
     return document.querySelector('output')?.textContent === 'paid' ? 'paid' : 'mismatch';
-});
+}, p.managed ? {managed:true,expected:p.expected} : undefined);
 if (state === 'manual') {
     await task.handOff();
     console.log('OT:HANDOFF');
@@ -51,8 +69,8 @@ if (state === 'manual') {
     await page.evaluate(value => {
         const title = document.createElement('h1');
         const output = document.createElement('output');
-        title.textContent = 'Order';
-        output.textContent = value === 'paid' ? 'paid' : 'mismatch';
+        title.textContent = value === 'paid' ? 'Order' : 'Preview';
+        output.textContent = value === 'paid' ? 'paid' : value === 'pass' ? 'pass' : 'mismatch';
         const body = document.createElement('body');
         body.append(title, output);
         document.documentElement.replaceChildren(body);

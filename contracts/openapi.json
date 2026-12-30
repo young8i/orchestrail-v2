@@ -334,6 +334,17 @@
             "title": "Repo Key",
             "type": "string"
           },
+          "target_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Branch"
+          },
           "tested_commit": {
             "title": "Tested Commit",
             "type": "string"
@@ -1355,6 +1366,265 @@
         "title": "Closure",
         "type": "object"
       },
+      "CommandLogView": {
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "round_no": {
+            "title": "Round No",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sanitization_status": {
+            "const": "CLEAN",
+            "title": "Sanitization Status",
+            "type": "string"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/CommandSlot"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tested_commits_hash": {
+            "title": "Tested Commits Hash",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "task_id",
+          "run_id",
+          "round_no",
+          "repo_key",
+          "slot",
+          "tested_commits_hash",
+          "exit_code",
+          "duration_ms",
+          "sanitization_status",
+          "truncated",
+          "content"
+        ],
+        "title": "CommandLogView",
+        "type": "object"
+      },
+      "CommandProfileSummary": {
+        "properties": {
+          "config_source": {
+            "const": "CONTROL_PLANE_ALLOWLIST",
+            "title": "Config Source",
+            "type": "string"
+          },
+          "preview_mode": {
+            "$ref": "#/components/schemas/PreviewMode"
+          },
+          "profile_version": {
+            "title": "Profile Version",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CommandSummary"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile_version",
+          "config_source",
+          "preview_mode",
+          "steps"
+        ],
+        "title": "CommandProfileSummary",
+        "type": "object"
+      },
+      "CommandSlot": {
+        "enum": [
+          "install",
+          "build",
+          "lint",
+          "unit_test",
+          "preview_start",
+          "preview_healthcheck"
+        ],
+        "type": "string"
+      },
+      "CommandStepResult": {
+        "properties": {
+          "counts_against_fix_limit": {
+            "const": false,
+            "title": "Counts Against Fix Limit",
+            "type": "boolean"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "failure_category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ENV_INTERRUPTED",
+                  "FUNCTIONAL_FAILURE",
+                  "EVIDENCE_INCOMPLETE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "log_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Artifact Id"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "sanitization_status": {
+            "enum": [
+              "CLEAN",
+              "QUARANTINED"
+            ],
+            "title": "Sanitization Status",
+            "type": "string"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/CommandSlot"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CommandStepStatus"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "step_id",
+          "repo_key",
+          "slot",
+          "status",
+          "exit_code",
+          "duration_ms",
+          "failure_category",
+          "counts_against_fix_limit",
+          "sanitization_status",
+          "log_artifact_id",
+          "truncated",
+          "summary"
+        ],
+        "title": "CommandStepResult",
+        "type": "object"
+      },
+      "CommandStepStatus": {
+        "enum": [
+          "PASS",
+          "ENV_COMMAND_ERROR",
+          "COMMAND_TIMEOUT",
+          "COMMAND_NOT_ALLOWED",
+          "BUILD_COMPILE_FAILURE",
+          "TEST_ASSERTION_FAILURE",
+          "LINT_FAILURE",
+          "QUARANTINED"
+        ],
+        "type": "string"
+      },
+      "CommandSummary": {
+        "properties": {
+          "display_command": {
+            "title": "Display Command",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/CommandSlot"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "repo_key",
+          "slot",
+          "display_command",
+          "timeout_seconds",
+          "required"
+        ],
+        "title": "CommandSummary",
+        "type": "object"
+      },
       "Confirm": {
         "additionalProperties": false,
         "properties": {
@@ -1606,6 +1876,23 @@
               }
             ],
             "title": "Split Reason"
+          },
+          "target_repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Repo Keys"
           },
           "task_type": {
             "anyOf": [
@@ -2103,6 +2390,17 @@
             ],
             "title": "Executor Mode"
           },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
           "expected_fence_token": {
             "anyOf": [
               {
@@ -2191,6 +2489,17 @@
             ],
             "title": "Locked By Hint"
           },
+          "log_artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Artifact Id"
+          },
           "login_url": {
             "anyOf": [
               {
@@ -2264,6 +2573,17 @@
             ],
             "title": "Outbox Status"
           },
+          "policy_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Reason"
+          },
           "profile_policy": {
             "anyOf": [
               {
@@ -2274,6 +2594,17 @@
               }
             ],
             "title": "Profile Policy"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "projected_next_usd": {
             "anyOf": [
@@ -2296,6 +2627,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "repo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Key"
           },
           "requested_runner": {
             "anyOf": [
@@ -2396,6 +2738,17 @@
             ],
             "title": "Scope Type"
           },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot"
+          },
           "soft_limit": {
             "anyOf": [
               {
@@ -2418,6 +2771,17 @@
             ],
             "title": "Spent Usd"
           },
+          "target_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Branch"
+          },
           "task_queue": {
             "anyOf": [
               {
@@ -2439,6 +2803,17 @@
               }
             ],
             "title": "Task Space Name"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
           },
           "trigger_stage": {
             "anyOf": [
@@ -2512,6 +2887,23 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "target_repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Repo Keys"
           },
           "task_id": {
             "title": "Task Id",
@@ -2734,6 +3126,9 @@
               "EXECUTION_NODE_OFFLINE",
               "TEMPORAL_DISPATCH_FAILED",
               "EGO_LITE_UNAVAILABLE",
+              "COMMAND_TIMEOUT",
+              "ENV_COMMAND_ERROR",
+              "REAL_REPO_MIRROR_UNAVAILABLE",
               "STALE_STATE_VERSION",
               "STALE_TODO_VERSION",
               "IDEMPOTENCY_PAYLOAD_MISMATCH",
@@ -2766,6 +3161,10 @@
               "AI_OUTPUT_SCHEMA_INVALID",
               "AI_BUDGET_HARD_LIMIT_EXCEEDED",
               "BROWSER_RUNNER_NOT_ALLOWED",
+              "COMMAND_NOT_ALLOWED",
+              "COMMAND_PROFILE_MISSING",
+              "GITLAB_HTTP_POLICY_VIOLATION",
+              "REPO_TARGET_BRANCH_INVALID",
               "SOFT_BUDGET_APPROVAL_REQUIRED",
               "INTERNAL_ERROR"
             ],
@@ -3025,6 +3424,16 @@
             "title": "Node Id",
             "type": "string"
           },
+          "os_family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeOsFamily"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "ONLINE",
@@ -3033,6 +3442,20 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "supported_projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Projects"
           },
           "temporal_task_queue": {
             "title": "Temporal Task Queue",
@@ -3540,6 +3963,13 @@
         "title": "Expected",
         "type": "object"
       },
+      "GitTransportPolicy": {
+        "enum": [
+          "HTTPS_STRICT",
+          "CONTROLLED_INTRANET_HTTP"
+        ],
+        "type": "string"
+      },
       "Governed": {
         "properties": {
           "operation_id": {
@@ -3793,6 +4223,17 @@
             "title": "Default Delivery Mode",
             "type": "string"
           },
+          "default_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Project Id"
+          },
           "dispatch_mode": {
             "default": "LOCAL_TICK",
             "enum": [
@@ -3839,6 +4280,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "workspace_scope_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Scope Summary"
           }
         },
         "required": [
@@ -3888,6 +4340,31 @@
           "docker_ready": {
             "title": "Docker Ready",
             "type": "boolean"
+          },
+          "os_family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeOsFamily"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supported_projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Projects"
           }
         },
         "required": [
@@ -4909,6 +5386,31 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
             "title": "Node Id",
             "type": "string"
+          },
+          "os_family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeOsFamily"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supported_projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Projects"
           }
         },
         "required": [
@@ -4920,6 +5422,14 @@
         ],
         "title": "NodeHeartbeat",
         "type": "object"
+      },
+      "NodeOsFamily": {
+        "enum": [
+          "darwin",
+          "linux",
+          "windows"
+        ],
+        "type": "string"
       },
       "Objection": {
         "additionalProperties": false,
@@ -5345,6 +5855,23 @@
               }
             ],
             "title": "Split Reason"
+          },
+          "target_repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Repo Keys"
           },
           "task_type": {
             "anyOf": [
@@ -5902,6 +6429,13 @@
         "title": "PreviewLease",
         "type": "object"
       },
+      "PreviewMode": {
+        "enum": [
+          "MANAGED_PREVIEW",
+          "HEADLESS_CHECKS_ONLY"
+        ],
+        "type": "string"
+      },
       "ProjectRepo": {
         "properties": {
           "baseline": {
@@ -5915,13 +6449,56 @@
             ],
             "title": "Baseline"
           },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
           "node": {
             "title": "Node",
             "type": "string"
           },
+          "project_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Path"
+          },
+          "remote_origin_redacted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Origin Redacted"
+          },
           "repo_key": {
             "title": "Repo Key",
             "type": "string"
+          },
+          "repo_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "title": "Status",
@@ -5930,6 +6507,26 @@
           "target_branch": {
             "title": "Target Branch",
             "type": "string"
+          },
+          "transport_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitTransportPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5939,6 +6536,96 @@
           "status"
         ],
         "title": "ProjectRepo",
+        "type": "object"
+      },
+      "ProjectSummary": {
+        "properties": {
+          "default_delivery_mode": {
+            "default": "SIMULATION",
+            "enum": [
+              "SIMULATION",
+              "REAL"
+            ],
+            "title": "Default Delivery Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "preview_mode": {
+            "$ref": "#/components/schemas/PreviewMode"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "readiness_status": {
+            "title": "Readiness Status",
+            "type": "string"
+          },
+          "real_delivery_allowed": {
+            "default": false,
+            "title": "Real Delivery Allowed",
+            "type": "boolean"
+          },
+          "repo_count": {
+            "title": "Repo Count",
+            "type": "integer"
+          },
+          "repo_topology": {
+            "$ref": "#/components/schemas/RepoTopology"
+          },
+          "transport_policy": {
+            "$ref": "#/components/schemas/GitTransportPolicy"
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "readiness_status",
+          "repo_topology",
+          "repo_count",
+          "preview_mode",
+          "transport_policy",
+          "policy_version"
+        ],
+        "title": "ProjectSummary",
+        "type": "object"
+      },
+      "Projects": {
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/User"
+          },
+          "default_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Project Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actor",
+          "items"
+        ],
+        "title": "Projects",
         "type": "object"
       },
       "QuarantineDetail": {
@@ -6059,6 +6746,16 @@
             "title": "Checks",
             "type": "array"
           },
+          "command_profile_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommandProfileSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "default_browser_runner": {
             "default": "playwright_chromium",
             "enum": [
@@ -6117,6 +6814,16 @@
             "title": "Policy Version",
             "type": "string"
           },
+          "preview_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
@@ -6130,12 +6837,32 @@
             "title": "Real Delivery Allowed",
             "type": "boolean"
           },
+          "repo_topology": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoTopology"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "repositories": {
             "items": {
               "$ref": "#/components/schemas/ProjectRepo"
             },
             "title": "Repositories",
             "type": "array"
+          },
+          "transport_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitTransportPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6345,6 +7072,16 @@
             "title": "Node Id",
             "type": "string"
           },
+          "os_family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeOsFamily"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preview_proxy_endpoint": {
             "anyOf": [
               {
@@ -6355,6 +7092,21 @@
               }
             ],
             "title": "Preview Proxy Endpoint"
+          },
+          "supported_projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Projects"
           },
           "temporal_task_queue": {
             "title": "Temporal Task Queue",
@@ -6897,6 +7649,20 @@
         ],
         "title": "RepoResult",
         "type": "object"
+      },
+      "RepoRole": {
+        "enum": [
+          "MODIFIABLE",
+          "INTEGRATION_ONLY"
+        ],
+        "type": "string"
+      },
+      "RepoTopology": {
+        "enum": [
+          "SINGLE_REPO",
+          "MULTI_REPO"
+        ],
+        "type": "string"
       },
       "Reports": {
         "properties": {
@@ -7656,6 +8422,23 @@
             ],
             "title": "Split Reason"
           },
+          "target_repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Repo Keys"
+          },
           "task_type": {
             "anyOf": [
               {
@@ -7716,6 +8499,20 @@
               }
             ]
           },
+          "command_steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CommandStepResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Steps"
+          },
           "counts_against_fix_limit": {
             "title": "Counts Against Fix Limit",
             "type": "boolean"
@@ -7759,6 +8556,16 @@
             ],
             "title": "Outcome Category",
             "type": "string"
+          },
+          "preview_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "round_no": {
             "title": "Round No",
@@ -8440,6 +9247,23 @@
             "title": "State Version",
             "type": "integer"
           },
+          "target_repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Repo Keys"
+          },
           "task_id": {
             "title": "Task Id",
             "type": "string"
@@ -8802,6 +9626,23 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "target_repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Repo Keys"
           }
         },
         "required": [
@@ -9634,6 +10475,10 @@
           "overdue_status": {
             "$ref": "#/components/schemas/Overdue"
           },
+          "preview_mode": {
+            "$ref": "#/components/schemas/PreviewMode",
+            "default": "MANAGED_PREVIEW"
+          },
           "preview_service": {
             "$ref": "#/components/schemas/Preview"
           },
@@ -9704,6 +10549,13 @@
         ],
         "title": "Workspace",
         "type": "object"
+      },
+      "WorkspaceKind": {
+        "enum": [
+          "REAL_GIT",
+          "SANDBOX_TEMPLATE"
+        ],
+        "type": "string"
       },
       "orchestrail_v2__api__schemas__Repository": {
         "properties": {
@@ -10200,7 +11052,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -10321,7 +11173,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -10438,7 +11290,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -10674,7 +11526,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -10794,7 +11646,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -10914,7 +11766,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -11010,7 +11862,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -11140,7 +11992,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -11170,7 +12022,7 @@
                 }
               }
             },
-            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE"
           }
         },
         "security": [
@@ -11306,7 +12158,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -11407,7 +12259,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -11479,7 +12331,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -11585,7 +12437,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -11699,7 +12551,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -11819,7 +12671,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -11915,7 +12767,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -12047,7 +12899,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -12169,7 +13021,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -12298,7 +13150,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -12437,7 +13289,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -12587,7 +13439,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -12619,6 +13471,90 @@
           }
         ],
         "summary": "Operation"
+      }
+    },
+    "/v2/projects": {
+      "get": {
+        "operationId": "project_list_v2_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projects"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Project List"
       }
     },
     "/v2/projects/{project_id}/policy-packs": {
@@ -12719,7 +13655,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -12816,7 +13752,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -12906,7 +13842,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -13059,7 +13995,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -13191,7 +14127,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -13350,7 +14286,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -13458,7 +14394,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -13571,7 +14507,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -13691,7 +14627,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -13823,7 +14759,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -13933,7 +14869,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14065,7 +15001,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14097,6 +15033,160 @@
           }
         ],
         "summary": "Resume"
+      }
+    },
+    "/v2/tasks/{task_id}/command-logs/{artifact_id}": {
+      "get": {
+        "operationId": "command_log_v2_tasks__task_id__command_logs__artifact_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]+$",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandLogView"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "const": "inline",
+                  "type": "string"
+                }
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; frame-ancestors 'none'; sandbox",
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff",
+                  "type": "string"
+                }
+              },
+              "X-Download-Options": {
+                "schema": {
+                  "const": "noopen",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "SOFT_BUDGET_APPROVAL_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Command Log"
       }
     },
     "/v2/tasks/{task_id}/deliveries/execute": {
@@ -14207,7 +15297,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14339,7 +15429,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14483,7 +15573,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14639,7 +15729,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14783,7 +15873,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -14927,7 +16017,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -15059,7 +16149,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -15179,7 +16269,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -15312,7 +16402,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -15342,7 +16432,7 @@
                 }
               }
             },
-            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE"
           }
         },
         "security": [
@@ -15454,7 +16544,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -15484,7 +16574,7 @@
                 }
               }
             },
-            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE"
           }
         },
         "security": [
@@ -15596,7 +16686,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -15728,7 +16818,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -15872,7 +16962,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16004,7 +17094,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16144,7 +17234,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16174,7 +17264,7 @@
                 }
               }
             },
-            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE"
           }
         },
         "security": [
@@ -16298,7 +17388,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16442,7 +17532,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16574,7 +17664,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16604,7 +17694,7 @@
                 }
               }
             },
-            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE"
           }
         },
         "security": [
@@ -16716,7 +17806,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16826,7 +17916,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -16940,7 +18030,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -17084,7 +18174,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -17216,7 +18306,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -17246,7 +18336,7 @@
                 }
               }
             },
-            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE"
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE"
           }
         },
         "security": [
@@ -17370,7 +18460,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -17506,7 +18596,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -17616,7 +18706,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "428": {
             "content": {
@@ -17736,7 +18826,7 @@
                 }
               }
             },
-            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED"
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID"
           },
           "500": {
             "content": {
@@ -17825,7 +18915,11 @@
       "UNMERGED_MR_DEPENDENCY_REQUIRED",
       "AI_OUTPUT_SCHEMA_INVALID",
       "AI_BUDGET_HARD_LIMIT_EXCEEDED",
-      "BROWSER_RUNNER_NOT_ALLOWED"
+      "BROWSER_RUNNER_NOT_ALLOWED",
+      "COMMAND_NOT_ALLOWED",
+      "COMMAND_PROFILE_MISSING",
+      "GITLAB_HTTP_POLICY_VIOLATION",
+      "REPO_TARGET_BRANCH_INVALID"
     ],
     "428": [
       "SOFT_BUDGET_APPROVAL_REQUIRED"
@@ -17840,7 +18934,10 @@
       "AI_PROVIDER_UNAVAILABLE",
       "EXECUTION_NODE_OFFLINE",
       "TEMPORAL_DISPATCH_FAILED",
-      "EGO_LITE_UNAVAILABLE"
+      "EGO_LITE_UNAVAILABLE",
+      "COMMAND_TIMEOUT",
+      "ENV_COMMAND_ERROR",
+      "REAL_REPO_MIRROR_UNAVAILABLE"
     ]
   },
   "x-execution-node-egolite": {

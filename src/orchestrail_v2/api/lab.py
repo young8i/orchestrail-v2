@@ -12,25 +12,32 @@ from pathlib import Path
 
 from ..ai.redaction import SENSITIVE as SENSITIVE
 from ..browser.playwright_runner import probe as probe
-from ..diagnostics import child_call
+from ..diagnostics import child_call, PrivateDict
+from ..workspace import git as mirrors, platform
 
 FILES = {"order-api": "order.json", "shop-web": "index.html"}
+TEMPLATE_BRANCH = "main"
 TEMPLATE = Path(__file__).resolve().parents[3] / "sandbox_demo"
 
 
 def root():
     p = Path(os.getenv("ORCHESTRAIL_LAB", Path.home() / ".orchestrail-lab"))
+    if platform.indirect(p):
+        raise ValueError("indirect lab root")
     p.mkdir(mode=0o700, parents=True, exist_ok=True)
     return p.resolve()
 
 
 def git(path, *args):
+    # Real checkouts live in a separate namespace and use the hardened Git runner.
+    if path.parent.parent == root() / "runs":
+        return mirrors.command(root(), path, *args)
     return child_call(
         subprocess.check_output,
         [
             "git",
             "-c",
-            "core.hooksPath=/dev/null",
+            "core.hooksPath=" + os.devnull,
             "-c",
             "core.fsmonitor=false",
             "-c",
@@ -40,25 +47,27 @@ def git(path, *args):
             *args,
         ],
         cwd=path,
-        env={
+        env=PrivateDict({
             "PATH": os.environ["PATH"],
             "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_ALLOW_PROTOCOL": "",
             "GIT_OPTIONAL_LOCKS": "0",
-        },
+        }),
         text=True,
         stderr=subprocess.PIPE,
     ).strip()
 
 
 def tree(run, key):
+    if mirrors.location(root(), run, key).exists():
+        return mirrors.linked(root(), run, key)
     if key not in FILES or not re.fullmatch("[a-f0-9]{32}", run):
         raise ValueError("invalid workspace")
     p = root() / run / key
     base = p.with_name(key + ".base")
     if any(
-        part.is_symlink()
+        platform.indirect(part)
         for part in (
             p,
             p.parent,
@@ -87,14 +96,14 @@ def prepare(run, key, already_paid=False):
     base = p.with_name(key + ".base")
     if not p.exists():
         base.mkdir(parents=True, exist_ok=True)
-        git(base, "init", "-b", "main")
+        git(base, "init", "-b", TEMPLATE_BRANCH)
         template = (TEMPLATE / key / FILES[key]).read_bytes()
         (base / FILES[key]).write_bytes(
             template.replace(b"pending", b"paid") if already_paid else template
         )
         git(base, "add", ".")
         git(base, "commit", "--allow-empty", "-m", "template")
-        git(base, "worktree", "add", "--detach", str(p), "main")
+        git(base, "worktree", "add", "--detach", str(p), TEMPLATE_BRANCH)
     if git(p, "remote"):
         raise ValueError("remote forbidden")
     return p
@@ -102,6 +111,10 @@ def prepare(run, key, already_paid=False):
 
 def write_proposal(path, key, data):
     # Never truncate through a symlink or a hard link to an unrelated file.
+    if os.name == "nt":
+        from ..workspace.changes import replace_file
+
+        return replace_file(path, platform.child(path, FILES[key]), data, lambda: None)
     directory = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         descriptor = os.open(FILES[key], os.O_WRONLY | os.O_NOFOLLOW, dir_fd=directory)
@@ -121,14 +134,31 @@ def commit(p):
     return git(p, "rev-parse", "HEAD")
 
 
+def dirty(path):
+    if path.parent.parent != root() / "runs":
+        return bool(git(path, "status", "--porcelain", "--ignored"))
+    # Only untracked build outputs may persist between TEST checkpoints.
+    # Never exclude a tracked change, including changes within an output tree.
+    if git(path, "diff", "--no-ext-diff", "--name-only", "HEAD"):
+        return True
+    untracked = git(path, "ls-files", "--others", "--directory", "-z")
+    return any(
+        not set(item.split("/")[:-1]).intersection(
+            {"dist", "target", "build", "node_modules", "__pycache__", ".pytest_cache"}
+        )
+        for item in untracked.split("\0") if item
+    )
+
+
 def snapshot(run, keys):
     result = {}
     for key in keys:
         p = tree(run, key)
         if (
-            (p.with_name(key + ".base") / ".git" / "worktrees" / key / "index.lock").exists()
+            git(p, "branch", "--show-current")
+            or (p.with_name(key + ".base") / ".git" / "worktrees" / key / "index.lock").exists()
             or git(p, "remote")
-            or git(p, "status", "--porcelain", "--ignored")
+            or dirty(p)
         ):
             raise ValueError("workspace drift")
         result[key] = git(p, "rev-parse", "HEAD")

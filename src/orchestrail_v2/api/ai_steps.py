@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 from ..persistence import models as m
 from ..ai.runtime import claim
+from ..workspace import changes, planning
 from ..ai.port import CoderProfile, ReviewerProfile, CODER
 from ..ai.ledger import metadata
 from ..ai.redaction import clean
@@ -52,6 +53,11 @@ def prepare(db, t, p, r, x, v):
             )
         context.update(diffs=diffs, manual=d["manual"], objections=d.get("objections", []))
         return claim(db, t, p, r, x, ReviewerProfile, context)
+    if d.get("real_git"):
+        for key in d["keys"]:
+            e.guard(db, t, p, r, x, r.attempt_fence_token, key)
+        context.update(planning.code_context(r, d))
+        return claim(db, t, p, r, x, CoderProfile, context)
     files = {}
     for key in d["keys"]:
         e.guard(db, t, p, r, x, r.attempt_fence_token, key)
@@ -125,6 +131,16 @@ def apply(db, t, p, r, x, j, output, a):
     if e.drift(r, d, p) or not lab.matches(r.id, d["commits"]):
         raise ValueError
     if j.profile.role == CODER:
+        if d.get("real_git"):
+            if planning.code_context(r, d)["files"] != j.context["files"]:
+                raise ValueError("workspace drift")
+            try:
+                with changes.rollback(r.id, d["keys"]):
+                    e.implement(db, t, p, r, x, v, j.token, output["files"])
+                    db.flush()
+            except subprocess.SubprocessError:
+                raise ValueError from None
+            return
         for k, f in j.context["files"].items():
             path = lab.tree(r.id, k)
             if (

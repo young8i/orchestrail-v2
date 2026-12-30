@@ -3,6 +3,7 @@
 import json
 import os
 from ..node import registry
+from ..workspace import changes, planning, registry as projects
 from ..node.local import pending as pending
 
 from fastapi import HTTPException
@@ -26,7 +27,7 @@ from .tasks import repos
 from .test_activity import test_step
 
 NODE = os.getenv("ORCHESTRAIL_NODE", "runner-sh-02")
-CAPS = set(lab.FILES) | {"browser", "snapshot"}
+CAPS = {"browser", "snapshot"}
 
 
 def heartbeat(factory):
@@ -44,8 +45,8 @@ def bind(db, t, r, c, p):
     keys = c.payload_json["confirmed_repos"]
     if (
         not keys
-        or not set(keys) <= lab.FILES.keys()
-        or any(a.get("node") != NODE for a in json.loads(p.repos_json) if a["repo_key"] in keys)
+        or not set(keys) <= repos(p).keys()
+        or registry.project_node(p) != NODE
     ):
         return False
     if db.get(m.Execution, r.id):
@@ -69,7 +70,7 @@ def bind(db, t, r, c, p):
             reviews=[],
             commits={},
             manual={},
-            heads={},
+            **planning.scope(p, r, keys),
         ),
     )
     from .drill190 import scope
@@ -89,7 +90,7 @@ def bind(db, t, r, c, p):
 
 def actions(x):
     if x.phase == "ENV_INTERRUPTED" and x.data.get("browser_blocked"):
-        return ["RETRY", "CANCEL"]
+        return ["CANCEL"] if x.data.get("handle_lost") else ["RETRY", "CANCEL"]
     if x.phase == "WAITING_ACCEPTANCE":
         return [
             "NEXT_REVISION_DRAFT",
@@ -134,18 +135,37 @@ def actions(x):
     }.get(x.phase, [])
 
 
-def tracking(data):
+def tracking(data, key=None):
     from .drill190 import TARGETS
 
     name = data.get("drill_target")
     if "drill_target" in data and name not in TARGETS:
         fail(409, "APPROVAL_BINDING_INVALIDATED")
-    return name or "main"
+    if name:
+        return name
+    targets = data.get("target_branches") or {}
+    if key in targets:
+        return targets[key]
+    if len(set(targets.values())) == 1:
+        return next(iter(targets.values()))
+    if data.get("real_git"):
+        fail(409, "APPROVAL_BINDING_INVALIDATED")
+    return lab.TEMPLATE_BRANCH
+
+
+def branch_ref(data, key):
+    target = tracking(data, key)
+    return "refs/heads/" + target if data.get("real_git") else target
 
 
 def drift(r, d, p):
+    if d.get("real_git") and (
+        d["registry_binding"] != projects.binding(p)
+        or not lab.matches(r.id, d["integration_heads"])
+    ):
+        return True
     return repos(p) != d["baselines"] or any(
-        lab.git(lab.tree(r.id, k), "rev-parse", tracking(d)) != head
+        lab.git(lab.tree(r.id, k), "rev-parse", branch_ref(d, k)) != head
         for k, head in d["heads"].items()
     )
 
@@ -161,7 +181,7 @@ def baseline_block(db, t, r, x, p, resume):
         old=old,
         new=new,
         new_heads={
-            k: lab.git(lab.tree(r.id, k), "rev-parse", tracking(x.data)) for k in x.data["heads"]
+            k: lab.git(lab.tree(r.id, k), "rev-parse", branch_ref(x.data, k)) for k in x.data["heads"]
         },
     )
     transition(db, t, x, "IMPACT_PENDING", impact=item, resume=resume)
@@ -184,7 +204,7 @@ def writable(db, t, p, x, keys):
     )
     available = {g.repo_key for g in grants if not expired(g.expires_at) and expired(g.granted_at)}
     return set(keys) <= (
-        available & set(x.data["keys"]) & rights(p, t, "write") & repos(p).keys() & lab.FILES.keys()
+        available & set(x.data["keys"]) & rights(p, t, "write") & repos(p).keys()
     )
 
 
@@ -226,7 +246,7 @@ def guard(db, t, p, r, x, token, key):
         fail(409, "AGENT_STOP_PENDING")
     owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
     check_halt(db, p)
-    if not writable(db, t, p, x, [key]):
+    if key not in x.data["keys"] or not writable(db, t, p, x, x.data["keys"]):
         fail(422, "WRITE_GRANT_MISSING")
 
 
@@ -235,7 +255,32 @@ def implement(db, t, p, r, x, v, token, patches):
     fixing = x.phase == "FIX"
     commits, heads = dict(d["commits"]), dict(d["heads"])
     ledger = None
-    for key in d["keys"]:
+
+    def charge(key):
+        nonlocal ledger
+        if not fixing:
+            return
+        if not ledger:
+            if v.fix_rounds_used >= v.fix_rounds_limit:
+                fail(422, "FIX_ROUNDS_EXHAUSTED")
+            v.fix_rounds_used += 1
+            ledger = m.FixRoundRow(
+                id=uid(), revision_id=v.id, run_id=r.id, round_no=v.fix_rounds_used,
+                trigger_source="FUNCTIONAL_FAILURE", first_write_at=m.utcnow(), repos_touched_json=[],
+            )
+            db.add(ledger)
+        if key not in ledger.repos_touched_json:
+            ledger.repos_touched_json = [*ledger.repos_touched_json, key]
+            db.flush()
+
+    if d.get("real_git"):
+        if fixing and v.fix_rounds_used >= v.fix_rounds_limit:
+            fail(422, "FIX_ROUNDS_EXHAUSTED")
+        commits = changes.apply(
+            r.id, d["keys"], patches, lambda k: guard(db, t, p, r, x, token, k),
+            charge, manual=x.phase == "RETURNING",
+        )
+    for key in ([] if d.get("real_git") else d["keys"]):
         guard(db, t, p, r, x, token, key)
         path = lab.tree(r.id, key)
         if fixing and d.get("repair_heads"):
@@ -249,23 +294,7 @@ def implement(db, t, p, r, x, v, token, patches):
             data = patches[key].encode()
             if file.read_bytes() != data:
                 guard(db, t, p, r, x, token, key)
-                if fixing and not ledger:
-                    if v.fix_rounds_used >= 3:
-                        fail(422, "FIX_ROUNDS_EXHAUSTED")
-                    v.fix_rounds_used += 1
-                    ledger = m.FixRoundRow(
-                        id=uid(),
-                        revision_id=v.id,
-                        run_id=r.id,
-                        round_no=v.fix_rounds_used,
-                        trigger_source="FUNCTIONAL_FAILURE",
-                        first_write_at=m.utcnow(),
-                        repos_touched_json=[],
-                    )
-                    db.add(ledger)
-                if ledger:
-                    ledger.repos_touched_json = [*ledger.repos_touched_json, key]
-                    db.flush()
+                charge(key)
                 guard(db, t, p, r, x, token, key)
                 if (
                     lab.tree(r.id, key) != path
@@ -302,6 +331,7 @@ def implement(db, t, p, r, x, v, token, patches):
             ),
         ],
         repair_heads=None,
+        pending_commands=[],
         charged=bool(ledger),
         retry=0,
         recap=0,
@@ -309,7 +339,10 @@ def implement(db, t, p, r, x, v, token, patches):
 
 
 def files(run, commits):
-    # A single-repo task gets an immutable integration fixture, never a sibling checkout.
+    if (lab.root() / "runs" / run).is_dir():
+        # Real projects use a command service. Never expose source files as preview bytes.
+        return {}
+    # Only the offline demo has an immutable integration fixture.
     content = {
         "/api/order" if k == "order-api" else "/": lab.git(
             lab.tree(run, k), "show", commits[k] + ":" + name
@@ -328,6 +361,8 @@ def files(run, commits):
 
 
 def optional_checks(pack, content):
+    if not content:
+        return {}
     api = json.loads(content["/api/order"])
     page = content["/"].decode()
     checks = {
@@ -437,8 +472,9 @@ def _step(factory, run_id, expected, temporal):
         if x.phase == "RETURNING":
             from .ai_steps import rollback_tree
 
-            with rollback_tree(r.id, d["keys"]):
-                return implement(db, t, p, r, x, v, r.attempt_fence_token, {})
+            backup = changes.rollback(r.id, d["keys"], manual=True) if d.get("real_git") else rollback_tree(r.id, d["keys"])
+            with backup:
+                return implement(db, t, p, r, x, v, r.attempt_fence_token, [])
         if x.phase == "TEST":
             return test_step(db, t, r, x, v)
         from .ai_steps import prepare
@@ -448,9 +484,15 @@ def _step(factory, run_id, expected, temporal):
 
 def finish_review(db, t, p, r, x, v, review):
     d = x.data
-    checks = optional_checks(
-        db.get(m.PolicyPackRow, v.pinned_policy_release_id), files(r.id, d["commits"])
-    )
+    pack = db.get(m.PolicyPackRow, v.pinned_policy_release_id)
+    if d.get("real_git"):
+        steps = d["reports"][-1]["command_steps"]
+        checks = {
+            k: "PASS" if any(s["slot"] == k and s["status"] == "PASS" for s in steps) else "FAILED"
+            for k, enabled in pack.optional_checks_json.items() if enabled
+        }
+    else:
+        checks = optional_checks(pack, files(r.id, d["commits"]))
     phase = "PREFLIGHT" if review["verdict"] == "PASS" else "CHANGES_REQUESTED"
     if any(value != "PASS" for value in checks.values()):
         phase = "CHECKS_BLOCKED"

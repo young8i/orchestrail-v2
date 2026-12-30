@@ -9,6 +9,8 @@ from orchestrail_v2.persistence import models as m
 
 from . import inputs as i
 from ..node.registry import reserve, selected
+from ..workspace import registry as projects
+from ..runner.profile import profile
 from .control import WRITE, Tx, check_halt, enqueue, event, expired, halts, state, uid
 from .errors import fail, responses
 from .governance import CURRENT, limits, release
@@ -54,10 +56,15 @@ def matches(db, actor, task_id, refs):
 
 def repos(p):
     return {
-        r["repo_key"]: r["baseline"]
-        for r in json.loads(p.repos_json)
-        if r["status"] == "READY" and r.get("baseline")
+        k: r.revision for k, r in projects.registry(p).items() if r.modifiable and r.revision
     }
+
+
+def check_targets(project, targets):
+    if targets is not None and (
+        not targets or len(set(targets)) != len(targets) or not set(targets) <= repos(project).keys()
+    ):
+        fail(422, missing_items=["target_repo_keys"])
 
 
 def missing(db, actor, t, r, p):
@@ -71,12 +78,14 @@ def missing(db, actor, t, r, p):
         p.readiness_status != "READY"
         or not repos(p)
         or any(
-            row["status"] not in ("READY", "INTEGRATION_ONLY")
-            or (row["status"] == "READY" and not row.get("baseline"))
-            for row in json.loads(p.repos_json)
+            row.status not in ("READY", "INTEGRATION_ONLY")
+            or (row.modifiable and not row.revision)
+            for row in projects.registry(p).values()
         )
     ):
         items.append("project_environment")
+    if projects.real(p) and not profile(p, required=False):
+        items.append("command_profile")
     if (p.admission or {}).get("read_allowed", True) is not True:
         items.append("read_permission")
     if halts(db, p):
@@ -111,6 +120,7 @@ def draft_result(w, r):
     return dict(
         **saved(w),
         revision_id=r.id,
+        target_repo_keys=(r.source_refs_json or {}).get("target_repo_keys"),
         status=w.task.stage_label,
         missing_admission_items=missing(w.db, w.actor, w.task, r, w.project),
     )
@@ -143,6 +153,7 @@ def create(body: i.Create, w: Tx) -> i.DraftResult:
             source_refs_json=refs,
             pinned_policy_release_id="",
         )
+        check_targets(w.project, body.target_repo_keys)
         selected(w, r, body)
         w.db.add_all(
             [
@@ -168,6 +179,7 @@ def patch(task_id: i.Id, body: i.Patch, w: Tx) -> i.DraftResult:
         r = w.db.get(m.TaskRevisionRow, t.current_revision_id)
         if t.stage_label not in DRAFT or r.pinned_policy_release_id or t.active_run_id:
             fail(409, "APPROVAL_BINDING_INVALIDATED")
+        check_targets(w.project, body.target_repo_keys)
         selected(w, r, body)
         t.title = body.title or t.title
         r.goal = body.goal or r.goal
@@ -284,6 +296,12 @@ def stop_local(db, t):
 
 def start(w, r):
     db, t, p = w.db, w.task, w.project
+    check_targets(p, (r.source_refs_json or {}).get("target_repo_keys"))
+    generic = projects.real(p)
+    if generic:
+        profile(p)
+        if r.delivery_mode == "REAL" and (p.admission or {}).get("real_delivery_allowed") is not True:
+            fail(422, "REAL_DELIVERY_NOT_ENABLED")
     if r.delivery_mode == "REAL":
         from ..infra.gitlab import require_delivery
 
@@ -341,6 +359,7 @@ def start(w, r):
             browser_profile_policy=r.browser_profile_policy,
             status="PLANNING",
             summary="只读规划",
+            workspace_snapshot=dict(binding=projects.binding(p)) if generic else None,
         )
     )
     db.flush()
@@ -354,6 +373,7 @@ def started(w, r):
         **saved(w),
         revision_id=r.id,
         run_id=w.task.active_run_id,
+        target_repo_keys=(r.source_refs_json or {}).get("target_repo_keys"),
         pinned_policy_release_id=r.pinned_policy_release_id,
         workflow_release_id=r.workflow_release_id,
         operation_id=w.key,
@@ -388,10 +408,12 @@ def submit(task_id: i.Id, body: i.Submit, w: Tx) -> i.Started:
             fail(409, "ACTIVE_RUN_CONFLICT")
         r.goal = body.goal
         r.delivery_mode = body.delivery_mode
+        check_targets(w.project, body.target_repo_keys)
         selected(w, r, body)
         r.acceptance_criteria_json = json.dumps(refs_ac(body))
         r.source_refs_json = {
             **(r.source_refs_json or {}),
+            **body.model_dump(include={"target_repo_keys"}, exclude_unset=True),
             "change_reason": body.change_reason,
         }
         return start(w, r)

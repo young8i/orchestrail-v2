@@ -13,7 +13,7 @@ from ..ai.runtime import claim, execute
 from ..ai.port import PlannerProfile
 import json
 import time
-from . import lab
+from ..workspace import planning
 from .tasks import repos
 
 
@@ -227,6 +227,8 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 raise ValueError("Incorrect command receipt")
             run.workflow_exec_id = receipt["workflow_exec_id"]
         if cmd.command_type == "PLAN" and (local or receiver is None):
+            if run.last_node_error:
+                return
             keys = cmd.payload_json["repo_baselines"]
             pending = db.scalar(
                 select(m.Usage.id).filter_by(
@@ -238,6 +240,20 @@ def _dispatch(factory, command_id, receiver, *, prepare):
 
                 if not stale(db.get(m.Usage, pending), 60):
                     return _WAIT_FOR_RECEIPT
+            try:
+                context = planning.context(p, run, keys)
+            except HTTPException as error:
+                from ..node.state import error as snapshot
+                from .errors import BLOCKS
+
+                code = error.detail["code"]
+                if code not in BLOCKS:
+                    raise
+                info = error.detail["details"]
+                run.last_node_error = snapshot(code, node_id=info.get("node_id", engine.NODE),
+                                               project_id=p.id, repo_key=info.get("repo_key"),
+                                               reason=info.get("reason"))
+                return
             return claim(
                 db,
                 t,
@@ -249,12 +265,8 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                     goal=revision.goal,
                     criteria=json.loads(revision.acceptance_criteria_json),
                     reason=cmd.payload_json.get("reason"),
-                    repos={
-                        k: (lab.TEMPLATE / k / lab.FILES[k]).read_text()
-                        if k in lab.FILES
-                        else "integration only"
-                        for k in keys
-                    },
+                    **context,
+                    target_repo_keys=(revision.source_refs_json or {}).get("target_repo_keys"),
                 ),
                 cmd,
                 receipt,

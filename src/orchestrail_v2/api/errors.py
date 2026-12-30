@@ -69,12 +69,27 @@ BLOCKS = {
     "EGO_LITE_UNAVAILABLE": 503,
     "EGO_LITE_USER_TAKEOVER": 409,
     "EGO_LITE_PROFILE_LOCKED": 409,
+    "COMMAND_NOT_ALLOWED": 422,
+    "COMMAND_TIMEOUT": 503,
+    "ENV_COMMAND_ERROR": 503,
+    "COMMAND_PROFILE_MISSING": 422,
+    "GITLAB_HTTP_POLICY_VIOLATION": 422,
+    "REAL_REPO_MIRROR_UNAVAILABLE": 503,
+    "REPO_TARGET_BRANCH_INVALID": 422,
 }
 for code, status in BLOCKS.items():
     CODES[status].append(code)
 
 
 class Details(BaseModel):
+    project_id: str | None = None
+    repo_key: str | None = None
+    slot: str | None = None
+    target_branch: str | None = None
+    policy_reason: str | None = None
+    exit_code: int | None = None
+    timeout_seconds: int | None = None
+    log_artifact_id: str | None = None
     node_id: str | None = None
     last_heartbeat_at: str | None = None
     safe_stop_available: bool | None = None
@@ -140,6 +155,13 @@ class Envelope(BaseModel):
 
 
 MESSAGES = {
+    "COMMAND_NOT_ALLOWED": "该命令未通过项目白名单校验",
+    "COMMAND_TIMEOUT": "受控命令超时，已停止进程",
+    "ENV_COMMAND_ERROR": "执行环境不可用",
+    "COMMAND_PROFILE_MISSING": "项目尚未配置必需的受控检查",
+    "GITLAB_HTTP_POLICY_VIOLATION": "仓库原点不符合传输策略",
+    "REAL_REPO_MIRROR_UNAVAILABLE": "仓库镜像或工作区暂不可用",
+    "REPO_TARGET_BRANCH_INVALID": "请核对目标分支及核定基线",
     "EXECUTION_NODE_OFFLINE": "原执行节点离线，已保留绑定",
     "EXECUTION_NODE_DRAINING": "节点正在优雅下线，暂停接单",
     "TEMPORAL_DISPATCH_FAILED": "调度派发未确认，请核对节点与待发命令",
@@ -155,7 +177,7 @@ MESSAGES = {
 }
 
 
-def fail(status, code=None, message=None, **details):
+def fail(status, code=None, message=None, *, retryable=None, **details):
     code = code or CODES[status][0]
     if code in BLOCKS:
         details["counts_against_fix_limit"] = False
@@ -164,7 +186,8 @@ def fail(status, code=None, message=None, **details):
         dict(
             code=code,
             message=message or MESSAGES.get(code, code),
-            retryable=code in ("AI_PROVIDER_RATE_LIMITED", "AI_OUTPUT_SCHEMA_INVALID")
+            retryable=retryable if code == "EGO_LITE_USER_TAKEOVER" and retryable is False
+            else code in ("AI_PROVIDER_RATE_LIMITED", "AI_OUTPUT_SCHEMA_INVALID")
             or status >= 500 or (code in BLOCKS and status == 409),
             details=details,
         ),
@@ -185,7 +208,7 @@ def install_errors(app):
             # sending a response. Terminate unexpected failures at this boundary.
             logging.error("API request failed: INTERNAL_ERROR")
             response = await handle(request, None)
-        if request.url.path.startswith("/v2/quarantine"):
+        if request.url.path.startswith("/v2/quarantine") or "/command-logs/" in request.url.path:
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; frame-ancestors 'none'; sandbox"
             )

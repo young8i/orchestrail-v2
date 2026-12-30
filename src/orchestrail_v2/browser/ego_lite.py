@@ -2,12 +2,12 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
+if os.name != "nt":
+    import pwd
 import re
 import stat
 import subprocess
@@ -16,6 +16,8 @@ from tempfile import TemporaryDirectory
 import httpx
 
 from ..node.auth import private_json
+from ..workspace.platform import check_private, exclusive
+from ..diagnostics import PrivateDict, run_child
 from .port import BrowserBlock, Step, Observation
 from .scripts import exercise, finish
 
@@ -32,7 +34,7 @@ class Installation:
 
     def invoke(self, action, script=None):
         try:
-            result = subprocess.run(
+            result = run_child(
                 [str(self.cli), action],
                 input=script,
                 timeout=45 if script else 3,
@@ -40,7 +42,7 @@ class Installation:
                 capture_output=True,
                 check=False,
                 cwd=self.directory,
-                env=dict(HOME=str(self.home), PATH="/usr/bin:/bin:/usr/local/bin"),
+                env=PrivateDict(HOME=str(self.home), PATH=os.defpath if os.name == "nt" else "/usr/bin:/bin:/usr/local/bin"),
             )
         except FileNotFoundError:
             raise BrowserBlock(reason="CLI_NOT_FOUND") from None
@@ -49,6 +51,8 @@ class Installation:
         except (OSError, UnicodeError):
             raise BrowserBlock(reason="SANDBOX_BLOCKED") from None
         output = result.stdout + "\n" + result.stderr
+        if "OT:LOST" in output:
+            raise BrowserBlock(TAKEOVER, "HANDLE_LOST", retryable=False)
         if (
             "user_control" in output
             or "agentDelegatedToUser" in output
@@ -76,12 +80,19 @@ def installation():
     """
     try:
         path = Path(os.environ["ORCHESTRAIL_EGO_TEST_PROFILE_FILE"])
-        user = pwd.getpwuid(os.getuid())
+        if os.name == "nt":
+            from types import SimpleNamespace
+            user = SimpleNamespace(pw_name=os.getlogin(), pw_dir=Path.home())
+        else:
+            user = pwd.getpwuid(os.getuid())
         if not re.fullmatch(r"(?:orchestrail-ego|ot-ego)(?:-[a-z0-9]+)?", user.pw_name):
             raise ValueError()
         proof = private_json(path)
         cli, home = Path(proof["cli"]), Path(user.pw_dir)
         directory = path.parent
+        check_private(directory, directory=True)
+        if os.name == "nt":
+            check_private(cli)
         if not (
             proof["account"] == user.pw_name
             and proof["purpose"] == "ISOLATED_EPHEMERAL"
@@ -90,13 +101,10 @@ def installation():
             and home.resolve() == home
             and directory.resolve() == directory
             and home in directory.parents
-            and directory.stat().st_uid == os.getuid()
-            and not directory.stat().st_mode & 0o077
             and cli.is_absolute()
-            and cli.name == "ego-browser"
+            and cli.name == ("ego-browser.exe" if os.name == "nt" else "ego-browser")
             and cli.resolve() == cli
-            and cli.stat().st_uid in (0, os.getuid())
-            and not cli.stat().st_mode & 0o022
+            and (os.name == "nt" or (cli.stat().st_uid in (0, os.getuid()) and not cli.stat().st_mode & 0o022))
             and stat.S_ISREG(cli.stat().st_mode)
             and os.access(cli, os.X_OK)
         ):
@@ -138,11 +146,13 @@ def available():
 def reserve(inst, step):
     # Keep the reservation across processes and owner hand-offs. Even a crash
     # cannot make a dirty profile available to a second run.
-    fd = os.open(journal(inst), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "r+") as handle:
+    from contextlib import ExitStack
+    from fastapi import HTTPException
+
+    with ExitStack() as stack:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+            handle = stack.enter_context(exclusive(journal(inst), timeout=0))
+        except (HTTPException, OSError):
             raise BrowserBlock(LOCKED, "PROFILE_IN_USE") from None
         owner = handle.read()
         if owner and (owner != step.name or not step.resume):
@@ -168,38 +178,60 @@ class EgoLiteRunner:
         except Exception:
             raise BrowserBlock() from None
 
-    def _run(self, inst, step, reconnect):
-        resume = step.resume or {}
+    def managed_results(self, steps):
+        """Reserve one single-use profile for the round, including all managed assertions."""
+        outcomes = {}
+        first = step = steps[0]
+        try:
+            inst = verified()
+            with reserve(inst, first) as reconnect:
+                for index, step in enumerate(steps):
+                    if not step.managed or step.name != first.name or step.url != first.url:
+                        raise BrowserBlock(reason="SANDBOX_BLOCKED")
+                    outcomes[step.ac_id] = self._run(
+                        inst, step, reconnect, continuation=index > 0, last=index + 1 == len(steps)
+                    )
+        except BrowserBlock as block:
+            if first.resume and first.resume.get("handback") and block.code == LOCKED:
+                block = BrowserBlock(TAKEOVER, "HANDLE_LOST", retryable=False)
+            outcomes[step.ac_id] = block
+        except Exception:
+            outcomes[step.ac_id] = BrowserBlock()
+        return outcomes
+
+    def _run(self, inst, step, reconnect, *, continuation=False, last=True):
+        resume = {} if continuation else step.resume or {}
         takeover = resume.get("code") == TAKEOVER or resume.get("handback") is True
         if takeover and (not reconnect or resume.get("task_space_name") != step.name):
-            raise BrowserBlock(LOCKED, "PROFILE_IN_USE")
-        with httpx.Client(
-            base_url=step.url, follow_redirects=False, trust_env=False
-        ) as http:
-            html = http.get("/").raise_for_status().content
-            raw = http.get("/api/order").raise_for_status().content
-        # The sandbox only serves an inert, reviewed fixture. No script or
-        # subresource navigation to other origins is allowed on the desktop.
-        if not safe_page(html):
-            raise BrowserBlock(reason="SANDBOX_BLOCKED")
+            raise BrowserBlock(TAKEOVER, "HANDLE_LOST", retryable=False)
+        if not step.managed:
+            with httpx.Client(base_url=step.url, follow_redirects=False, trust_env=False) as http:
+                html = http.get("/").raise_for_status().content
+                raw = http.get("/api/order").raise_for_status().content
+            if not safe_page(html):
+                raise BrowserBlock(reason="SANDBOX_BLOCKED")
         with TemporaryDirectory(dir=inst.directory) as tmp:
             shot = Path(tmp).resolve() / "sanitized.png"
             params = dict(
                 name=step.name,
                 profileId=inst.profile,
                 identityPath=str(journal(inst).with_suffix(".space")),
-                url=step.url + "/",
+                url=step.url + "/" + step.path,
+                managed=step.managed,
+                expected=step.expected,
                 path=str(shot),
                 resume=takeover,
-                reconnect=takeover and reconnect,
+                reconnect=continuation or (takeover and reconnect),
+                continuation=continuation,
             )
             result = inst.invoke("nodejs", exercise(params))
-            status = re.search(r"^OT:RESULT:(paid|mismatch)$", result, re.M)
+            pattern = r"^OT:RESULT:(pass|mismatch)$" if step.managed else r"^OT:RESULT:(paid|mismatch)$"
+            status = re.search(pattern, result, re.M)
             if not status:
                 raise BrowserBlock()
             # A separate round is mandatory. An interrupted hand-off never
             # reaches this point and has no finally block that steals control.
-            if "OT:FINISHED" not in inst.invoke("nodejs", finish(params)):
+            if last and "OT:FINISHED" not in inst.invoke("nodejs", finish(params)):
                 raise BrowserBlock()
             if (
                 shot.is_symlink()
@@ -212,6 +244,8 @@ class EgoLiteRunner:
             png = shot.read_bytes()
             if not png.startswith(PNG):
                 raise BrowserBlock()
+            if step.managed:
+                return Observation(status[1] == "pass", status[1].encode(), png, "2.3.1")
             ok = status[1] == "paid" and json.loads(raw) == {"status": "paid"}
             return Observation(ok, raw + b"\n" + html, png, "2.3.1")
 

@@ -102,7 +102,7 @@ def grant(task_id: i.Id, body: Scope, w: Tx) -> wire.StepResult:
         )
         if not set(body.repo_keys) <= set(x.data["keys"]) & repos(
             w.project
-        ).keys() & lab.FILES.keys() & e.rights(w.project, w.task, "write"):
+        ).keys() & e.rights(w.project, w.task, "write"):
             fail(422, "WRITE_GRANT_MISSING")
         for k in set(body.repo_keys):
             w.db.add(
@@ -229,7 +229,9 @@ def return_handover(task_id: i.Id, body: Return, w: Tx) -> wire.StepResult:
                     or lab.git(p, "ls-files", "-u")
                     or any(f.is_symlink() for f in p.rglob("*"))
                 ):
-                    conflicts.append(k + "/" + lab.FILES[k])
+                    files = lab.git(p, "diff", "--name-only", sha).splitlines()
+                    files += lab.git(p, "ls-files", "--others", "--exclude-standard").splitlines()
+                    conflicts.extend(k + "/" + name for name in files or ["."])
         r.attempt_fence_token += 1
         e.transition(
             w.db,
@@ -289,6 +291,10 @@ def operations(task_id: i.Id, body: Operation, w: Tx) -> wire.StepResult | i.Sta
         from ..ai import ledger
 
         if a == "RETRY":
+            if r.last_browser_error and not r.last_browser_error.get("retryable", True):
+                from ..node.state import raise_block
+
+                raise_block(r.last_browser_error)
             from ..node.recovery import recover
             if recover(w, r, x):
                 return response(w)

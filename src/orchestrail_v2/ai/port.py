@@ -51,7 +51,8 @@ class Patch(Strict):
     model_config = ConfigDict(str_strip_whitespace=False, str_max_length=65536)
     repo_key: str
     path: str
-    content: str
+    operation: Literal["CREATE", "MODIFY", "DELETE"] = "MODIFY"
+    content: str | None = Field(default=None, min_length=0)
 
 
 class CodeChangeOutput(Strict):
@@ -90,7 +91,11 @@ class CoderProfile:
     role = CODER
     timeout = 120
     schema = CodeChangeOutput
-    instruction = "Propose complete replacement files only at listed paths. Preserve unrelated edits. No executable code or network."
+    instruction = (
+        "Propose complete replacements at listed paths. Preserve unrelated edits. No commands. "
+        "Only for REAL_GIT use operation CREATE, MODIFY or DELETE (null content) and safe "
+        "relative paths within the requested repositories. Never modify a truncated file."
+    )
 
 
 class ReviewerProfile:
@@ -166,8 +171,22 @@ def validate(profile, c, raw, *, diagnostics=None):
         seen = set()
         for f in result["files"]:
             k = f["repo_key"]
+            if c.get("workspace_kind") == "REAL_GIT":
+                from ..workspace.changes import name, text
+
+                item = (k, name(f["path"]).casefold())
+                if (k not in c["files"] or item in seen or
+                        (f["operation"] == "DELETE") != (f["content"] is None)):
+                    raise ValueError
+                if f["content"] is not None:
+                    text(f["content"])
+                if any(a["path"] == f["path"] and a["truncated"]
+                       for a in c["files"][k].get("entries", [])):
+                    raise ValueError
+                seen.add(item)
+                continue
             if (
-                k in seen
+                k in seen or f.pop("operation") != "MODIFY" or not f["content"]
                 or k not in c["files"]
                 or f["path"] != c["files"][k]["path"]
                 or "\0" in f["content"]

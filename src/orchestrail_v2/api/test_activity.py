@@ -52,6 +52,7 @@ def artifact(db, t, r, d, ac, n, raw, quarantine, *, image=False):
 def browser_error(r, ac, n, resume, block):
     return error(
         block.code,
+        retryable=getattr(block, "retryable", None),
         runner_mode=r.browser_runner,
         profile_policy=r.browser_profile_policy,
         interrupted_ac_id=ac,
@@ -60,7 +61,7 @@ def browser_error(r, ac, n, resume, block):
         step_round=n,
         reason=block.reason,
         mcp_fallback_hint=block.code == "EGO_LITE_UNAVAILABLE",
-        handback=block.code == TAKEOVER or bool(resume.get("handback")),
+        handback=block.retryable is not False and (block.code == TAKEOVER or bool(resume.get("handback"))),
         locked_by_hint="ANOTHER_TEST" if block.code == LOCKED else None,
     )
 
@@ -80,7 +81,7 @@ def capture(db, r, v, d, lease, n, ac, content, previous):
         or previous.status != "HANDOFF"
         or expired(previous.expires_at)
     ):
-        raise port.BrowserBlock(reason="TIMEOUT")
+        raise port.BrowserBlock(TAKEOVER, "HANDLE_LOST", retryable=False)
     with lab.serve(
         lease,
         content,
@@ -135,6 +136,10 @@ def test_step(db, t, r, x, v):
     d = x.data
     r.testing_started_at = r.testing_started_at or m.utcnow()
     plan = db.get(m.PlanVersionRow, r.approved_plan_id)
+    if d.get("real_git"):
+        from ..runner import pipeline
+
+        return pipeline.advance(db, t, r, x, v, db.get(m.ProjectRow, t.project_id), plan)
     cases = plan.snapshot["testcases"]
     n = len(d["reports"]) + 1
     resume = d.get("browser_resume") or {}
@@ -231,6 +236,7 @@ def test_step(db, t, r, x, v):
             )
         )
     report = dict(
+        preview_mode="MANAGED_PREVIEW",
         manual_code_edit=bool(d["manual"]),
         testcase_digest=plan.testcase_artifact_ref,
         round_no=n,
@@ -276,6 +282,7 @@ def test_step(db, t, r, x, v):
         reports=[*d["reports"], report],
         browser_resume=None,
         browser_blocked=bool(r.last_browser_error),
+        handle_lost=(r.last_browser_error or {}).get("retryable") is False,
         retry=min(
             1,
             d["retry"] + int(outcome == "ENV_INTERRUPTED" and not r.last_browser_error),

@@ -8,7 +8,6 @@ import os
 import re
 import secrets
 import ssl
-import stat
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -23,6 +22,7 @@ from ..ai.redaction import SENSITIVE, contains_credentials
 from ..api.errors import fail
 from ..diagnostics import PrivateDict, private_requests
 from ..persistence import models as m
+from ..workspace.platform import check_private
 
 
 def private_json(path):
@@ -31,13 +31,8 @@ def private_json(path):
         raise ValueError()
     with p.open() as src:
         st = os.fstat(src.fileno())
-        if (
-            st.st_uid != os.getuid()
-            or st.st_mode & 0o077
-            or not stat.S_ISREG(st.st_mode)
-            or st.st_nlink != 1
-            or st.st_size > 65536
-        ):
+        check_private(p, descriptor=src.fileno())
+        if st.st_size > 65536:
             raise ValueError()
         return json.load(src)
 

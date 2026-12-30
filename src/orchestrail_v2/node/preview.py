@@ -10,6 +10,7 @@ from pydantic import Field
 
 from ..ai.redaction import contains_credentials
 from ..api import engine, lab
+from ..runner import preview as managed
 from ..api.control import expired, fingerprint
 from ..api.errors import fail, install_errors
 from ..persistence import models as m
@@ -62,7 +63,9 @@ def validate(lease, run):
 
 def read(db, run, lease, path):
     validate(lease, run)
-    if path not in PATHS:
+    x = db.get(m.Execution, run.id)
+    generic = bool(x and x.data.get("real_git"))
+    if not managed.valid(path) or (not generic and path not in PATHS):
         fail(404)
     if run.dispatch_mode == "LOCAL_TICK":
         # Offline compatibility is data-only. An absent remote route never
@@ -90,12 +93,28 @@ def read(db, run, lease, path):
         data = base64.b64decode(result["content"], validate=True)
     except Exception:
         fail(422, "SNAPSHOT_RESTORE_UNAVAILABLE", missing_items=["node_preview"])
-    return safe(data)
+    return managed.check_content(data, path) if generic else safe(data)
 
 
 def resolve(db, run, lease, path, *, local=False):
     from ..api.lifecycle import restore, snapshot_image
 
+    x = db.get(m.Execution, run.id)
+    if x and x.data.get("real_git"):
+        service = managed.SERVICES.get(lease.id)
+        if not service or x.data["preview_mode"] != "MANAGED_PREVIEW" or not managed.valid(path):
+            fail(404)
+        if lease.snapshot_manifest_ref.startswith("snap://"):
+            restore(db, lease, restart=False)
+        elif not any(
+            a["lease_id"] == lease.id and a["tested_commits_hash"] == lease.tested_commits_hash
+            and fingerprint(a["tested_commits_map"]) == lease.tested_commits_hash
+            and a["outcome_category"] == "PASS" for a in x.data["reports"]
+        ):
+            fail(404)
+        return service.read(run.id, lease.tested_commits_hash, path)
+    if path not in PATHS:
+        fail(404)
     persistent = lease.snapshot_manifest_ref.startswith("snap://")
     if persistent:
         files = restore(db, lease, restart=False)
@@ -165,6 +184,11 @@ def start(db, run, key, commits, old):
         return result["manifest"]
     if os.getenv("ORCHESTRAIL_DOCKER_IMAGE") or run.node_id != engine.NODE:
         raise ValueError()
+    x = db.get(m.Execution, run.id)
+    if x and x.data.get("real_git"):
+        from ..runner.acceptance import start as replay
+
+        return replay(db, run, key, old)
     files = restore(db, old) if old else engine.files(run.id, commits)
     image = snapshot_image(db, old) if old else None
     if image:
@@ -199,6 +223,7 @@ def provision(db, run, command):
         or x.phase not in ("DELIVERING", "WAITING_ACCEPTANCE")
     ):
         fail(404)
+    old = None
     if command.old_lease_id:
         old = db.get(m.TestServiceLeaseRow, command.old_lease_id)
         if (
@@ -209,6 +234,11 @@ def provision(db, run, command):
             or old.tested_commits_hash != command.digest
         ):
             fail(404)
+    if x.data.get("real_git"):
+        from ..runner.acceptance import start as replay
+
+        return dict(lease_id=command.lease_id, manifest=replay(db, run, command.lease_id, old))
+    if old:
         files = restore(db, old)
         image = snapshot_image(db, old)
         DockerRuntimeAdapter(run.id, old.id, image).stop()
@@ -243,7 +273,7 @@ def application(factory):
                 or run.node_id != node
                 or not registry.live(db, run)
                 or db.get(m.TaskRow, run.task_id).org_id != spec["org_id"]
-                or body.path not in PATHS
+                or not managed.valid(body.path)
                 or request.url.query
             ):
                 fail(404)

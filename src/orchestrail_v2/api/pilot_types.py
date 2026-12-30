@@ -1,5 +1,6 @@
 from typing import Literal
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, StrictBool, model_validator
+from ..workspace.registry import PreviewMode, MANAGED, HEADLESS
 from . import inputs as i
 from .simulation import Confirm
 from .wave2_types import Repository
@@ -134,6 +135,7 @@ class Overdue(BaseModel):
 
 
 class AcceptanceRepo(BaseModel):
+    target_branch: str | None = None
     repo_key: str
     action_kind: str
     tested_commit: str
@@ -145,6 +147,33 @@ class AcceptanceRepo(BaseModel):
 
 
 class Workspace(BaseModel):
+    preview_mode: PreviewMode = MANAGED
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_lease(cls, data):
+        if not isinstance(data, dict):
+            return data
+        preview = data["preview_service"]
+        if not isinstance(preview, dict):
+            return data
+        frozen = preview.get("workspace_metadata") or {}
+        mode = frozen.get("preview_mode", data.get("preview_mode", MANAGED))
+        branches = frozen.get("target_branches", {})
+        repos = [
+            dict(repo, target_branch=branches.get(repo["repo_key"], repo.get("target_branch")))
+            for repo in data["repositories"]
+        ]
+        if mode == HEADLESS:
+            preview = dict(preview, status="NOT_APPLICABLE", preview_path=None,
+                           can_restart=False, remaining_seconds=0)
+            checks = data["access_checks"]
+            data = dict(data, access_checks=dict(
+                checks, preview_service_accessible=True,
+                missing_access_items=[k for k in checks["missing_access_items"] if k != "preview"],
+            ))
+        return dict(data, preview_mode=mode, preview_service=preview, repositories=repos)
+
     task_id: str
     revision_id: str
     run_id: str

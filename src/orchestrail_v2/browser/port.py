@@ -14,8 +14,15 @@ class Step:
     round_no: int
     ac_id: str
     resume: dict | None = None
+    managed: bool = False
+    path: str = ""
+    expected: str = field(default="", repr=False)
 
     def __post_init__(self):
+        from ..runner.preview import valid
+
+        if not valid(self.path):
+            raise ValueError("invalid test path")
         if not (
             re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{2,4}", self.url)
             and re.fullmatch("[a-f0-9]{32}", self.run_id)
@@ -41,8 +48,9 @@ class BrowserRunnerPort(Protocol):
 
 
 class BrowserBlock(Exception):
-    def __init__(self, code="EGO_LITE_UNAVAILABLE", reason="CONNECT_FAILED"):
+    def __init__(self, code="EGO_LITE_UNAVAILABLE", reason="CONNECT_FAILED", *, retryable=None):
         super().__init__(code)
+        self.retryable = retryable
         self.code, self.reason = code, reason
 
 
