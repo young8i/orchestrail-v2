@@ -1,6 +1,6 @@
 # Orchestrail V2 平台管理台「业务项目与仓库可视化接入」核心交互流程规范
 
-**版本**　v1.0（`oil-ux` 交付物 · 基于 `main` `2dc74027` · 对应产品事项 237 · 待 O1–O4 签核） · 更新于 2026-12-31  
+**版本**　v1.1（`oil-ux` 交付物 · 基于 `main` `2dc74027` · 对应产品事项 237 · **2026-12-31 已签核：O1=A, O2=B, O3=A, O4=A**） · 更新于 2026-12-31  
 **关联文档**　[实施计划](../plans/v2-web-project-onboarding-plan.md) · [增量界面规范](v2-web-project-onboarding-ui-spec.md) · [API 与错误码契约](../architecture/api-contract-v2-web-project-onboarding.md) · [通用单仓/多仓交互流程](v2-generic-business-repo-ux-flows.md) · [产品决策](../decisions/architecture-decisions.md) · [文档目录](../README.md)
 
 > **本规范职责边界**：严格遵循 `oil-ux` 原则，只解决一件事——**让平台管理员用最少的决定、零命令行完成真实业务项目的安全接入与模拟试点启用，出了岔子能一眼看懂原因并从中断处接着办**。视觉样式、组件拆分与双视口实现交给 [增量界面规范](v2-web-project-onboarding-ui-spec.md)。文中交互基于当前代码库静态分析定型，**尚未经真实页面实操走查**，须在 Wave W-2/W-3 落地后通过 E2E 与真实浏览器验收。
@@ -31,7 +31,7 @@
 
 ```mermaid
 flowchart LR
-  S0["入口：管理中心 → 项目接入\n区分受保护演示项目 mall-core\n与可治理业务项目"] --> S1["步骤 1：基本信息、1..N 仓库\n与传输安全策略\n（内网 HTTP 受运维白名单约束）"]
+  S0["入口：管理中心 → 项目接入\n区分受保护演示项目 mall-core\n与可治理业务项目"] --> S1["步骤 1：基本信息、1..N 仓库\n与传输安全策略\n（内网 HTTP 自由输入 RFC1918 私网 IPv4+端口 · 可选白名单收紧）"]
   S1 --> S2["步骤 2：双机器人只写令牌\n与实名成员映射\n（绝不回显 · 零 DB 明文）"]
   S2 --> S3["步骤 3：R1 命令白名单\n与预览模式\n（支持只读拉取分支与 SHA-256）"]
   S3 --> SAVE["原子保存为草稿\n（DRAFT · 0 远端写入）"]
@@ -55,7 +55,7 @@ flowchart LR
   - 项目标识 `project_id`（等宽唯一键，前端即时拦截 `mall-core` / 演示前缀）与显示名称；
   - 传输策略二选一（**默认推荐 `HTTPS_STRICT`**）：
     - 选择 **`HTTPS_STRICT`**：输入精确 `https://host[:port]`，可选展开粘贴企业公共 CA PEM（拒绝含 `PRIVATE KEY` 内容）；
-    - 选择 **`CONTROLLED_INTRANET_HTTP`**（仅当服务端 `allowed_intranet_http_origins` 非空时可选，否则置灰并提示“当前环境未在运维白名单放行内网 HTTP”）：从运维预审下拉框中精确选择目标原点（如 `http://10.67.76.72:8888`），并强制勾选单条风险确认——*“我已知晓内网明文 HTTP 风险，确认仅限精确 `host:port`、禁跳转、禁代理且默认 SIMULATION 零写入”*；
+    - 选择 **`CONTROLLED_INTRANET_HTTP`**（2026-12-31 已签核 O2 = 方案 B）：默认允许平台管理员自由输入任意合法 **RFC1918 私网 IPv4 地址与显式端口**（如 `http://10.67.76.72:8888`、`http://172.16.x.x:8080`、`http://192.168.x.x:8888`），前端实时校验 RFC1918 私网地址与显式端口，即时拦截公网 IP、域名、链路本地（`169.254.0.0/16`）、回环地址（`127.0.0.0/8` / `::1`）及组播/未指定地址；若后端配置了可选运维附加收紧围栏（`allowed_intranet_http_origins` 非空），则在输入框旁展示运维限定快捷芯片与提示，支持一键点选并约束须命中限定原点；同时强制勾选单条风险确认——*“我已知晓内网明文 HTTP 风险，确认仅限精确 RFC1918 私网 `IPv4:port`、禁跳转、禁代理且默认 SIMULATION 零写入”*；
   - 仓库清单（支持 1 仓单行极简态，或点击 `[+ 添加仓库]` 增至 `N` 仓）：每仓填 `repo_key`、`project_path`（如 `crb/hospital_case_management`）、`gitlab_project_id`（纯数字）、`target_branch`（默认 `main`，可后续一键拉取受保护分支覆写）、`repo_role`（默认 `MODIFIABLE`）与 `node_selector`（从服务端在线节点下拉选择）。
 
 #### 步骤 2：双机器人只写令牌与本人实名映射
@@ -118,7 +118,7 @@ flowchart LR
 4. **会话过期（`401`）**：
    - 立即清空内存中的所有只写密码框字符串，引导重新 OIDC 认证，杜绝凭证滞留浏览器内存。
 5. **非管理员只读与无权限态**：
-   - **`AUDITOR` / `OPS` / `PROJECT_MANAGER`**：可进入「项目接入」Tab 只读查看**本人拥有角色的已授权项目**清单、传输安全标注、凭据存在态（`✓ 双令牌已托管` / `○ 待配置`）与最近 Step-1 诊断摘要（不展示运维内网 HTTP 白名单与成员目录）；顶部显示中性说明条 *“当前账号仅具已授权项目只读查看权限，新建、轮换与启停仅限 PLATFORM_ADMIN 执行”*，隐藏全部写按钮；
+   - **`AUDITOR` / `OPS` / `PROJECT_MANAGER`**：可进入「项目接入」Tab 只读查看**本人拥有角色的已授权项目**清单、传输安全标注、凭据存在态（`✓ 双令牌已托管` / `○ 待配置`）与最近 Step-1 诊断摘要（不展示可选运维附加围栏清单与成员目录）；顶部显示中性说明条 *“当前账号仅具已授权项目只读查看权限，新建、轮换与启停仅限 PLATFORM_ADMIN 执行”*，隐藏全部写按钮；
    - **普通 `DEVELOPER` / `INDEPENDENT_SECURITY`**：在管理中心点击「项目接入」仅展示清晰 `GuardBanner`（`ROLE_FORBIDDEN`）说明所需专项角色，绝不泄露任何项目配置细节或内网原点地址。
 
 ---

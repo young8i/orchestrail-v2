@@ -1,6 +1,6 @@
 # Orchestrail V2 平台管理台「业务项目与仓库可视化接入」增量界面规范（UI Spec）
 
-**版本**　v1.0（`oil-ui` 增量设计规格 · 继承 R3-03 现代效能工作台 · 基于 `main` `2dc74027` · 对应产品事项 237 · 待 O1–O4 签核） · 更新于 2026-12-31  
+**版本**　v1.1（`oil-ui` 增量设计规格 · 继承 R3-03 现代效能工作台 · 基于 `main` `2dc74027` · 对应产品事项 237 · **2026-12-31 已签核：O1=A, O2=B, O3=A, O4=A**） · 更新于 2026-12-31  
 **继承与关联基线**　[DESIGN.md（v0.1）](DESIGN.md) · [通用单仓/多仓 UI 规范](v2-generic-business-repo-ui-spec.md) · [交互流程规范](v2-web-project-onboarding-ux-flows.md) · [API 与错误码契约](../architecture/api-contract-v2-web-project-onboarding.md) · [实施计划](../plans/v2-web-project-onboarding-plan.md)
 
 > **视觉系统对齐与规范冲突显式说明（`oil-ui` 规范核对）**：
@@ -23,7 +23,7 @@
 首屏从上到下仅保留 3 个清晰层级（零营销导语、零无增量 KPI 大卡）：
 
 1. **单行工作区操作栏（`.section-bar`）**：
-   - 左侧：标题「业务项目与仓库接入台账」+ 紧凑脱敏状态芯片（如 `已接入 1 个业务项目`、`默认锁定 SIMULATION · 0 远端写入`）；若运维配置了 `allowed_intranet_http_origins`，附加中性芯片 `运维允许内网 HTTP：1 个精确原点`；
+   - 左侧：标题「业务项目与仓库接入台账」+ 紧凑脱敏状态芯片（如 `已接入 1 个业务项目`、`默认锁定 SIMULATION · 0 远端写入`）；若后端返回非空 `allowed_intranet_http_origins`（可选运维附加收紧围栏生效），附加中性芯片 `运维附加内网 HTTP 收紧：N 个精确原点`（默认未配置时按 O2=B 放行全部合法 RFC1918 私网 `IPv4:port`，无需展示受限提示）；
    - 右侧：次按钮 `[刷新台账]` + **唯一海蓝主按钮 `[+ 接入业务项目]`**（仅 `can_manage_project_onboarding === true` 时渲染）。
 2. **受保护演示项目与业务项目统一台账表（`.table-wrap` + `.responsive-table`）**：
 
@@ -52,7 +52,7 @@
 | `frontend/src/components/onboarding/onboardingHelpers.ts` | 管理台表单即时校验、9 个新增错误码中文指引与脱敏辅助函数 | ≤ 220 行 | 随 `AdminProjectOnboardingPanel` 懒加载 |
 | `frontend/src/components/onboarding/AdminProjectOnboardingPanel.tsx` | 项目列表台账、状态过滤、选中项详情与操作分发 | ≤ 360 行 | `AdminCenterView` 内 `React.lazy` |
 | `frontend/src/components/onboarding/AdminProjectWizardDrawer.tsx` | 三步向导/编辑右侧抽屉骨架、步骤条、脏离开保护与提交事务 | ≤ 340 行 | `AdminProjectOnboardingPanel` 内 `React.lazy` |
-| `frontend/src/components/onboarding/AdminProjectRepoStep.tsx` | 步骤 1：基本信息、1..N 仓库行编辑器与 HTTPS/白名单内网 HTTP 策略 | ≤ 360 行 | 随 Wizard 懒加载 chunk |
+| `frontend/src/components/onboarding/AdminProjectRepoStep.tsx` | 步骤 1：基本信息、1..N 仓库行编辑器与 HTTPS / 受控 RFC1918 私网 HTTP 策略（含实时格式校验、可选运维白名单快捷芯片与明文风险二次确认） | ≤ 360 行 | 随 Wizard 懒加载 chunk |
 | `frontend/src/components/onboarding/AdminProjectCredentialStep.tsx` | 步骤 2：只写双机器人密码框（已配置/更换切换）与实名成员映射 | ≤ 340 行 | 随 Wizard 懒加载 chunk |
 | `frontend/src/components/onboarding/AdminProjectCommandStep.tsx` | 步骤 3：R1 命令白名单行编辑器、`reviewed_files` SHA-256 与只读辅助拉取 | ≤ 380 行 | 随 Wizard 懒加载 chunk |
 | `frontend/src/components/onboarding/AdminProjectVerifyCard.tsx` | 一键 Step-1 进度态、分仓 6 项诊断明细条、修复指引与启用 SIMULATION 闸门 | ≤ 320 行 | 随 OnboardingPanel chunk |
@@ -70,6 +70,10 @@
   - 桌面端（`1440×900`）：右侧滑出 `min(780px, 60vw)`，半透明冷灰遮罩；顶部固定（`position: sticky`）抽屉标题 + 三步指示器（`1. 仓库与传输 → 2. 凭据与成员 → 3. R1 命令白名单`）+ `[关闭 (Esc)]`；中部独立滚动；底部固定（`position: sticky`）安全声明与操作条（`[上一步]` / `[下一步]` / 最后一步主按钮 **`[保存项目并去核验]`**）。
   - 移动端（`390×844`）：全屏 `100vw × 100dvh` 底滑工作区，步骤条压缩为紧凑数字态 `1/3 · 仓库与传输`，底部操作按钮通栏高度 `≥ 44px`。
 - **防误操作与未保存保护**：任意步骤有未提交改动时接入 `registerDirtyGuard`，关闭抽屉或切换视图触发既有 `UnsavedLeaveDialog`；编辑既有项目时步骤条支持自由跳转，新建项目支持前序步骤通过即时校验后步进。
+- **步骤 1 受控内网 HTTP 表单控件（`AdminProjectRepoStep.tsx` · 对齐 O2 = 方案 B）**：
+  - 选中 `CONTROLLED_INTRANET_HTTP` 时，渲染等宽文本输入框允许平台管理员自由输入任意合法 **RFC1918 私网 IPv4 + 显式端口**（占位符 `http://10.67.76.72:8888`），行内实时格式校验 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16` 与 `1..65535` 显式端口，即时红框拦阻公网 IP、域名、链路本地（`169.254.0.0/16`）、回环地址（`127.0.0.0/8` / `::1`）及组播/未指定地址；
+  - 若后端返回的 `allowed_intranet_http_origins` 非空（可选运维附加收紧围栏生效），在输入框下方渲染**运维限定快捷芯片与提示条**（点击芯片一键回填原点；输入不在清单内的原点时行内即时提示受附加围栏约束）；默认空数组时不展示限制提示；
+  - 固定渲染琥珀描边风险提示卡 + 强制勾选框（`confirm_intranet_http_risk === true`），未勾选前禁用「下一步」与保存动作。
 
 ### 3.2 只写密码框与「已配置 / 更换令牌」切换态（`AdminProjectCredentialStep.tsx` & `AdminProjectRotateModal.tsx`）
 

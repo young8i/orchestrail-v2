@@ -419,6 +419,15 @@ S 编号指向[业务场景](../product/review-scenarios.md)，用于选择输�
   - [m1_release.py](../../deploy/mn01/access/m1_release.py) 发布目标锚点暂保持 `de8d909`，待正式升级窗口获准时对齐最新 `main` 打包并独立核准前端清单；
   - Ego 真机绑定独立留在事项 215 并行推进；既有门禁 G3 剩余 4 项人工现场核验（`V2-006`/`V2-011`/`V2-012` 缺真环境实证与 `V2-038` 四条红线记「未验证」）及门禁 `G-FSN` 真环境终审均继续诚实保留暂不放行。
 
+### 2026-12-31 · 平台管理台「业务项目与仓库可视化接入」前置决策（O1–O4）主人正式签核与 M-2 哨兵修复合入记录
+
+- **决策主体与合入基线**：2026-12-31 · 需求提出人（主人）于事项 237 正式签核平台管理台可视化接入全部 4 项前置决策（详见[实施计划 §6](../plans/v2-web-project-onboarding-plan.md#o1-o4)与 [API 契约](../architecture/api-contract-v2-web-project-onboarding.md)），并授权按序无冲突 `--no-ff` 合入 M-2 设备核对码偶发哨兵修复（`881a1bb` → 合并 `6635e42`）与 5 份规划文档（`0972823` → 合并 `444a9e7`）至本地 `main`，随后并行启动 Wave W-1（后端）与 Wave W-2（前端）开发：
+  - **O1（2026-12-31 已签核：方案 A）**：仅限 `PLATFORM_ADMIN` 专项角色执行业务项目接入、编辑、轮换、核验与撤出，其他治理角色仅只读查看本人有角色的项目，与 `DEVELOPER` 角色严格隔离；
+  - **O2（2026-12-31 已签核：方案 B）**：**允许 `PLATFORM_ADMIN` 在网页中自由填写任意合法 RFC1918 私网 IPv4 地址和显式端口**（`10.x.x.x:<port>`、`172.16-31.x.x:<port>`、`192.168.x.x:<port>`），不再强制要求服务端预先配置 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST` 白名单才能保存；严格保留全部安全硬边界——硬拒公网 IP、链路本地（`169.254.0.0/16`）、回环地址（生产态禁止 `127.0.0.0/8` / `::1`）、组播/未指定地址与域名，强制四把硬锁（`origin == pin`、`follow_redirects=False`、`trust_env=False`、禁代理环境变量）+ 网页端强制勾选明文风险二次确认（`confirm_intranet_http_risk === true`）+ `10 次/分` 限流 + `1 MiB` 流式体积上限 + 不可变审计；若运维额外设置了 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST`，则作为**可选附加收紧围栏**生效（`GET /v2/admin/projects` 的 `allowed_intranet_http_origins` 空数组表示放行全部合法 RFC1918 私网 IPv4:port，非空时仅放行白名单内精确原点；违规或命中附加围栏约束均返回 `422 INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED`）；`HTTPS_STRICT` 同步硬拒回环、链路本地（`169.254.0.0/16`、`fe80::/10`）、组播与 DNS Rebinding，放行合法 RFC1918 私网 HTTPS（严格 TLS 校验证书）；
+  - **O3（2026-12-31 已签核：方案 A）**：本机受控 `0700`/`0600` 私有目录托管（`private/infra/projects/<project_id>/` + `private/infra/projects.generation` + 启动期崩溃对账，与现有离线运维工具互通，PostgreSQL 零明文令牌、零令牌指纹）+ 预留 `VaultBackend` AES-256-GCM 信封加密升级扩展位；
+  - **O4（2026-12-31 已签核：方案 A）**：双轨制（支持网页一键只读拉取受保护分支列表并内存流式计算受审文件 SHA-256 辅助填表 + 保留手工粘贴兜底）。
+- **对既有技术议题与门禁边界的影响**：上述签核锁定了 Web 管理台接入链路中的 `V2-006`（受控私网 HTTP/HTTPS SSRF 防线、零自动合并与默认 `SIMULATION`）、`V2-011`（PostgreSQL 零明文凭据、只写不回显与 `297+` 零子串防泄密扩展）及 `V2-102`（`PLATFORM_ADMIN` 单角色隔离）工程边界；本次合入不含 Web 项目接入业务代码变更，**`mn01` `28443` 维持 `0aa0c0e / DB 0005 / SIMULATION` 未切换**，既有门禁 G3 剩余 4 项人工现场核验与门禁 `G-FSN` 真环境终审仍诚实保留暂不放行。
+
 ### 建议评审安排
 
 下表沿用已有分工建议。其余议题按验证阶段准备材料。
