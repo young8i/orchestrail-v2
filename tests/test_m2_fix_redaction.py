@@ -1,5 +1,6 @@
 """Static and dynamic diagnostics gates for the six M-2 fixes."""
 
+import base64
 import hashlib
 import importlib
 import json
@@ -17,7 +18,7 @@ from fastapi import HTTPException
 
 from orchestrail_v2.ai.drivers import engineer
 from orchestrail_v2.ai.drivers.live import Failure
-from test_m2_redaction import ACCESS, FILES, exercise
+from test_m2_redaction import ACCESS, FILES, check_device_output, device_responses, exercise
 from test_mn01_fullstack import private
 from test_mn01_review import home as installation
 from test_secret_redaction_guard import scan
@@ -176,11 +177,24 @@ def attempt(name, module, home, monkeypatch, raw, mapping):
     return exercise(name, module, home, raw, mapping, monkeypatch)
 
 
-@pytest.mark.parametrize("name", [*PRODUCTION, *FIXTURES])
-def test_review_dynamic_sentinel(name, home, monkeypatch, capfd, caplog):
+def private_samples():
     raw = secrets.token_urlsafe(34)
     actor = secrets.token_urlsafe(21)
     mapping = json.dumps({actor: secrets.randbelow(90000000) + 10000000})
+    return raw, actor, mapping
+
+
+def check_private_output(rendered, raw, actor, mapping):
+    for sample in (raw, actor, mapping):
+        fragments = [sample[i : i + 7] for i in range(len(sample) - 6)]
+        prefix = hashlib.sha256(sample.encode()).hexdigest()[:7]
+        if prefix in rendered.lower() or any(part in rendered for part in fragments):
+            pytest.fail("private output detected", pytrace=False)
+
+
+@pytest.mark.parametrize("name", [*PRODUCTION, *FIXTURES])
+def test_review_dynamic_sentinel(name, home, monkeypatch, capfd, caplog):
+    raw, actor, mapping = private_samples()
     module = importlib.import_module(("orchestrail_v2." if "." in name else "") + name)
     if name == "test_m2_runtime":
         monkeypatch.setattr(module.io, "select", lambda *a: ([True], [], []))
@@ -203,10 +217,60 @@ def test_review_dynamic_sentinel(name, home, monkeypatch, capfd, caplog):
     rendered = repr(
         (result, out, stderr, caplog.text, [r.args for r in caplog.records])
     )
-    for sample in (raw, actor, mapping):
-        fragments = [sample[i : i + 7] for i in range(len(sample) - 6)]
-        fragments.append(hashlib.sha256(sample.encode()).hexdigest()[:7])
-        if any(part in rendered for part in fragments):
-            pytest.fail("private output detected", pytrace=False)
+    check_private_output(rendered, raw, actor, mapping)
+    if name == "device":
+        check_device_output(home, result[0], rendered)
     if stderr or out != ("ok=false\n" if name == "m2" else ""):
         pytest.fail("unexpected diagnostic output", pytrace=False)
+
+
+@pytest.mark.parametrize("kind", ["digits", "numeric-prefix", "mixed"])
+def test_device_challenge_boundary(home, kind, capfd, caplog):
+    import device
+
+    # Explicit synthetic issuer inputs. Never select or retry a random challenge.
+    byte = {"digits": 154, "numeric-prefix": 46, "mixed": 1}[kind]
+    challenge = base64.urlsafe_b64encode(bytes([byte]) * 32).rstrip(b"=").decode()
+    code = hashlib.sha256(challenge.encode()).hexdigest()[:12].upper().encode()
+    if code.isdigit() != (kind == "digits") or code[:7].isdigit() != (kind != "mixed"):
+        pytest.fail("invalid synthetic challenge class", pytrace=False)
+
+    raw, actor, mapping = private_samples()
+    with caplog.at_level(logging.DEBUG):
+        body, headers, denied = device_responses(device, home, raw, mapping, challenge)
+        out, err = capfd.readouterr()
+    diagnostics = (out, err, caplog.text, [r.args for r in caplog.records])
+    if out or err:
+        pytest.fail("unexpected diagnostic output", pytrace=False)
+
+    def check(page, extra=None):
+        rendered = repr((page, headers, denied, diagnostics, extra))
+        check_private_output(rendered, raw, actor, mapping)
+        check_device_output(home, page, rendered)
+
+    check(body)
+    # The same bytes must still trip the guard if derived from a protected input.
+    with pytest.raises(pytest.fail.Exception, match="private output detected"):
+        check_private_output(repr(body), challenge, actor, mapping)
+
+    wrong = code[:-1] + (b"0" if code[-1:] != b"0" else b"1")
+    invalid = [
+        body.replace(b"strong", b"em"),
+        body.replace(code, wrong),
+        body + code,
+        body + wrong,
+        body + challenge.encode(),
+    ]
+    if not code.isdigit():
+        invalid.append(body.replace(code, code.lower()))
+    for page in invalid:
+        with pytest.raises(pytest.fail.Exception, match="unexpected device output"):
+            check(page)
+    for leak in (challenge[:7], code[:7], code[:7].lower()):
+        with pytest.raises(pytest.fail.Exception, match="unexpected device output"):
+            check(body, leak)
+    for sample in (raw, actor, mapping):
+        prefix = hashlib.sha256(sample.encode()).hexdigest()[:7]
+        for leak in (sample, sample[1:8], prefix, prefix.upper()):
+            with pytest.raises(pytest.fail.Exception, match="private output detected"):
+                check(body + leak.encode())

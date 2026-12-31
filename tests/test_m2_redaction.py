@@ -1,11 +1,13 @@
 """One changing sentinel at each M-2 production boundary. Never echo a failing value."""
 
 import asyncio
+import hashlib
 import importlib
 import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -59,6 +61,40 @@ def test_static_production_sinks(name):
         )
 
 
+def device_responses(module, service, marker, mapping, challenge):
+    device(service.PRIVATE, "device.pub")
+    instance = module.Device(service.PRIVATE, "https://local.invalid")
+    requests = [Stub(cookies={module.COOKIE: value}) for value in (marker, mapping)]
+    page = instance.begin(challenge, requests[0])
+    if page.status_code != 200 or (service.PRIVATE / "request").read_text() != challenge:
+        pytest.fail("device challenge not issued", pytrace=False)
+
+    # Only a pending request reads the presence cookie. Retry with each private
+    # input so both reach the real binding comparison without becoming the code.
+    denied = []
+    for request in requests:
+        response = instance.begin(challenge, request)
+        if response.status_code != 409:
+            pytest.fail("unexpected device retry", pytrace=False)
+        denied.append((response.body, response.raw_headers))
+    return page.body, page.raw_headers, denied
+
+
+def check_device_output(home, body, rendered):
+    challenge = (home.PRIVATE / "request").read_text()
+    digest = hashlib.sha256(challenge.encode()).hexdigest()
+    code = digest[:12].upper()
+    slot = f"<p>核对码 <strong>{code}</strong> · 3 分钟内有效</p>".encode()
+    if (
+        not isinstance(body, bytes)
+        or slot not in body
+        or re.findall(rb"[0-9a-fA-F]{12}", body) != [code.encode()]
+        or rendered.lower().count(digest[:7]) != 1
+        or any(challenge[i : i + 7] in rendered for i in range(len(challenge) - 6))
+    ):
+        pytest.fail("unexpected device output", pytrace=False)
+
+
 def exercise(name, module, service, marker, mapping, monkeypatch):
     from orchestrail_v2.ai import port
 
@@ -87,8 +123,6 @@ def exercise(name, module, service, marker, mapping, monkeypatch):
         return
     if name == "edge":
         # No web server or real upstream. The public block must be unconditional.
-        import re
-
         source = FILES[name].read_text()
         assert re.search(
             r"location [^\n]*?/v2/internal/\s*\{\s*return (403|404);\s*\}", source
@@ -97,9 +131,7 @@ def exercise(name, module, service, marker, mapping, monkeypatch):
         assert path.startswith("/v2/internal/") and "$request_body" not in source
         return
     if name == "device":
-        device(service.PRIVATE, "device.pub")
-        instance = module.Device(service.PRIVATE, "https://local.invalid")
-        return instance.begin(marker, Stub(cookies={})).body
+        return device_responses(module, service, marker, mapping, secrets.token_urlsafe(32))
     if name == "issuer":
         return module.check(not mapping)
     if name == "injection":
@@ -298,3 +330,5 @@ def test_dynamic_private_boundary(name, home, monkeypatch, capfd, caplog):
     ]
     if any(fragment in combined for fragment in fragments):
         pytest.fail("private data reached a diagnostic boundary", pytrace=False)
+    if name == "device":
+        check_device_output(home, result[0], combined)
