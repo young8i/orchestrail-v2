@@ -19,8 +19,8 @@ from injection import directory, require
 from m1_files import read, rename, sync, write
 from orchestrail_v2.diagnostics import PrivateDict, run_child
 
-NEW = "de8d9092f4dc5a69483ee7891935dede0759bff3"
-NEW_DIGEST = "42bc1b6e70e2dd55bbd9208c02a1f67cf2984062fd2a4ddf3d53dc1516105f3c"
+NEW = "51bc545102ebb2fc57a3aed6320efa90511393b6"
+NEW_DIGEST = "51449345e9ec983d9f8e3938c13217a7d8e9de84c9e23e0117950ca9a3582998"
 OLD = "0aa0c0e897059307ed9d24a864083ee90db3a556"
 CODE = (
     "src",

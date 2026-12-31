@@ -228,6 +228,21 @@ def assets():
     ).hexdigest()
 
 
+def test_candidate_pins_clean_release_without_tool_override(tmp_path):
+    from m1_release import NEW, candidate
+
+    assert NEW == "51bc545102ebb2fc57a3aed6320efa90511393b6"
+    bundle = tmp_path.resolve() / "candidate"
+    bundle.mkdir(mode=0o700)
+    release(bundle, NEW, candidate=True)
+    candidate(bundle, assets())
+    (bundle / "deploy/mn01/access/m1_release.py").write_bytes(
+        (ACCESS / "m1_release.py").read_bytes()
+    )
+    with pytest.raises(ValueError):
+        candidate(bundle, assets())
+
+
 def test_upgrade_and_rollback(pair):
     from m1_audit import audit
     from m1_pg import blank
