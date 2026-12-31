@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test e2e/wave1-contract.spec.ts e2e/wave2-contract.spec.ts e2e/wave3a-contract.spec.ts e2e/wave3b-contract.spec.ts e2e/real-ai-executor.spec.ts e2e/fullstack-node-egolite.spec.ts e2e/generic-business-repo.spec.ts",
+    "test:e2e": "playwright test e2e/wave1-contract.spec.ts e2e/wave2-contract.spec.ts e2e/wave3a-contract.spec.ts e2e/wave3b-contract.spec.ts e2e/real-ai-executor.spec.ts e2e/fullstack-node-egolite.spec.ts e2e/generic-business-repo.spec.ts e2e/web-project-onboarding.spec.ts",
     "test:e2e:live": "playwright test --config=playwright.live.config.ts e2e/wave0-live-backend.spec.ts e2e/wave3a-live-pilot.spec.ts"
   },
   "dependencies": {

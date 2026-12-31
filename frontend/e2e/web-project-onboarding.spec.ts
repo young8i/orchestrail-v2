@@ -1,0 +1,174 @@
+import { expect, test, type Page } from '@playwright/test';
+import { installWebProjectOnboardingMock } from './webProjectOnboardingMock';
+
+const E2E_DELIVERY_TOKEN = 'glpat-E2EDeliverySecret998811';
+const E2E_OBSERVER_TOKEN = 'glpat-E2EObserverSecret776622';
+const E2E_ROTATE_DEL = 'glpat-E2ERotateDelivery554433';
+const E2E_ROTATE_OBS = 'glpat-E2ERotateObserver221100';
+
+async function assertNoHorizontalOverflow(page: Page, label: string) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, `${label} 不得出现横向溢出`).toBeLessThanOrEqual(1);
+}
+
+async function assertZeroSecretsInClient(page: Page, secrets: string[]) {
+  const snapshot = await page.evaluate(() => ({
+    html: document.body.innerHTML,
+    local: JSON.stringify(window.localStorage),
+    session: JSON.stringify(window.sessionStorage),
+    url: window.location.href,
+  }));
+  for (const s of secrets) {
+    expect(snapshot.html).not.toContain(s);
+    expect(snapshot.local).not.toContain(s);
+    expect(snapshot.session).not.toContain(s);
+    expect(snapshot.url).not.toContain(s);
+  }
+}
+
+test.describe('Orchestrail V2 Wave W-2 管理中心「业务项目与仓库可视化接入」契约 E2E', () => {
+  test('PLATFORM_ADMIN 全流程：三步懒加载向导、O2=B 私网、O4 拉取、Step-1 诊断、启用 SIMULATION、轮换、双视口零溢出与键盘 A11y', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(String(e)));
+
+    const state = await installWebProjectOnboardingMock(page, { role: 'PLATFORM_ADMIN' });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?view=admin');
+    await expect(page.getByTestId('capabilities-table')).toContainText('can_manage_project_onboarding');
+
+    // 进入「项目接入」Tab，核验 mall-core 受保护不可编辑/轮换/撤出
+    await page.locator('[data-capability-tab="projects"]').click();
+    await expect(page.getByTestId('admin-project-onboarding-panel')).toBeVisible();
+    await expect(page.getByTestId('onboarding-row-mall-core')).toContainText('内置演示 · 只读不可删');
+    await expect(page.getByTestId('edit-project-btn-mall-core')).toHaveCount(0);
+    await expect(page.getByTestId('rotate-project-btn-mall-core')).toHaveCount(0);
+    await expect(page.getByTestId('withdraw-project-btn-mall-core')).toHaveCount(0);
+    await assertNoHorizontalOverflow(page, 'desktop-1440x900 onboarding-list');
+
+    // 打开三步懒加载向导，验证 Focus Trap、脏关闭保护（hideSaveAction）与 O2=B 校验
+    const openBtn = page.getByTestId('open-create-project-wizard-btn');
+    await openBtn.click();
+    await expect(page.getByTestId('project-wizard-drawer')).toBeVisible();
+    await page.keyboard.press('Tab');
+    const focusInsideWizard = await page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[data-testid="project-wizard-drawer"]')),
+    );
+    expect(focusInsideWizard).toBe(true);
+
+    // Step 1：O2=B 拒绝公网 IP，接受 RFC1918 私网 IPv4 + 显式端口 + 风险勾选
+    await page.getByTestId('wizard-project-id-input').fill('hospital-case-management');
+    // 测试 Esc 触发未保存离开保护（无「保存草稿并离开」按钮），点「继续编辑」留守
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('unsaved-leave-dialog')).toBeVisible();
+    await expect(page.getByTestId('unsaved-save-leave-btn')).toHaveCount(0);
+    await page.getByTestId('unsaved-stay-btn').click();
+    await expect(page.getByTestId('unsaved-leave-dialog')).toHaveCount(0);
+
+    await page.getByTestId('wizard-project-name-input').fill('医院病历管理系统');
+    await page.getByTestId('policy-intranet-http-radio').check();
+    await page.getByTestId('wizard-origin-input').fill('http://8.8.8.8:8888');
+    await expect(page.getByTestId('wizard-origin-err')).toContainText('禁止公网 IP');
+    await page.getByTestId('wizard-origin-input').fill('http://10.67.76.72:8888');
+    await page.getByTestId('wizard-confirm-http-risk-checkbox').check();
+    await page.getByTestId('repo-key-input-0').fill('hospital_case_management');
+    await page.getByTestId('repo-path-input-0').fill('crb/hospital_case_management');
+    await page.getByTestId('repo-gitlab-id-input-0').fill('42');
+    await page.getByTestId('wizard-next-btn').click();
+
+    // Step 2：只写双机器人令牌与实名成员绑定
+    await expect(page.getByTestId('wizard-step-2')).toBeVisible();
+    await page.getByTestId('bot-user-id-input-0').fill('108');
+    await page.getByTestId('delivery-token-id-input-0').fill('501');
+    await page.getByTestId('delivery-token-input-0').fill(E2E_DELIVERY_TOKEN);
+    await page.getByTestId('observer-bot-id-input-0').fill('109');
+    await page.getByTestId('observer-token-id-input-0').fill('502');
+    await page.getByTestId('observer-token-input-0').fill(E2E_OBSERVER_TOKEN);
+    await page.getByTestId('member-gitlab-id-input-0').fill('77');
+    await page.getByTestId('wizard-next-btn').click();
+
+    // Step 3：O4 一键只读拉取分支与 SHA-256 -> 提交保存
+    await expect(page.getByTestId('wizard-step-3')).toBeVisible();
+    await page.getByTestId('o4-remote-inspect-btn').click();
+    await expect(page.getByTestId('o4-inspect-result')).toBeVisible();
+    await page.getByTestId('apply-branch-release/2.0').click();
+    await page.getByTestId('apply-digest-pom.xml').click();
+    await page.getByTestId('wizard-submit-btn').click();
+
+    await expect(page.getByTestId('project-wizard-drawer')).toHaveCount(0);
+    await expect(page.getByTestId('onboarding-row-hospital-case-management')).toBeVisible();
+    expect(state.createdIds).toEqual(['hospital-case-management']);
+    await assertZeroSecretsInClient(page, [E2E_DELIVERY_TOKEN, E2E_OBSERVER_TOKEN]);
+
+    // 一键只读 Step-1：首测 FAIL 显示中文修复指引 -> 复测 6/6 PASS -> 一键启用 SIMULATION
+    await page.getByTestId('run-step1-verify-btn').click();
+    await expect(page.getByTestId('verify-remediation-TARGET_BRANCH_PROTECTION')).toContainText('BOT_CAN_PUSH_TARGET');
+    await page.getByTestId('run-step1-verify-btn').click();
+    await expect(page.getByTestId('verify-pass-summary')).toContainText('0 远端写入');
+    await page.getByTestId('enable-simulation-btn').click();
+    await expect(page.getByTestId('onboarding-row-hospital-case-management')).toContainText('SIMULATION 试点中');
+    expect(state.enabledIds).toEqual(['hospital-case-management']);
+
+    // 轮换令牌弹窗：Esc 关闭归还焦点 + 轮换提交零明文残留
+    const rotateBtn = page.getByTestId('rotate-project-btn-hospital-case-management');
+    await rotateBtn.click();
+    await expect(page.getByTestId('onboarding-modal-rotate')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('onboarding-modal-rotate')).toHaveCount(0);
+    await rotateBtn.click();
+    await page.getByTestId('rotate-del-token-hospital_case_management').fill(E2E_ROTATE_DEL);
+    await page.getByTestId('rotate-obs-token-hospital_case_management').fill(E2E_ROTATE_OBS);
+    await page.getByTestId('onb-modal-reason-input').fill('季度安全轮换');
+    await page.getByTestId('onb-modal-submit-btn').click();
+    await expect(page.getByTestId('onboarding-modal-rotate')).toHaveCount(0);
+    expect(state.rotatedIds).toEqual(['hospital-case-management']);
+    await assertZeroSecretsInClient(page, [E2E_DELIVERY_TOKEN, E2E_OBSERVER_TOKEN, E2E_ROTATE_DEL, E2E_ROTATE_OBS]);
+
+    // 移动视口 390×844 零横向溢出 + 向导全屏渲染检查
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page, 'mobile-390x844 onboarding-list-and-verify');
+    await page.getByTestId('open-create-project-wizard-btn').click();
+    await expect(page.getByTestId('project-wizard-drawer')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'mobile-390x844 onboarding-wizard');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('project-wizard-drawer')).toHaveCount(0);
+
+    // 负向红线断言：零 V2-4 后移项、零自动合并、零治理角色代办按钮
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toContain('主动刷新外部来源');
+    expect(bodyText).not.toContain('取消中保存重做草稿');
+    expect(bodyText).not.toContain('逐项沿用旧改动');
+    expect(await page.getByRole('button', { name: /自动合并|立即合并|Merge MR/i }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('非管理员权限隔离：AUDITOR 只读零写按钮，普通 DEVELOPER 显示 ROLE_FORBIDDEN', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(String(e)));
+
+    const state = await installWebProjectOnboardingMock(page, { role: 'AUDITOR' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/?view=admin');
+    await expect(page.locator('[data-capability-tab="projects"]')).toContainText('项目接入（只读）');
+    await page.locator('[data-capability-tab="projects"]').click();
+    await expect(page.getByTestId('onboarding-readonly-banner')).toBeVisible();
+    await expect(page.getByTestId('open-create-project-wizard-btn')).toHaveCount(0);
+    await expect(page.getByTestId('run-step1-verify-btn')).toHaveCount(0);
+    await expect(page.getByTestId('enable-simulation-btn')).toHaveCount(0);
+    await assertNoHorizontalOverflow(page, 'desktop-1440x900 auditor-readonly');
+
+    state.role = 'DEVELOPER';
+    await page.goto('/?view=admin');
+    await expect(page.locator('[data-capability-tab="projects"]')).toContainText('项目接入（无权限）');
+    await page.locator('[data-capability-tab="projects"]').click();
+    await expect(page.getByTestId('onboarding-forbidden-banner')).toContainText('ROLE_FORBIDDEN');
+    await expect(page.getByTestId('onboarding-projects-table')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});

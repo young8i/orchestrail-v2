@@ -238,6 +238,7 @@ function WorkspaceShell() {
       <UnsavedLeaveDialog
         open={Boolean(pendingNavIntent)}
         label={pendingNavIntent?.label ?? '当前草稿'}
+        hideSaveAction={Boolean(pendingNavIntent?.hideSaveAction)}
         busy={writeActions.writeBusy}
         connectionLocked={isConnectionLocked}
         onSaveAndLeave={confirmLeaveWithSave}

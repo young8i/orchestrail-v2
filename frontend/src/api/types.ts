@@ -39,6 +39,7 @@ export interface Actor {
 export interface UserCapabilities {
   can_create_task: boolean;
   can_manage_project_policy: boolean;
+  can_manage_project_onboarding?: boolean;
   can_trigger_emergency_halt: boolean;
   can_manage_emergency_halt?: boolean;
   can_verify_ops_safe_stop: boolean;

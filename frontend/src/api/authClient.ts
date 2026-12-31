@@ -99,6 +99,9 @@ function normalizeCapabilities(raw?: Partial<UserCapabilities>): UserCapabilitie
   return {
     can_create_task: Boolean(raw?.can_create_task ?? false),
     can_manage_project_policy: Boolean(raw?.can_manage_project_policy ?? false),
+    ...(raw?.can_manage_project_onboarding !== undefined
+      ? { can_manage_project_onboarding: Boolean(raw.can_manage_project_onboarding) }
+      : {}),
     can_trigger_emergency_halt: canHalt,
     ...(raw?.can_manage_emergency_halt !== undefined ? { can_manage_emergency_halt: Boolean(raw.can_manage_emergency_halt) } : {}),
     can_verify_ops_safe_stop: Boolean(raw?.can_verify_ops_safe_stop ?? false),
@@ -368,18 +371,9 @@ export class DefaultAuthClient implements AuthClient {
     return this.session;
   }
 
-  getSession(): AuthSession {
-    return this.session;
-  }
-
-  getMode(): AuthMode {
-    return this.session.mode;
-  }
-
-  getCredentials(): RequestCredentials {
-    return 'include';
-  }
-
+  getSession(): AuthSession { return this.session; }
+  getMode(): AuthMode { return this.session.mode; }
+  getCredentials(): RequestCredentials { return 'include'; }
   getRequestHeaders(extra: Record<string, string> = {}): Record<string, string> {
     const headers: Record<string, string> = { Accept: 'application/json', ...extra };
     if (this.session.mode === 'sandbox_header' && this.session.actor) {
@@ -387,7 +381,6 @@ export class DefaultAuthClient implements AuthClient {
     }
     return headers;
   }
-
   switchSandboxActor(actorId: string): AuthSession {
     if (this.session.mode !== 'sandbox_header') {
       throw new Error('Cookie 会话模式下禁止直接切换 X-Actor-Id，请通过登出/登录切换账号');
@@ -397,8 +390,5 @@ export class DefaultAuthClient implements AuthClient {
     this.session = this.buildSandboxSession(actorId);
     return this.session;
   }
-
-  getKnownSandboxActors(): Actor[] {
-    return Object.values(SANDBOX_ACTORS);
-  }
+  getKnownSandboxActors(): Actor[] { return Object.values(SANDBOX_ACTORS); }
 }

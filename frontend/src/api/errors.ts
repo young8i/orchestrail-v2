@@ -119,6 +119,11 @@ export interface ApiErrorDetails {
   timeout_seconds?: number;
   log_artifact_id?: string | null;
   policy_reason?: string;
+  expected_config_version?: number;
+  current_config_version?: number;
+  config_version?: number;
+  conflict_kind?: string;
+  last_verify_status?: string;
   [key: string]: unknown;
 }
 
@@ -186,7 +191,8 @@ export class ApiError extends Error {
       (this.code === 'STALE_STATE_VERSION' ||
         this.code === 'STATE_VERSION_CONFLICT' ||
         this.code === 'STALE_TODO_VERSION' ||
-        this.code === 'TODO_VERSION_CONFLICT')
+        this.code === 'TODO_VERSION_CONFLICT' ||
+        this.code === 'STALE_PROJECT_CONFIG_VERSION')
     );
   }
 
