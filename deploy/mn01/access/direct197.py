@@ -77,7 +77,7 @@ def verify(config, agent):
 
 
 @contextmanager
-def project(deadline, valid, *, environment=None):
+def project(deadline, valid, *, environment=None, check_config=None):
     """Normal login and HOME. Only the short-lived synthetic project supplies overrides."""
     check_install()
     safe_dir(APP / "run")
@@ -104,6 +104,8 @@ def project(deadline, valid, *, environment=None):
                     metadata("debug", "agent", "general"), object_pairs_hook=unique
                 ),
             )
+            if check_config is not None:
+                check_config(config)
             del config
             require(not (cwd / ".git").exists())
         yield cwd, env
@@ -354,3 +356,88 @@ def permitted_write(method, path, body, *, fullstack=False):
     return bool(
         re.fullmatch(prefix + r"/(delivery-preflight|deliveries/simulate)", path)
     )
+
+
+def scoped_write(request, body):
+    """Deployment filter. Recheck the locked resource in Write.authorize too."""
+    import re
+    from orchestrail_v2.api.auth import COOKIE, authenticate
+    from orchestrail_v2.persistence import models as m
+
+    path, method = request.url.path, request.method
+    if (not isinstance(body, dict) or method not in ("POST", "PATCH", "PUT")
+            or request.scope["raw_path"] != path.encode()
+            or body.get("delivery_mode", "SIMULATION") != "SIMULATION"
+            or body.get("action") == "CONFIRM_REAL_DELIVERY"):
+        return False
+    task_route = re.fullmatch(r"/v2/tasks/([a-f0-9]{32})(?:/(.+))?", path)
+    plan = None
+    if task_route:
+        suffix = task_route[2]
+        if method == "PUT":
+            plan = re.fullmatch(r"plans/([a-f0-9]{32})/testcases", suffix or "")
+            if not plan and suffix != "next-revision-draft":
+                return False
+        elif method == "PATCH":
+            if suffix is not None:
+                return False
+        elif not re.fullmatch(
+            r"acceptance-service/restart|admission/resume|deliveries/simulate|delivery-preflight|"
+            r"handover/(?:request|return)|impacts(?:/[a-f0-9]{32}/resolve)?|operations|"
+            r"plans/[a-f0-9]{32}/steps-supplement|reopen|repo-write-grants|"
+            r"reviews/[a-f0-9]{32}/objections|revisions|sources/check-duplicates", suffix or ""
+        ):
+            return False
+    decision = re.fullmatch(r"/v2/decisions/([a-f0-9]{32})/resolve", path)
+    review = re.fullmatch(r"/v2/quarantine/([a-f0-9]{32})/verify-copy", path)
+    try:
+        with request.app.state.session_factory() as db:
+            actor = authenticate(db, request.cookies.get(COOKIE))
+            role = "INDEPENDENT_SECURITY" if review else "DEVELOPER"
+            if path == "/v2/tasks" and method == "POST":
+                key = body["project_id"]
+            else:
+                if task_route:
+                    task_id = task_route[1]
+                elif decision and method == "POST":
+                    obj = db.get(m.DecisionRow, decision[1])
+                    require(obj.owner_user_id == actor["id"] and obj.org_id == actor["org_id"])
+                    task_id = obj.task_id
+                elif review and method == "POST":
+                    obj = db.get(m.ArtifactRow, review[1])
+                    replacement = db.get(m.ArtifactRow, body["replacement_artifact_id"])
+                    require(obj.org_id == actor["org_id"] == replacement.org_id
+                            and obj.task_id == replacement.task_id and obj.run_id == replacement.run_id)
+                    task_id = obj.task_id
+                else:
+                    return False
+                t = db.get(m.TaskRow, task_id)
+                require(t.org_id == actor["org_id"] and (t.owner_user_id == actor["id"]) != bool(review))
+                require(db.get(m.TaskRevisionRow, t.current_revision_id).delivery_mode in
+                        (None, "SIMULATION"))
+                if not review:
+                    from orchestrail_v2.api.control import owner_access
+
+                    owner_access(db, actor, t)
+                if plan:
+                    version = db.get(m.PlanVersionRow, plan[1])
+                    require(version and version.run_id == t.active_run_id)
+                key = t.project_id
+            project_row = db.get(m.ProjectRow, key)
+            if not db.info["scope"].allowed(db, actor, project_row, role):
+                return False
+            if split := body.get("split_from_task_id"):
+                source = db.get(m.TaskRow, split)
+                require(source and source.org_id == actor["org_id"] and source.project_id == key
+                        and source.owner_user_id == actor["id"])
+            keys = {k for k, r in project_row.repositories.items() if r.modifiable}
+            for fields in (body, body.get("payload") or {}):
+                require(fields.get("project_id", key) == key)
+                require(fields.get("delivery_mode", "SIMULATION") == "SIMULATION")
+                for name in ("target_repo_keys", "repo_keys", "confirmed_repos", "repo_baselines"):
+                    if fields.get(name) is not None:
+                        require(set(fields[name]) <= keys)
+                require("repo_key" not in fields or fields["repo_key"] in keys)
+            return True
+    except Exception:
+        return False

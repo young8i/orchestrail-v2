@@ -250,8 +250,9 @@ def guard(db, t, p, r, x, token, key):
         fail(422, "WRITE_GRANT_MISSING")
 
 
-def implement(db, t, p, r, x, v, token, patches):
+def implement(db, t, p, r, x, v, token, patches, *, usage=None):
     d = x.data
+    source = x.phase
     fixing = x.phase == "FIX"
     commits, heads = dict(d["commits"]), dict(d["heads"])
     ledger = None
@@ -336,6 +337,10 @@ def implement(db, t, p, r, x, v, token, patches):
         retry=0,
         recap=0,
     )
+    if db.info.get("scope"):
+        from ..workspace import provenance
+
+        provenance.record(db, t, p, r, x, source, usage=usage, patches=patches)
 
 
 def files(run, commits):
@@ -429,6 +434,19 @@ def _step(factory, run_id, expected, temporal):
             return release_run(db, t, r, x, "node:" + NODE)
         if r.last_browser_error or r.last_node_error:
             return
+        if scope := db.info.get("scope"):
+            from ..workspace.staging import verify
+
+            if scope.role != "node" or not scope.matches(t, p, r, v):
+                return
+            try:
+                verify(t, p, r, d.get("commits"), check_tree=x.phase != "RETURNING",
+                       db=db, execution=x)
+            except HTTPException:
+                from ..node.state import error
+                r.last_node_error = error("REAL_REPO_MIRROR_UNAVAILABLE",
+                                          reason="INVALID_HANDOFF", node_id=r.node_id)
+                return
         if x.phase == "STOPPING_AGENT_FOR_HANDOVER":
             owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
             if (
@@ -476,13 +494,18 @@ def _step(factory, run_id, expected, temporal):
             with backup:
                 return implement(db, t, p, r, x, v, r.attempt_fence_token, [])
         if x.phase == "TEST":
-            return test_step(db, t, r, x, v)
+            result = test_step(db, t, r, x, v)
+            if scope:
+                from ..workspace import provenance
+
+                provenance.record(db, t, p, r, x, "TEST")
+            return result
         from .ai_steps import prepare
 
         return prepare(db, t, p, r, x, v)
 
 
-def finish_review(db, t, p, r, x, v, review):
+def finish_review(db, t, p, r, x, v, review, *, usage=None):
     d = x.data
     pack = db.get(m.PolicyPackRow, v.pinned_policy_release_id)
     if d.get("real_git"):
@@ -505,6 +528,10 @@ def finish_review(db, t, p, r, x, v, review):
         objections=[],
         optional_checks=checks,
     )
+    if db.info.get("scope"):
+        from ..workspace import provenance
+
+        provenance.record(db, t, p, r, x, "REVIEW", usage=usage)
     if phase == "PREFLIGHT":
         from .simulation import approve_ready
 

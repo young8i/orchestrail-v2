@@ -61,9 +61,17 @@ class Monitor:
             raise ValueError("unexpected node")
         return result
 
+    def status(self):
+        if self.factory.kw.get("info", {}).get("scope"):
+            from ..browser.playwright_runner import available
+
+            return False, [registry.PLAY] if available() else []
+        return health()
+
     def register(self):
-        ready, runners = health()
-        caps = ["snapshot", "docker"]
+        ready, runners = self.status()
+        scoped = self.factory.kw.get("info", {}).get("scope")
+        caps = ["snapshot"] if scoped else ["snapshot", "docker"]
         with self.factory() as db:
             current = db.get(m.Node, engine.NODE)
             org = current and current.org_id or auth.trust(engine.NODE)["org_id"]
@@ -76,14 +84,14 @@ class Monitor:
             deployment_mode=os.getenv("ORCHESTRAIL_NODE_DEPLOYMENT", "LOCAL_ISOLATED"),
             temporal_task_queue=registry.queue(engine.NODE),
             max_concurrency=self.slots,
-            capabilities=caps + ["browser:" + r for r in (registry.PLAY, registry.EGO)],
+            capabilities=caps + ["browser:" + r for r in (runners if scoped else (registry.PLAY, registry.EGO))],
             docker_ready=ready,
             browser_runners=runners,
             preview_proxy_endpoint=self.endpoint,
         )
 
     def beat(self):
-        ready, runners = health()
+        ready, runners = self.status()
         inventory = containers() if ready else {}
         with self.factory() as db:
             row = db.get(m.Node, engine.NODE)

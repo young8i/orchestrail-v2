@@ -59,6 +59,8 @@ def register(request: Request, body: w.Register, actor: Node) -> w.Registration:
     node, spec = actor
     if (
         node != body.node_id
+        or (request.app.state.session_factory.kw.get("info", {}).get("scope") and
+            body.deployment_mode != "LOCAL_ISOLATED")
         or body.preview_proxy_endpoint != spec.get("endpoint")
         or body.temporal_task_queue != reg.queue(node)
     ):

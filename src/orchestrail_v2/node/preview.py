@@ -277,6 +277,16 @@ def application(factory):
                 or request.url.query
             ):
                 fail(404)
+            if scope := db.info.get("scope"):
+                task = db.get(m.TaskRow, run.task_id)
+                project = db.get(m.ProjectRow, task.project_id)
+                revision = db.get(m.TaskRevisionRow, run.revision_id)
+                if (body.action != "READ" or not scope.matches(task, project, run, revision)
+                        or not project.admission.get("preview")):
+                    fail(404)
+                from ..api.control import owner_access
+
+                owner_access(db, dict(id=task.owner_user_id, org_id=task.org_id), task)
             if body.action == "START":
                 return provision(db, run, body)
             lease = db.get(m.TestServiceLeaseRow, body.lease_id)

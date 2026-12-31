@@ -64,15 +64,22 @@ def relay_once(factory, receiver):
     from ..api.evidence import purge_replaced
 
     with factory.begin() as db:
+        scope = db.info.get("scope")
+        if scope:
+            if not scope.running() or scope.role != "relay":
+                return
         registry.reconcile(db)
-        maintenance(db)
-        purge_replaced(db)
+        if not scope:
+            maintenance(db)
+            purge_replaced(db)
         lease = m.TestServiceLeaseRow
-        db.execute(
-            update(lease)
-            .where(lease.status == "READY", lease.expires_at <= m.utcnow())
-            .values(status="STOPPED_EXPIRED")
-        )
+        expiry = update(lease)
+        expiry = expiry.where(lease.status == "READY", lease.expires_at <= m.utcnow())
+        if scope:
+            expiry = expiry.where(lease.node_id == scope.node, lease.run_id.in_(
+                select(m.TaskRunRow.id).filter_by(temporal_namespace=scope.namespace,
+                                                dispatch_mode="TEMPORAL")))
+        db.execute(expiry.values(status="STOPPED_EXPIRED"))
         cmd = m.OutboxRow
         commands = db.scalars(
             select(cmd.id)
@@ -81,6 +88,8 @@ def relay_once(factory, receiver):
                 cmd.command_type.in_(COMMANDS),
                 cmd.dispatch_status.in_(("PENDING", "DISPATCHING")),
                 m.TaskRunRow.dispatch_mode == "TEMPORAL",
+                *([m.TaskRunRow.node_id == scope.node,
+                   m.TaskRunRow.temporal_namespace == scope.namespace] if scope else []),
             )
         ).all()
     for key in commands:
@@ -112,6 +121,11 @@ def checkpoint(factory, run_id):
         if not r or r.node_id != engine.NODE or r.dispatch_mode != "TEMPORAL":
             return {"done": True}
         t = db.get(m.TaskRow, r.task_id)
+        if scope := db.info.get("scope"):
+            if scope.role != "node" or not scope.matches(
+                t, db.get(m.ProjectRow, t.project_id), r, db.get(m.TaskRevisionRow, r.revision_id)
+            ):
+                return {"done": True}
         if t.active_run_id != r.id or r.status in ("COMPLETED", "CANCELLED", "FAILED"):
             return {"done": True}
         if not r.workflow_id or not registry.live(db, r) or r.status == "STOP_UNKNOWN":

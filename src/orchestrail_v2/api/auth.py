@@ -395,6 +395,10 @@ def install_auth(app, get_db, oidc=None):
             or roles(db,dict(id=user.id,org_id=user.org_id),"mall-core")!=claims["roles"]
         ):
             return denied()
+        if getattr(app.state, "m2", False):
+            assigned = roles(db, dict(id=user.id, org_id=user.org_id))
+            if len(assigned) != 1 or claims.get("roles") != assigned or claims.get("org_id") != user.org_id:
+                return denied()
         if enterprise and not identity.permits(
             claims, user.org_id, roles(db, dict(id=user.id, org_id=user.org_id))
         ):

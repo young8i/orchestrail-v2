@@ -5,7 +5,7 @@ from ..api.errors import fail
 from . import changes, git, registry
 
 
-def context(project, run, keys):
+def context(project, run, keys, *, task=None):
     if not registry.real(project):
         return dict(repos={k: (lab.TEMPLATE / k / lab.FILES[k]).read_text() for k in keys})
     from ..api.engine import NODE
@@ -16,9 +16,15 @@ def context(project, run, keys):
     rows = registry.registry(project)
     if {r.node_selector for r in rows.values()} != {NODE}:
         fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="NODE_SELECTION")
+    staged = run.dispatch_mode == "TEMPORAL"
+    if staged:
+        from .staging import verify
+
+        verify(task, project, run)
     files, integration, heads = {}, {}, {}
     for key, repo in rows.items():
-        path = git.prepare(lab.root(), project, run.id, key)
+        path = (git.linked(lab.root(), run.id, key, project.id) if staged
+                else git.prepare(lab.root(), project, run.id, key))
         heads[key] = lab.git(path, "rev-parse", "HEAD")
         (files if repo.modifiable else integration)[key] = changes.sample(path, 32768 // len(rows))
     if (
@@ -62,9 +68,7 @@ def code_context(run, data):
     entries = {}
     for key in data["keys"]:
         files = changes.sample(lab.tree(run.id, key), 32768 // len(heads))
-        # Keep the legacy executor's single replacement interface inert. Only
-        # explicit path + operation proposals can target a real checkout.
-        entries[key] = dict(path="", content="", entries=files)
+        entries[key] = dict(entries=files)
     return dict(files=entries, workspace_kind=registry.REAL, page=None)
 
 

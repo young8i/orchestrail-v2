@@ -139,12 +139,70 @@ def gitlab(path):
     )
 
 
+DB_ROLE = {"m2-api": "api", "control": "api", "relay": "api", "node": "worker"}
+ISOLATED = frozenset(DB_ROLE)
+PREVIEW = "http://127.0.0.1:28452"
+NAMESPACE = "orchestrail-mn01-step2"
+M2_RUNTIME = dict(
+    ORCHESTRAIL_TEMPORAL=ENDPOINTS["ORCHESTRAIL_TEMPORAL"],
+    ORCHESTRAIL_TEMPORAL_NAMESPACE=NAMESPACE,
+    ORCHESTRAIL_DISPATCH_MODE="TEMPORAL",
+    ORCHESTRAIL_NODE_DEPLOYMENT="LOCAL_ISOLATED",
+    ORCHESTRAIL_NODE_CONTROL="http://127.0.0.1:28451",
+    ORCHESTRAIL_NODE_SLOTS="1",
+)
+
+
+def isolated(root, role):
+    from orchestrail_v2.ai.drivers.live import unique
+    from orchestrail_v2.diagnostics import PrivateDict
+
+    folder = directory(root / "private/infra/m2")
+    trust = folder / "trust.json"
+    names_expected = {*M2_RUNTIME, "ORCHESTRAIL_NODE", "ORCHESTRAIL_TEMPORAL_TASK_QUEUE",
+                      "trust.json"}
+    require(names(folder) == names_expected)
+    settings = PrivateDict((k, read(folder / k)) for k in names_expected - {"trust.json"})
+    require(all(settings[k] == v for k, v in M2_RUNTIME.items()))
+    node = settings["ORCHESTRAIL_NODE"]
+    require(re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", node)
+            and node not in ("CONTROL_ONLY", "mn01-196"))
+    require(settings["ORCHESTRAIL_TEMPORAL_TASK_QUEUE"] == "orchestrail-node-" + node)
+    table = json.loads(read(trust), object_pairs_hook=unique)
+    require(set(table) == {node})
+    spec = table[node]
+    if "renewal_public" in spec:
+        require(re.fullmatch("[a-f0-9]{64}", spec["renewal_public"]))
+    require(set(spec) - {"renewal_public"} == {"org_id", "key", "endpoint"}
+            and isinstance(spec["key"], str) and len(spec["key"]) >= 32
+            and spec["endpoint"] == PREVIEW
+            and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", spec["org_id"])
+            and spec["org_id"] != "demo-196")
+    settings["ORCHESTRAIL_NODE_TRUST_FILE"] = str(trust)
+    if role in ("m2-api", "relay"):
+        from m2_registry import checked
+
+        configs = checked(root)
+        for config in configs.values():
+            require(config["org_id"] == spec["org_id"]
+                    and {r["node_selector"] for r in config["repos"]} == {node})
+        settings[GIT + "PROJECTS_DIR"] = str(folder.parent / "projects")
+    return settings
+
+
 def settings(root, role):
-    require(role in ("api", "worker", "review"))
+    require(role in ("api", "worker", "review", *ISOLATED))
     directory(root)
     private = directory(root / "private")
     run = directory(root / "run")
     infra = directory(private / "infra")
+    if role in ("api", "worker"):
+        require(not any(os.path.lexists(infra / k) for k in ("projects", "m2", "principals")))
+    if role in ISOLATED:
+        require(not any(os.path.lexists(run / flag) for flag in ("m1.frozen", "m2.stopped")))
+        runtime = isolated(root, role)
+        if role == "control":
+            return runtime
     review = role == "review"
     prefix = "QUARANTINE_" if review else "CLEAN_"
     values = group(infra / ("review" if review else "clean"), [prefix + k for k in BUCKET_KEYS])
@@ -155,7 +213,9 @@ def settings(root, role):
         ORCHESTRAIL_REVIEW_SOCKET=str(run / "review.sock"),
         ORCHESTRAIL_STORAGE_ROLE="review" if review else "normal",
     )
-    if not review:
+    if role in ISOLATED:
+        values.update(runtime)
+    elif not review:
         image = "ORCHESTRAIL_DOCKER_IMAGE"
         runtime = group(infra / "runtime", [*ENDPOINTS, image])
         require(all(runtime[k] == v for k, v in ENDPOINTS.items()))

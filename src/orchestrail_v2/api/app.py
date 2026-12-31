@@ -179,7 +179,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             **app.state.auth_policy,
             milestone="V2-3",
             mode="CONTROL_PLANE",
-            real_delivery_enabled=bool(app.state.pilot),
+            real_delivery_enabled=bool(app.state.pilot) and not getattr(app.state, "m2", False),
             git_delivery_integration="builtin-git-cli+internal-gitlab-rest",
             external_mcp_required=False,
         )

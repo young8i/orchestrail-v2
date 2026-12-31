@@ -246,6 +246,10 @@ class Write:
                     reason="owner_or_project_role",
                 )
             owner_access(db, self.actor, self.task)
+        if scope := db.info.get("scope"):
+            role = "INDEPENDENT_SECURITY" if action == "verify-copy" else "DEVELOPER"
+            if not scope.allowed(db, self.actor, self.project, role):
+                fail(403, "ROLE_FORBIDDEN")
         if decision_id:
             d = self.decision = db.get(m.DecisionRow, decision_id, with_for_update=True)
             if not d or d.task_id != task_id or d.owner_user_id != self.actor["id"]:

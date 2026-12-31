@@ -858,7 +858,7 @@ def require_delivery(w, keys, *, submitting=False):
 
 def stage_plan(db, task, project, run, revision):
     """Only the control plane opens the private transport, before handing off PLAN."""
-    from ..delivery.builtin_gitlab import DeliverySafetyError, reject_proxy
+    from ..delivery.builtin_gitlab import reject_proxy
 
     reject_proxy()
     backend = db.info.get("pilot")
@@ -866,7 +866,8 @@ def stage_plan(db, task, project, run, revision):
     if run.workspace_snapshot.get("binding") != registry.binding(project):
         fail(409, "APPROVAL_BINDING_INVALIDATED")
     if not isinstance(git, GenericGitLabAdapter):
-        if isinstance(backend, ProjectGitLab) or os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR"):
+        if (run.dispatch_mode == "TEMPORAL" or isinstance(backend, ProjectGitLab)
+                or os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR")):
             raise TransportViolation("PROJECT_BINDING")
         return
     actor = task.owner_user_id
@@ -874,10 +875,29 @@ def stage_plan(db, task, project, run, revision):
         revision.delivery_mode == "REAL" and not mapped(db, project, actor, git)
     ):
         fail(422, "REAL_DELIVERY_NOT_ENABLED", missing_items=["gitlab_policy"])
+    temporal = run.dispatch_mode == "TEMPORAL"
+    published = temporal and "staged" in run.workspace_snapshot
+    pending = {}
+    if temporal:
+        from ..workspace import staging
+
+        try:
+            if published:
+                staging.verify(task, project, run)
+            else:
+                pending = staging.pending(task, project, run)
+        except Exception:
+            fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="INVALID_HANDOFF")
+    heads = {}
     for key in git.projects:
         try:
-            git.verify(key, actor)
-        except ValueError:
+            require(git.verify(key, actor) is True)
+            if temporal:
+                heads[key] = git.head(run.id, key, git.projects[key]["target_branch"])
+                require(heads[key])
+        except HTTPException:
+            raise
+        except Exception:
             fail(
                 503,
                 "REAL_REPO_MIRROR_UNAVAILABLE",
@@ -886,12 +906,28 @@ def stage_plan(db, task, project, run, revision):
                 node_id=run.node_id,
                 reason="UNVERIFIED_POLICY",
             )
+    if published:
+        if heads != run.workspace_snapshot["heads"]:
+            fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="INVALID_HANDOFF")
+        return
     for key in git.projects:
         try:
-            mirrors.prepare(lab.root(), project, run.id, key, fetch_branch=git.service.fetch_branch)
+            path = mirrors.prepare(
+                lab.root(), project, run.id, key, fetch_branch=git.service.fetch_branch,
+                refresh=temporal, pending_head=pending.get(key), expected_head=heads.get(key),
+            )
+            if temporal:
+                pending = {**pending, key: heads[key]}
+                staging.remember(task, project, run, pending)
+                target = git.projects[key]["target_branch"]
+                require(lab.git(path, "rev-parse", "HEAD") == heads[key]
+                        == lab.git(path, "rev-parse", "refs/heads/" + target)
+                        == git.head(run.id, key, target))
         except TransportViolation:
             raise
-        except DeliverySafetyError:
+        except HTTPException:
+            raise
+        except Exception:
             fail(
                 503,
                 "REAL_REPO_MIRROR_UNAVAILABLE",
@@ -900,3 +936,8 @@ def stage_plan(db, task, project, run, revision):
                 node_id=run.node_id,
                 reason="CHECKOUT",
             )
+    if temporal:
+        try:
+            staging.seal(task, project, run, heads)
+        except Exception:
+            fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="INVALID_HANDOFF")
