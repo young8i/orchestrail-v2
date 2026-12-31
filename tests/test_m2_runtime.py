@@ -246,18 +246,9 @@ def business(home, monkeypatch, managed=False, fault=None):
         args = setup(home, server, endpoint, ids, managed, monkeypatch, fault)
         owner = engine_for(home.database("owner"))
         stack.callback(owner.dispose)
-        # Temporary until W-3 updates the offline m2.operate revision gate.
-        # This fixture owns an isolated native PG cluster. Never stamp revisions.
         with owner.connect() as conn:
             assert conn.dialect.server_version_info[:2] == (16, 16)
             assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0009"
-        subprocess.run(
-            [sys.executable, "-m", "alembic", "downgrade", "0008"],
-            env=dict(os.environ, ORCHESTRAIL_DATABASE_URL=home.database("owner")),
-            check=True, capture_output=True,
-        )
-        with owner.connect() as conn:
-            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0008"
         admin = sessionmaker(owner)
         # Exercise the operator transaction without opening any deployment or console.
         import m2

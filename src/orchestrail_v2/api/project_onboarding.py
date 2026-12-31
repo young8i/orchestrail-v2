@@ -30,6 +30,8 @@ Actor = Annotated[dict, Depends(get_current_actor)]
 
 
 def lookup(db, actor, project, *, lock=False):
+    if (store := db.info.get("onboarding_roles")) and project == store.anchor:
+        fail(404)
     row = db.get(m.ProjectRow, project, with_for_update=lock, populate_existing=lock)
     if not row or row.org_id != actor["org_id"]:
         fail(404)
@@ -47,6 +49,8 @@ def admin_projects(request: Request, actor: Actor) -> s.AdminProjects:
         assigned = set(roles(db, actor))
         manage = ADMIN in assigned
         stmt = select(m.ProjectRow).filter_by(org_id=actor["org_id"]).order_by(m.ProjectRow.id)
+        if store := db.info.get("onboarding_roles"):
+            stmt = stmt.where(m.ProjectRow.id != store.anchor)
         extra = {}
         if manage:
             try:
@@ -83,6 +87,11 @@ def version(row, expected):
              expected_config_version=expected, current_config_version=row.config_version)
 
 
+def sync_members(db, row, members):
+    store = db.info.get("onboarding_roles")
+    (store.sync if store else control.sync_members)(db, row, members)
+
+
 def lifecycle(db, row, body, meta):
     if body.action == "ENABLE_SIMULATION":
         if not (meta.get("last_verify_status") == "PASS"
@@ -104,7 +113,7 @@ def lifecycle(db, row, body, meta):
         ).where(m.TaskRow.project_id == row.id, m.TaskRunRow.status.in_(ACTIVE_RUN_STATUSES)))
         if count:
             fail(409, "PROJECT_HAS_ACTIVE_RUNS", project_id=row.id, active_runs=count)
-        control.sync_members(db, row, [])
+        sync_members(db, row, [])
         row.readiness_status = meta["onboarding_status"] = "REVOKED"
         meta["member_bindings"] = []
         meta["ca_bundle_configured"] = False
@@ -272,7 +281,7 @@ class CredentialSafeTx:
                     meta["onboarding_status"] = "DRAFT"
             if action == "create":
                 db.add(row)
-            control.sync_members(db, row, meta["member_bindings"])
+            sync_members(db, row, meta["member_bindings"])
         number = 1 if action == "create" else row.config_version + 1
         if meta.get("last_verify_config_version") == row.config_version:
             meta["last_verify_config_version"] = number

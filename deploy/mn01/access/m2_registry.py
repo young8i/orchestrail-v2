@@ -6,7 +6,7 @@ import time
 import os
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 
 import injection
 from injection import require
@@ -17,10 +17,13 @@ from orchestrail_v2.diagnostics import PrivateDict
 from orchestrail_v2.infra.gitlab import GenericGitLabAdapter
 from orchestrail_v2.infra.gitlab_transition import named_actor
 from orchestrail_v2.persistence import models as m
-from orchestrail_v2.runner.profile import profile
+from orchestrail_v2.runner.profile import TOOLS, profile
 from orchestrail_v2.workspace import registry as reg
 
-ROLES = ("DEVELOPER", "INDEPENDENT_SECURITY")
+ROLES = ("DEVELOPER", "INDEPENDENT_SECURITY", "PLATFORM_ADMIN")
+# ProjectRoleRow has a project FK. This installation-local row cannot be a
+# repository ID, cannot be scheduled and is outside both SQL functions.
+IDENTITIES = "_m2_principals"
 COLUMNS = (
     "id",
     "org_id",
@@ -90,26 +93,37 @@ def definition(config, git):
 
 
 def validate(config):
-    from m1_project import TOOLS, validate as single
+    from m1_project import ORIGIN, PROJECT, validate as single
 
     require(config.get("real_delivery_allowed", False) is False)
-    if len(config["repos"]) == 1:
+    policy = config.get("transport_policy", reg.HTTPS)
+    if (policy == reg.HTTP and config["origin"] == ORIGIN
+            and len(config["repos"]) == len(config["users"]) == 1
+            and config["repos"][0]["project_path"] == PROJECT):
+        # The offline M-1 registration retains its signed single-repo pin.
+        limits = reg.intranet_origins()
+        require(not limits or ORIGIN in limits)
         single(config)
     else:
-        require(config.get("transport_policy", reg.HTTPS) == reg.HTTPS)
-        require(named_actor(config["org_id"]) and named_actor(config["project_id"]))
-        require(config["project_id"].casefold() != "mall-core")
-        for row in config["repos"]:
-            require(
-                named_actor(row["repo_key"])
-                and row["repo_key"].casefold()
-                not in {"order-api", "shop-web", "mall-gateway"}
-            )
-            require(not row["project_path"].casefold().startswith("mall-core/"))
+        require(reg.web_origin(config["origin"], policy, True))
+    require(named_actor(config["org_id"]) and named_actor(config["project_id"]))
+    require(config["project_id"].casefold() != "mall-core")
+    require(0 < len(config["repos"]) <= 16 and config["users"])
+    require(config["name"].isprintable() and config["name"].strip()
+            and len(config["name"]) <= 128 and not contains_credentials(config["name"]))
+    for actor in config["users"]:
+        reg.identifier(actor)
+    for row in config["repos"]:
+        require(named_actor(row["repo_key"])
+                and row["repo_key"].casefold() not in {"order-api", "shop-web", "mall-gateway"})
+        require(not row["project_path"].casefold().startswith("mall-core/"))
+        require(set(row) <= {"repo_key", "project_path", "gitlab_project_id", "target_branch",
+                             "node_selector", "baseline", "repo_role", "display_name",
+                             "bot_user_id", "delivery_token_id", "observer_bot_id", "observer_token_id"})
     git = GenericGitLabAdapter(config)
     with git.http:
         record = definition(config, git)
-        require(not git.write_enabled and len(git.users) == 1)
+        require(not git.write_enabled and git.users)
         require(record.admission["read_allowed"] is True)
         require(record.admission["report"] is True)
         require(type(record.admission["preview"]) is bool)
@@ -123,7 +137,6 @@ def checked(root):
     from m1_project import installed
 
     configs = installed(root / "private/infra/projects")
-    require(configs)
     for config in configs.values():
         validate(config)
     return configs
@@ -178,7 +191,7 @@ def bind(private, ask):
         subject=ask("独立正式主体 "),
         actor=ask("平台用户 "),
         org=ask("组织 "),
-        role=ask("项目角色 "),
+        role=ask("唯一角色（PLATFORM_ADMIN / DEVELOPER / INDEPENDENT_SECURITY） "),
         point=ask("独立 P-256 设备公钥（未压缩十六进制） "),
     )
     principals(private, row)
@@ -247,6 +260,76 @@ def verify_user(db, row):
     return user
 
 
+def add_user(db, row):
+    db.add(m.UserRow(
+        id=row["actor"], org_id=row["org"], oidc_issuer=row["issuer"],
+        oidc_subject=row["subject"], name=row["actor"], dept="项目",
+        email=row["actor"] + "@example.invalid",
+    ))
+
+
+def provision_identities(db, private, org):
+    """Offline only. An empty deployment has no business project to hold roles."""
+    actors = principals(private)
+    require(actors and all(row["org"] == org for row in actors.values()))
+    if os.path.lexists(private / "infra/m2"):
+        injection.isolated(private.parent, "control", org=org)
+    anchor = db.get(m.ProjectRow, IDENTITIES)
+    if anchor:
+        require(anchor.org_id == org and anchor.readiness_status == "IDENTITY_ONLY"
+                and anchor.repos_json == "[]" and not anchor.admission)
+    else:
+        db.add(m.ProjectRow(id=IDENTITIES, org_id=org, name="独立身份预绑定",
+                            readiness_status="IDENTITY_ONLY", policy_version="m2"))
+    for row in actors.values():
+        if not verify_user(db, row):
+            add_user(db, row)
+    db.flush()
+    existing = assigned(db, IDENTITIES)
+    required = {(uid, row["role"]) for uid, row in actors.items()}
+    require(existing <= required)
+    for uid, role in required - existing:
+        db.add(m.ProjectRoleRow(user_id=uid, project_id=IDENTITIES, role=role))
+    db.flush()
+    return True
+
+
+class Memberships:
+    """Restricted PG adapter. Neither the API nor the relay can write role rows."""
+    anchor = IDENTITIES
+
+    def __init__(self, scope):
+        self.scope = scope
+
+    def sync(self, db, row, members):
+        from orchestrail_v2.api import control
+        from orchestrail_v2.api.errors import fail
+
+        require(self.scope.running() and self.scope.org == row.org_id)
+        if members:
+            require({r.node_selector for r in row.repositories.values()} == {self.scope.node})
+        directory = principals(self.scope.root / "private")
+        desired = {(v["actor_id"], v["project_role"]) for v in members}
+        for uid, role in desired:
+            actor = directory.get(uid)
+            if not (actor and actor["org"] == row.org_id and actor["role"] == role
+                    and verify_user(db, actor)):
+                fail(422, missing_items=["member_bindings"])
+        db.flush()
+        current = assigned(db, row.id)
+        if current - desired or not members:
+            db.execute(text("SELECT public.revoke_onboarded_project_roles(:project)"),
+                       {"project": row.id})
+            current = set()
+        for uid, role in sorted(desired - current):
+            db.execute(text("SELECT public.grant_onboarded_project_role(:project, :uid, :role)"),
+                       dict(project=row.id, uid=uid, role=role))
+        require(assigned(db, row.id) == desired)
+        if not members:
+            # Reuse the material-access revocation after the restricted deletion.
+            control.sync_members(db, row, [])
+
+
 def reconcile(db, root, project, action, security):
     """Check builds only transient definitions. Re-running register never restores a withdrawal."""
     require(action in {"check", "register", "withdraw"})
@@ -254,23 +337,31 @@ def reconcile(db, root, project, action, security):
         config = checked(root)[reg.identifier(project)]
         expected = validate(config)
         actors = principals(root / "private")
-        (owner,) = config["users"]
-        rows = [actors[owner], actors[security]]
-        require(tuple(row["role"] for row in rows) == ROLES)
+        if isinstance(security, str):
+            security = [security] if security else []
+        require(len(set(security)) == len(security))
+        required = {(uid, "DEVELOPER") for uid in config["users"]}
+        required.update((uid, "INDEPENDENT_SECURITY") for uid in security)
+        rows = [actors[uid] for uid, _ in required]
+        require(all(actors[uid]["role"] == role for uid, role in required))
         require(all(row["org"] == expected.org_id for row in rows))
-        required = {(row["actor"], row["role"]) for row in rows}
         existing = db.get(m.ProjectRow, project)
         members = assigned(db, project)
         if existing:
             require(same(existing, expected))
+            if existing.onboarding:
+                status = existing.onboarding["onboarding_status"]
+                require(existing.readiness_status == {
+                    "DRAFT": "PENDING_VERIFY", "VERIFIED": "PENDING_VERIFY",
+                    "ACTIVE_SIMULATION": "READY", "DISABLED": "DISABLED",
+                }[status])
+                require(required == {(item["actor_id"], item["project_role"])
+                                     for item in existing.onboarding["member_bindings"]})
         absent = [row for row in rows if not verify_user(db, row)]
+        matches = bool(existing and (existing.onboarding or existing.readiness_status == "READY")
+                       and members == required and not absent)
         if action == "check":
-            return bool(
-                existing
-                and existing.readiness_status == "READY"
-                and members == required
-                and not absent
-            )
+            return matches
         if action == "withdraw":
             require(existing and members <= required and not absent)
             existing.readiness_status = "REVOKED"
@@ -278,7 +369,7 @@ def reconcile(db, root, project, action, security):
             db.execute(
                 update(m.SessionRow)
                 .where(
-                    m.SessionRow.user_id.in_((owner, security)),
+                    m.SessionRow.user_id.in_([r["actor"] for r in rows]),
                     m.SessionRow.revoked_at.is_(None),
                 )
                 .values(revoked_at=m.utcnow())
@@ -293,25 +384,11 @@ def reconcile(db, root, project, action, security):
                 .values(revoked=True)
             )
         elif existing:
-            require(
-                existing.readiness_status == "READY"
-                and members == required
-                and not absent
-            )
+            require(matches)
         else:
             require(not members)
             for row in absent:
-                db.add(
-                    m.UserRow(
-                        id=row["actor"],
-                        org_id=row["org"],
-                        oidc_issuer=row["issuer"],
-                        oidc_subject=row["subject"],
-                        name=row["actor"],
-                        dept="项目",
-                        email=row["actor"] + "@example.invalid",
-                    )
-                )
+                add_user(db, row)
             db.add(expected)
             db.flush()
             db.add_all(

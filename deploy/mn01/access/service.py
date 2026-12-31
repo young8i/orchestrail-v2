@@ -94,6 +94,7 @@ def load_business_projects(db, root):
     from orchestrail_v2.infra.gitlab import ProjectGitLab
     from orchestrail_v2.infra.gitlab_transition import named_actor
     from orchestrail_v2.persistence.models import ProjectRoleRow, UserRow
+    from sqlalchemy import select
     from m2_registry import definition
 
     configs = injection.projects(root)
@@ -111,7 +112,10 @@ def load_business_projects(db, root):
                     user = db.get(UserRow, actor)
                     injection.require(
                         user and user.org_id == git.org and user.oidc_issuer
-                        and named_actor(user.oidc_subject)
+                        and named_actor(user.oidc_subject) and not db.scalar(
+                            select(ProjectRoleRow.role).filter_by(user_id=actor)
+                            .where(ProjectRoleRow.role != "DEVELOPER")
+                        )
                     )
                     db.add(ProjectRoleRow(user_id=actor, project_id=key, role="DEVELOPER"))
                 db.flush()
@@ -129,6 +133,82 @@ def business_project_settings(root):
 
     injection.projects(root)
     return PrivateDict(ORCHESTRAIL_GITLAB_PROJECTS_DIR=str(root / "private/infra/projects"))
+
+
+# The definer cannot log in, alter users or change the project registry. Qualify
+# every relation even with a fixed search_path (including temporary schemas).
+ROLE_OWNER = "ot196_onboarding"
+BUSINESS_USER = r"""
+    u.org_id = p.org_id AND u.oidc_issuer <> '' AND u.oidc_subject <> ''
+    AND NOT EXISTS (
+        SELECT FROM unnest(ARRAY[u.id, u.oidc_subject, u.org_id]) AS field(value)
+        WHERE lower(normalize(value, NFKC)) ~
+            '(^demo$|^demo[-_]|^mn01-pilot-|[[:space:][:cntrl:]]|(^|[@\\/:])(wang|li|ops|security|audit|manager|admin|developer196|security196|audit196|ops196|device-196)($|[@\\/:]))'
+    )"""
+ROLE_GUARD = """
+    IF current_setting('transaction_isolation') <> 'read committed'
+       OR p_project_id IS NULL OR lower(p_project_id) = 'mall-core'
+       OR p_project_id !~ '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$' THEN
+        RAISE EXCEPTION 'membership denied' USING ERRCODE = '42501';
+    END IF;
+    PERFORM pg_advisory_xact_lock(4, hashtext(p_project_id));
+"""
+ROLE_FUNCTIONS = {
+    "grant_onboarded_project_role": (
+        ("p_project_id", "p_user_id", "p_role"),
+        f"""BEGIN
+    {ROLE_GUARD}
+    -- A fresh READ COMMITTED snapshot after the lock sees the previous grant
+    -- even when the two administrators targeted different projects.
+    PERFORM pg_advisory_xact_lock(5, hashtext(p_user_id));
+    IF p_role IN ('DEVELOPER', 'INDEPENDENT_SECURITY')
+       AND EXISTS (SELECT FROM public.projects p JOIN public.users u ON u.org_id = p.org_id
+                   WHERE p.id = p_project_id AND u.id = p_user_id
+                     AND p.readiness_status <> 'REVOKED' AND {BUSINESS_USER})
+       AND NOT EXISTS (SELECT 1 FROM public.project_roles
+                       WHERE user_id = p_user_id AND role <> p_role) THEN
+        INSERT INTO public.project_roles (project_id, user_id, role)
+            VALUES (p_project_id, p_user_id, p_role) ON CONFLICT DO NOTHING;
+    ELSE
+        RAISE EXCEPTION 'membership denied' USING ERRCODE = '42501';
+    END IF;
+END;""",
+    ),
+    "revoke_onboarded_project_roles": (
+        ("p_project_id",),
+        f"""BEGIN
+    {ROLE_GUARD}
+    IF NOT EXISTS (SELECT FROM public.projects WHERE id = p_project_id)
+       OR EXISTS (SELECT FROM public.project_roles r JOIN public.projects p ON p.id = r.project_id
+                  JOIN public.users u ON u.id = r.user_id
+                  WHERE r.project_id = p_project_id AND
+                    (r.role NOT IN ('DEVELOPER', 'INDEPENDENT_SECURITY')
+                     OR ({BUSINESS_USER}) IS NOT TRUE)) THEN
+        RAISE EXCEPTION 'membership denied' USING ERRCODE = '42501';
+    END IF;
+    DELETE FROM public.project_roles WHERE project_id = p_project_id
+        AND role IN ('DEVELOPER', 'INDEPENDENT_SECURITY');
+END;""",
+    ),
+}
+
+
+def install_onboarding(conn):
+    """Run once as owner in the same 0009 provisioning transaction."""
+    run = conn.exec_driver_sql
+    injection.require(run("SELECT version_num FROM public.alembic_version").scalar_one() == "0009")
+    run(f"CREATE ROLE {ROLE_OWNER} NOLOGIN NOINHERIT")
+    run(f"GRANT SELECT (id, org_id, readiness_status) ON public.projects TO {ROLE_OWNER}")
+    run(f"GRANT SELECT (id, org_id, oidc_issuer, oidc_subject) ON public.users TO {ROLE_OWNER}")
+    run(f"GRANT SELECT, INSERT, DELETE ON public.project_roles TO {ROLE_OWNER}")
+    for name, (params, body) in ROLE_FUNCTIONS.items():
+        declaration = ", ".join(p + " text" for p in params)
+        signature = f"public.{name}(" + ", ".join("text" for _ in params) + ")"
+        run(f"""CREATE FUNCTION public.{name}({declaration}) RETURNS void LANGUAGE plpgsql
+                SECURITY DEFINER SET search_path = pg_catalog, public AS $fn$""" + body + "$fn$")
+        run(f"ALTER FUNCTION {signature} OWNER TO {ROLE_OWNER}")
+        run(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
+        run(f"GRANT EXECUTE ON FUNCTION {signature} TO ot196_api")
 
 
 def provision():
@@ -175,6 +255,10 @@ def provision():
             db.flush()
             db.add(ProjectRoleRow(user_id=user, project_id="mall-core", role=role))
         db.flush()
+        from m2_registry import principals, provision_identities
+
+        if enrolled := principals(PRIVATE):
+            provision_identities(db, PRIVATE, next(iter(enrolled.values()))["org"])
         for statement in (
             "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ot196_worker,ot196_api",
             "GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ot196_worker,ot196_api",
@@ -185,6 +269,7 @@ def provision():
             """CREATE TRIGGER readonly_roles BEFORE UPDATE ON project_roles
                FOR EACH ROW EXECUTE FUNCTION freeze_membership()""",
             "REVOKE DELETE,UPDATE ON control_audit FROM ot196_worker,ot196_api",
+            "REVOKE UPDATE ON node_nonces FROM ot196_worker,ot196_api",
             "REVOKE ALL ON sessions FROM ot196_worker",
             "CREATE UNIQUE INDEX one_role_196 ON project_roles (user_id,project_id)",
             "GRANT SELECT ON sessions,users,projects,project_roles,tasks,artifacts TO ot196_review",
@@ -195,6 +280,7 @@ def provision():
                FOR EACH ROW WHEN (current_user = 'ot196_review') EXECUTE FUNCTION freeze_membership()""",
         ):
             db.execute(text(statement))
+        install_onboarding(db.connection())
 
 
 def configure(role):
@@ -209,6 +295,7 @@ def configure(role):
         return
     if role in ("api", "m2-api"):
         values.update(
+            ORCHESTRAIL_PUBLIC_ORIGIN=ORIGIN,
             ORCHESTRAIL_OIDC_CLIENT_ID=CLIENT,
             ORCHESTRAIL_OIDC_ISSUER=ISSUER,
             ORCHESTRAIL_OIDC_CA_BUNDLE=injection.read(PRIVATE / "issuer-ca.pem", pem=True),
@@ -276,6 +363,33 @@ def issuer_app(origin, issuer, directory, client_secret, subject):
     )
 
 
+def private_object(pairs):
+    from orchestrail_v2.diagnostics import PrivateDict
+
+    result = PrivateDict(pairs)
+    injection.require(len(result) == len(pairs))
+    return result
+
+
+def denied(request, status=403):
+    from uuid import uuid4
+    from starlette.responses import JSONResponse
+    from orchestrail_v2.api.errors import MESSAGES
+
+    code = request.scope.get("m2_denial", "ADMISSION_BLOCKED" if status == 413 else "ROLE_FORBIDDEN")
+    details = {}
+    if code == "PROTECTED_PROJECT_IMMUTABLE":
+        details["project_id"] = "mall-core"
+    if code == "ADMISSION_BLOCKED" and status != 413:
+        status, details = 422, {"missing_items": ["project_environment"]}
+    return JSONResponse(
+        {"error": dict(code=code, message=MESSAGES.get(code, code), details=details,
+                       retryable=False, operation_id=uuid4().hex)}, status,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Referrer-Policy": "no-referrer"},
+    )
+
+
 def protect(app, origin):
     from starlette.responses import Response
 
@@ -302,10 +416,15 @@ def protect(app, origin):
             or request.method not in ("GET", "HEAD")
             and request.headers.getlist("origin") != [origin]
         ):
-            return Response(status_code=403)
+            return denied(request)
         path = request.url.path
         if path.startswith(("/v2/auth/login", "/v2/internal")):
-            return Response(status_code=403)
+            return denied(request)
+        if getattr(app.state, "m2", False):
+            from m2_registry import IDENTITIES
+
+            if path.startswith("/v2/projects/" + IDENTITIES + "/"):
+                return denied(request)
         import direct197
 
         if (
@@ -315,12 +434,22 @@ def protect(app, origin):
             and (getattr(app.state, "m2", False) or not path.startswith("/v2/quarantine/"))
         ):
             try:
-                from orchestrail_v2.ai.drivers.live import unique
-
-                body = json.loads(await request.body(), object_pairs_hook=unique)
+                # Bound even chunked requests before the deployment filter
+                # decodes JSON. Starlette replays the cached bytes to W-1.
+                data = bytearray()
+                async for chunk in request.stream():
+                    if len(data) + len(chunk) > 128 * 1024:
+                        return denied(request, 413)
+                    data.extend(chunk)
+                request._body = bytes(data)
+                if not data:
+                    return denied(request)
+                body = json.loads(data, object_pairs_hook=private_object)
+                if not isinstance(body, dict):
+                    return denied(request)
                 if getattr(app.state, "m2", False):
                     if not direct197.scoped_write(request, body):
-                        return Response(status_code=403)
+                        return denied(request)
                 elif not direct197.permitted_write(request.method, path, body, fullstack=wired):
                     return Response(status_code=403)
                 if (
@@ -336,7 +465,10 @@ def protect(app, origin):
                 ):
                     return Response(status_code=403)
             except (ValueError, RecursionError, TypeError):
-                return Response(status_code=403)
+                return denied(request)
+            finally:
+                data.clear()
+                body = None
         response = await call_next(request)
         if path == "/v2/health" and ROOT == direct197.APP and not wired and direct197.enabled():
             response.headers["X-Orchestrail-Demo"] = "mn01-direct-197"

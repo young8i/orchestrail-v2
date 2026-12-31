@@ -358,6 +358,41 @@ def permitted_write(method, path, body, *, fullstack=False):
     )
 
 
+def admin_write(request, db, actor, body):
+    """Return None outside the exact management routes. W-1 owns project lookup."""
+    import re
+    from orchestrail_v2.workspace.registry import IDENTIFIER
+
+    path, method = request.url.path, request.method
+    base = "/v2/admin/projects"
+    if method == "POST" and path == base:
+        key = body.get("project_id", "")
+    elif method == "POST" and path == base + "/_draft/remote-inspect":
+        key = "_draft"
+    else:
+        route = re.fullmatch(
+            base + f"/({IDENTIFIER})(/credentials/rotate|/remote-inspect|/verify|/lifecycle)?",
+            path,
+        )
+        if not route or method != ("POST" if route[2] else "PATCH"):
+            return None
+        key = route[1]
+        if route[2] == "/lifecycle" and body.get("action") not in (
+            "ENABLE_SIMULATION", "DISABLE", "WITHDRAW"
+        ):
+            return False
+    scope = db.info["scope"]
+    if not scope.administrator(db, actor):
+        return False
+    if key.casefold() == "mall-core":
+        request.scope["m2_denial"] = "PROTECTED_PROJECT_IMMUTABLE"
+        return False
+    return (body.get("real_delivery_allowed", False) is False
+            and body.get("org_id", scope.org) == scope.org
+            and body.get("project_id", key) == key
+            and all(item.get("node_selector") == scope.node for item in body.get("repos", [])))
+
+
 def scoped_write(request, body):
     """Deployment filter. Recheck the locked resource in Write.authorize too."""
     import re
@@ -393,6 +428,9 @@ def scoped_write(request, body):
     try:
         with request.app.state.session_factory() as db:
             actor = authenticate(db, request.cookies.get(COOKIE))
+            management = admin_write(request, db, actor, body)
+            if management is not None:
+                return management
             role = "INDEPENDENT_SECURITY" if review else "DEVELOPER"
             if path == "/v2/tasks" and method == "POST":
                 key = body["project_id"]
@@ -425,6 +463,10 @@ def scoped_write(request, body):
                 key = t.project_id
             project_row = db.get(m.ProjectRow, key)
             if not db.info["scope"].allowed(db, actor, project_row, role):
+                if (path == "/v2/tasks" and project_row and project_row.id != "mall-core"
+                        and actor["org_id"] == project_row.org_id == db.info["scope"].org
+                        and project_row.readiness_status in ("PENDING_VERIFY", "DISABLED", "REVOKED")):
+                    request.scope["m2_denial"] = "ADMISSION_BLOCKED"
                 return False
             if split := body.get("split_from_task_id"):
                 source = db.get(m.TaskRow, split)

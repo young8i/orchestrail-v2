@@ -17,7 +17,7 @@ from orchestrail_v2.infra.gitlab_transition import (
     named_actor,
 )
 from orchestrail_v2.persistence.models import ProjectRow
-from orchestrail_v2.runner.profile import MAXIMUM, profile
+from orchestrail_v2.runner.profile import MAXIMUM, TOOLS, profile
 from orchestrail_v2.workspace import registry as reg
 
 BOT_FIELDS = (
@@ -27,24 +27,6 @@ BOT_FIELDS = (
     "observer_token_id",
 )
 RIGHTS = ("write", "deliver", "accept")
-TOOLS = {
-    "python",
-    "python3",
-    "python3.12",
-    "node",
-    "npm",
-    "yarn",
-    "pnpm",
-    "make",
-    "go",
-    "cargo",
-    "gradle",
-    "mvn",
-    "maven",
-    "pytest",
-    "ruby",
-    "java",
-}
 
 
 def number(value):
@@ -240,7 +222,8 @@ def validate(data):
     for flag in ("read_allowed", "preview", "report"):
         require(type(admission.get(flag, False)) is bool)
     for right in RIGHTS:
-        require(admission.get(right, {}) in ({}, {actor: [key]}))
+        # W-1 explicitly serializes the empty list for a denied right.
+        require(admission.get(right, {}) in ({}, {actor: []}, {actor: [key]}))
     adapter = GenericGitLabAdapter(data)
     with adapter.http:
         local = dict(admission, transport_policy=adapter.policy)

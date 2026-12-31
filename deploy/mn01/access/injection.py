@@ -112,7 +112,7 @@ def gitlab(path):
     keys = [GIT + k for k in ("PROJECTS", "USERS", "TOKEN_ORDER_API", "TOKEN_SHOP_WEB")]
     keys += [observer] if observer in slots else [observer + s for s in ("_ORDER_API", "_SHOP_WEB")]
     require(slots == {*keys, ca})
-    result = {key: read(path / key) for key in keys}
+    result = PrivateDict((key, read(path / key)) for key in keys)
     tokens = [result[key] for key in keys[2:]]
     require(
         len(set(tokens)) == len(tokens)
@@ -139,7 +139,7 @@ def gitlab(path):
     )
 
 
-DB_ROLE = {"m2-api": "api", "control": "api", "relay": "api", "node": "worker"}
+DB_ROLE = {"m2-api": "api", "control": "worker", "relay": "worker", "node": "worker"}
 ISOLATED = frozenset(DB_ROLE)
 PREVIEW = "http://127.0.0.1:28452"
 NAMESPACE = "orchestrail-mn01-step2"
@@ -153,7 +153,7 @@ M2_RUNTIME = dict(
 )
 
 
-def isolated(root, role):
+def isolated(root, role, *, org=None):
     from orchestrail_v2.ai.drivers.live import unique
     from orchestrail_v2.diagnostics import PrivateDict
 
@@ -161,7 +161,9 @@ def isolated(root, role):
     trust = folder / "trust.json"
     names_expected = {*M2_RUNTIME, "ORCHESTRAIL_NODE", "ORCHESTRAIL_TEMPORAL_TASK_QUEUE",
                       "trust.json"}
-    require(names(folder) == names_expected)
+    limit = "ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST"
+    slots = names(folder)
+    require(slots in (names_expected, names_expected | {limit}))
     settings = PrivateDict((k, read(folder / k)) for k in names_expected - {"trust.json"})
     require(all(settings[k] == v for k, v in M2_RUNTIME.items()))
     node = settings["ORCHESTRAIL_NODE"]
@@ -171,6 +173,7 @@ def isolated(root, role):
     table = json.loads(read(trust), object_pairs_hook=unique)
     require(set(table) == {node})
     spec = table[node]
+    require(org is None or spec["org_id"] == org)
     if "renewal_public" in spec:
         require(re.fullmatch("[a-f0-9]{64}", spec["renewal_public"]))
     require(set(spec) - {"renewal_public"} == {"org_id", "key", "endpoint"}
@@ -182,10 +185,19 @@ def isolated(root, role):
     if role in ("m2-api", "relay"):
         from m2_registry import checked
 
+        limits = []
+        if limit in slots:
+            from orchestrail_v2.workspace import registry
+
+            settings[limit] = read(folder / limit)
+            limits = [item.strip() for item in settings[limit].split(",")]
+            require(all(registry.web_origin(item, registry.HTTP, True) for item in limits))
         configs = checked(root)
         for config in configs.values():
             require(config["org_id"] == spec["org_id"]
                     and {r["node_selector"] for r in config["repos"]} == {node})
+            if limits and config["origin"].startswith("http://"):
+                require(config["origin"] in limits)
         settings[GIT + "PROJECTS_DIR"] = str(folder.parent / "projects")
     return settings
 

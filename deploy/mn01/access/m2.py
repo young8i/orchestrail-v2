@@ -83,6 +83,9 @@ def prepare(root, ask):
             write(folder / name, value.encode())
             created.append(folder / name)
         injection.isolated(root, "node")
+        projects = folder.parent / "projects"
+        projects.mkdir(mode=0o700, exist_ok=True)
+        directory(projects)
         for role in SERVICES:
             path = root / (role + ".plist")
             write(path, template(root, role))
@@ -165,7 +168,7 @@ def supervise(root, action):
 
 def operate(root, args, ask):
     from sqlalchemy.orm import Session
-    from m2_registry import bind, reconcile
+    from m2_registry import bind, provision_identities, reconcile
     from m2_engineer import authorize, disable_direct, enable_direct
 
     require(len(args) == 1)
@@ -189,22 +192,39 @@ def operate(root, args, ask):
             return prepare(root, ask)
         if action == "revoke":
             return authorize(root, None, ask, revoke=True)
-        require(action in ("check", "register", "withdraw", "grant", "enable-direct", "renew"))
+        require(action in ("check", "register", "withdraw", "grant", "enable-direct", "renew",
+                           "provision-identities"))
         target = Target(root, ask("预登记集群标识 "))
         with target.connection() as conn, Session(conn, autoflush=False) as db:
             require(
                 conn.exec_driver_sql(
                     "SELECT version_num FROM alembic_version"
                 ).scalar_one()
-                == "0008"
+                == "0009"
             )
+            if action == "provision-identities":
+                from m1_audit import audit
+                from service import ROLE_OWNER, install_onboarding
+
+                require(read(root / "run/m2.stopped") == b"closed")
+                org = ask("复核组织 ")
+                require(ask("核准 0009 窄授权函数与独立身份，输入 PROVISION ") == "PROVISION")
+                conn.exec_driver_sql(
+                    "LOCK TABLE projects, users, project_roles IN SHARE ROW EXCLUSIVE MODE"
+                )
+                if not conn.exec_driver_sql("SELECT to_regrole(%s)", (ROLE_OWNER,)).scalar_one():
+                    install_onboarding(conn)
+                audit(conn, "0009")
+                return provision_identities(db, root / "private", org)
             if action == "grant":
                 return authorize(root, db, ask)
             if action == "renew":
                 from m2_runtime import renew_checkout
 
                 return renew_checkout(root, db, ask)
-            project, security = ask("项目 ID "), ask("独立安全员平台 ID ")
+            project = ask("项目 ID ")
+            security = ask("独立安全员平台 ID（逗号分隔，可空） ").split(",")
+            security = [] if security == [""] else security
             if action != "check":
                 require(ask("核准操作，重复输入操作名 ") == action)
                 conn.exec_driver_sql(

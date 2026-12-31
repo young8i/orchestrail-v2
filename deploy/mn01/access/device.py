@@ -40,14 +40,15 @@ class Device:
         self.directory = directory
         self.origin = origin
         self.registrations = registered(directory)
-        self.business = (directory / "infra/principals").exists()
+        self.business = os.path.lexists(directory / "infra/principals")
         if self.business:
             from m2_registry import principals
 
-            self.registrations.update({
-                bytes.fromhex(row["point"]): (row["subject"], row["role"], row["org"])
-                for row in principals(directory).values()
-            })
+            self.enrolled = principals(directory)
+            for row in self.enrolled.values():
+                self.registrations[bytes.fromhex(row["point"])] = (
+                    row["subject"], row["role"], row["org"]
+                )
         self.active = None
         self.reset()
 
@@ -70,10 +71,11 @@ class Device:
             if len(principal) == 3:
                 from m2_registry import principals
 
+                # Reconfirm the actor as well as subject, org and role before signing.
+                current = principals(self.directory)
                 injection.require(any(
-                    bytes.fromhex(row["point"]) == key and
-                    (row["subject"], row["role"], row["org"]) == principal
-                    for row in principals(self.directory).values()
+                    bytes.fromhex(row["point"]) == key and current.get(actor) == row
+                    for actor, row in self.enrolled.items()
                 ))
             return principal
         raise InvalidSignature
@@ -110,7 +112,7 @@ class Device:
         self.active = challenge, time.monotonic() + 180, binding
         number = hashlib.sha256(challenge.encode()).hexdigest()[:12].upper()
         instructions = (
-            "业务本人使用已登记的独立签名设备核对地址与号码，再由本机操作员提交签名。"
+            "业务人员和平台管理员各自使用预绑定的独立设备核对地址与号码，再由本机操作员提交签名。"
             "演示本人使用 Confirm.command。"
             if self.business else
             "本人在 mn01 上打开 Orchestrail196 目录中的 Confirm.command，核对地址与号码，再完成系统身份验证。"

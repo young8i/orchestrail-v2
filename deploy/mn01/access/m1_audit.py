@@ -51,7 +51,7 @@ ACL = """WITH permissions(object,field,acl) AS (
     ORDER BY 1,2,3,4"""
 
 
-def expected(tables, sequences, review):
+def expected(tables, sequences, review, onboarding=False):
     grants = {("@schema", "", "PUBLIC", "USAGE", False, "pg_database_owner")}
 
     def add(role, name, rights, field=""):
@@ -88,19 +88,34 @@ def expected(tables, sequences, review):
             add(REVIEW, name, "SELECT")
         add(REVIEW, "control_audit", "INSERT")
         add(REVIEW, "artifacts", "UPDATE", "id")
+    if onboarding:
+        from service import ROLE_OWNER
+
+        add(ROLE_OWNER, "project_roles", "SELECT INSERT DELETE")
+        for field in ("id", "org_id", "readiness_status"):
+            add(ROLE_OWNER, "projects", "SELECT", field)
+        for field in ("id", "org_id", "oidc_issuer", "oidc_subject"):
+            add(ROLE_OWNER, "users", "SELECT", field)
     return grants
 
 
-def roles(db, review):
+def roles(db, review, onboarding=False):
     actual = db.exec_driver_sql(
         """SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_'"""
     ).scalars()
-    require(set(actual) == {OWNER, API, WORKER} | ({REVIEW} if review else set()))
+    allowed = {OWNER, API, WORKER} | ({REVIEW} if review else set())
+    if onboarding:
+        from service import ROLE_OWNER
+
+        allowed.add(ROLE_OWNER)
+    require(set(actual) == allowed)
     require(
         not db.exec_driver_sql("""SELECT EXISTS (
         SELECT FROM pg_roles WHERE rolname !~ '^pg_' AND rolname<>'ot196_owner'
           AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
-               OR NOT rolcanlogin OR rolconfig IS NOT NULL OR rolvaliduntil IS NOT NULL)
+               OR rolcanlogin <> (rolname <> 'ot196_onboarding')
+               OR (rolname = 'ot196_onboarding' AND rolinherit)
+               OR rolconfig IS NOT NULL OR rolvaliduntil IS NOT NULL)
         UNION ALL SELECT FROM pg_auth_members WHERE pg_get_userbyid(member) !~ '^pg_'
         UNION ALL SELECT FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
             WHERE c.relnamespace='public'::regnamespace AND t.tgenabled<>'O'
@@ -176,6 +191,30 @@ def canonical(expression):
     )
 
 
+def onboarding_functions(db):
+    from service import ROLE_FUNCTIONS, ROLE_OWNER
+
+    definitions = db.exec_driver_sql("""SELECT proname,pg_get_userbyid(proowner),proargnames,
+        oidvectortypes(proargtypes),prosrc,proconfig,prorettype::regtype::text,l.lanname,
+        prokind,provolatile,proisstrict,proleakproof,proparallel,proretset,pronargdefaults
+        FROM pg_proc p JOIN pg_language l ON p.prolang=l.oid
+        WHERE pronamespace='public'::regnamespace AND prosecdef""").all()
+    require(len(definitions) == len(ROLE_FUNCTIONS) and {r[0] for r in definitions} == set(ROLE_FUNCTIONS))
+    for name, *actual in definitions:
+        args, body = ROLE_FUNCTIONS[name]
+        require(actual == [
+            ROLE_OWNER, list(args), ", ".join(["text"] * len(args)), body,
+            ["search_path=pg_catalog, public"], "void", "plpgsql",
+            "f", "v", False, False, "u", False, 0,
+        ])
+    grants = db.exec_driver_sql("""SELECT proname, pg_get_userbyid(grantee),
+        pg_get_userbyid(grantor), privilege_type, is_grantable
+        FROM pg_proc CROSS JOIN LATERAL aclexplode(coalesce(proacl,acldefault('f',proowner)))
+        WHERE pronamespace='public'::regnamespace AND prosecdef""")
+    require(set(grants) == {(name, who, ROLE_OWNER, "EXECUTE", False)
+                            for name in ROLE_FUNCTIONS for who in (ROLE_OWNER, API)})
+
+
 def objects(db, revision):
     meta = PrivateDict(
         {
@@ -201,12 +240,19 @@ def objects(db, revision):
     require(all(row[-1] for row in meta["constraints"]))
     require(all(ready and valid for *_, valid, ready in meta["indexes"]))
     require(all(row[-1] == "O" for row in meta["triggers"]))
-    require(all(row[2] == OWNER for row in meta["functions"]))
+    onboarding = revision == "0009"
+    if onboarding:
+        onboarding_functions(db)
+        require([row[2:] for row in meta["columns"] if row[0] == "projects"
+                 and row[2] == "onboarding"] == [("onboarding", "json", False, None, "", "", "-")])
     functions = dict(
         db.exec_driver_sql("""SELECT proname,prosrc FROM pg_proc
-        WHERE pronamespace='public'::regnamespace AND NOT prosecdef""").all()
+        WHERE pronamespace='public'::regnamespace AND NOT prosecdef
+        AND proowner='ot196_owner'::regrole AND pronargs=0
+        AND prorettype='trigger'::regtype""").all()
     )
-    require(len(meta["functions"]) == len(functions) == 3)
+    require(set(functions) == {"freeze_membership", "wave0_immutable", "wave0_notify"})
+    require(len(meta["functions"]) == (5 if onboarding else 3))
     require(
         " ".join(functions["freeze_membership"].split())
         == "BEGIN RAISE EXCEPTION 'immutable'; END;"
@@ -227,7 +273,7 @@ def objects(db, revision):
         or "BEFORE UPDATE OR DELETE" in triggers["control_audit", "append_only"]
     )
     require("BEFORE UPDATE ON" in triggers["project_roles", "readonly_roles"])
-    if revision == "0008":
+    if revision in ("0008", "0009"):
         require(
             "freeze_browser_selection"
             in triggers["task_revisions", "freeze_browser_selection"]
@@ -247,14 +293,14 @@ def objects(db, revision):
         )
     meta["positions"] = seq
     meta["privileges"] = [tuple(row) for row in db.exec_driver_sql(ACL)]
-    require(set(meta["privileges"]) == expected(tables, seq, revision == "0008"))
+    require(set(meta["privileges"]) == expected(tables, seq, revision != "0005", onboarding))
     return meta, sorted(tables)
 
 
 def audit(db, revision):
-    require(revision in ("0005", "0008") and version(db) == revision)
+    require(revision in ("0005", "0008", "0009") and version(db) == revision)
     width(db, 64 if revision == "0005" else 240)
-    roles(db, revision == "0008")
+    roles(db, revision != "0005", revision == "0009")
     meta, tables = objects(db, revision)
     consistent(db)
     # Compare every row, including audit, authorization and queue contents, without

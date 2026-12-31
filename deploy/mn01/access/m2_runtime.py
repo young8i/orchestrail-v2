@@ -66,6 +66,18 @@ class Scope:
             for flag in ("m1.frozen", "m2.stopped")
         )
 
+    def administrator(self, db, actor):
+        from m2_registry import principals, verify_user
+        from orchestrail_v2.api.auth import roles
+
+        principal = principals(self.root / "private").get(actor["id"])
+        return bool(
+            self.role == "m2-api" and self.running()
+            and principal and principal["org"] == actor["org_id"] == self.org
+            and principal["role"] == "PLATFORM_ADMIN"
+            and roles(db, actor) == ["PLATFORM_ADMIN"] and verify_user(db, principal)
+        )
+
     def matches(self, task, project, run, revision):
         return (
             self.running()
@@ -113,6 +125,9 @@ class Scope:
         try:
             if not self.running() or not project or actor["org_id"] != project.org_id:
                 return False
+            if role not in ("DEVELOPER", "INDEPENDENT_SECURITY"):
+                return False
+            db.info["pilot"].refresh(self)
             uid = actor["id"]
             if (
                 roles(db, actor, project.id) != [role]
@@ -126,6 +141,7 @@ class Scope:
             return bool(
                 row["role"] == role
                 and row["org"] == self.org
+                and registry.project_node(project) == self.node
                 and verify_user(db, row)
                 and (role != "DEVELOPER" or uid in config["users"])
                 and injection.projects(self.root) == self.configs
@@ -200,23 +216,34 @@ def assemble(root, role, factory, pilot):
     from orchestrail_v2.infra.gitlab import ProjectGitLab
 
     scope = Scope(root, role)
-    if scope.configs:
+    info = {"pilot": pilot, "stage_gitlab": True, "scope": scope}
+    if scope.configs is not None:
         require(
             isinstance(pilot, ProjectGitLab)
-            and pilot.adapters.keys() == scope.configs.keys()
+            and pilot.root == root / "private/infra/projects"
+            and pilot.configs == scope.configs and pilot.adapters.keys() == scope.configs.keys()
         )
-        from m2_registry import assigned, reconcile
+        from m2_registry import Memberships, assigned, reconcile
 
         require(not pilot.demo)
         with factory() as db:
+            if db.get_bind().dialect.name == "postgresql":
+                from m1_audit import onboarding_functions, version
+
+                require(version(db.connection()) == "0009")
+                if role == "m2-api":
+                    onboarding_functions(db.connection())
+                    info["onboarding_roles"] = Memberships(scope)
             for project, adapter in pilot.adapters.items():
                 config = scope.configs[project]
                 require(
                     not adapter.write_enabled
+                    and adapter.org == scope.org
+                    and {r["node_selector"] for r in config["repos"]} == {scope.node}
                     and adapter.users == config["users"]
                     and adapter._pairs == config["credentials"]
                 )
-                (security,) = [
+                security = [
                     uid
                     for uid, assigned_role in assigned(db, project)
                     if assigned_role == "INDEPENDENT_SECURITY"
@@ -230,7 +257,7 @@ def assemble(root, role, factory, pilot):
                 for k in os.environ
             )
         )
-    factory.configure(info={"pilot": pilot, "stage_gitlab": True, "scope": scope})
+    factory.configure(info=info)
     return scope
 
 
@@ -256,6 +283,11 @@ def serve(root, role):
     )
     from orchestrail_v2.infra.gitlab import configured
 
+    if role == "relay":
+        from orchestrail_v2.infra.vault import reconcile_on_startup
+
+        with factory() as db:
+            reconcile_on_startup(db)
     pilot = configured(False) if role == "relay" else None
     scope = assemble(root, role, factory, pilot)
     if role == "control":
