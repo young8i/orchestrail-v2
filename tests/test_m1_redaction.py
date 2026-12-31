@@ -84,6 +84,88 @@ def commands(monkeypatch):
     return m1
 
 
+CF_ENCODING = "__CF_USER_TEXT_ENCODING"
+SYNTHETIC_ENCODING = "0xA27:0x19:0x0"
+
+
+@pytest.mark.parametrize(
+    "platform, value, extra, accepted",
+    [
+        ("darwin", None, None, True),
+        ("linux", None, None, True),
+        ("darwin", SYNTHETIC_ENCODING, None, True),
+        ("darwin", "0xA27:0x0:0xAB", None, True),
+        ("linux", SYNTHETIC_ENCODING, None, False),
+        ("darwin", "0xA28:0x19:0x0", None, False),
+        ("darwin", "0x0A27:0x19:0x0", None, False),
+        ("darwin", "0xa27:0x19:0x0", None, False),
+        ("darwin", "0xA27:0x00:0x0", None, False),
+        ("darwin", "0xA27:0x100000000:0x0", None, False),
+        ("darwin", "0xA27:0x0:0xG", None, False),
+        ("darwin", "0xA27:0x0", None, False),
+        ("darwin", "0xA27:0x0:0x0:0x0", None, False),
+        ("darwin", SYNTHETIC_ENCODING + "\n", None, False),
+        ("darwin", "", None, False),
+        ("darwin", SYNTHETIC_ENCODING, "SSH_CONNECTION", False),
+        ("darwin", SYNTHETIC_ENCODING, "SSH_TTY", False),
+        ("darwin", SYNTHETIC_ENCODING, "UNLISTED", False),
+        ("darwin", SYNTHETIC_ENCODING, "GITLAB_TOKEN", False),
+    ],
+)
+def test_console_environment_scope(
+    commands, monkeypatch, capsys, caplog, platform, value, extra, accepted
+):
+    env = {"PATH": "/usr/bin:/bin"}
+    if value is not None:
+        env[CF_ENCODING] = value
+    if extra:
+        env[extra] = secrets.token_urlsafe(32)
+    expected = env.copy()
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "environ", env)
+        patch.setattr(os, "geteuid", lambda: 0xA27)
+        patch.setattr(
+            commands,
+            "sys",
+            SimpleNamespace(
+                flags=SimpleNamespace(isolated=True),
+                dont_write_bytecode=True,
+                platform=platform,
+            ),
+        )
+        if accepted:
+            commands.check_console_environment()
+        else:
+            with pytest.raises(ValueError, match="^invalid private installation$"):
+                commands.check_console_environment()
+            assert commands.main([]) == 1
+    out, err = capsys.readouterr()
+    assert env == expected and not err and not caplog.text
+    assert out == ("" if accepted else "ok=false\n")
+
+
+def test_console_environment_from_empty_process(tmp_path):
+    # Let the OS populate its own process metadata. Never echo the value.
+    probe = (
+        "import sys; sys.path.insert(0,sys.argv[1]); "
+        "import m1; m1.check_console_environment()"
+    )
+    result = subprocess.run(
+        [sys.executable, "-IB", "-c", probe, str(ACCESS)],
+        cwd=tmp_path,
+        env=dict(
+            HOME=str(tmp_path),
+            PATH="/usr/bin:/bin",
+            TMPDIR=str(tmp_path),
+            LANG="en_US.UTF-8",
+        ),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode == 0 and not result.stdout and not result.stderr
+
+
 @pytest.mark.parametrize("index", [0, 1, 2])
 def test_each_stream_must_be_foreground_tty(commands, monkeypatch, index):
     m1 = commands

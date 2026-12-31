@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 import pwd
+import re
 import resource
 import sys
 import warnings
@@ -15,10 +16,27 @@ sys.path[:0] = [str(HERE), str(SOURCE / "src")]
 from injection import clean_environment, directory, require  # noqa: E402
 
 
-def console():
+def check_console_environment():
     clean_environment()
     require(sys.flags.isolated and sys.dont_write_bytecode)
-    require(set(os.environ) <= {"PATH", "HOME", "TMPDIR", "LANG", "LC_CTYPE", "TERM"})
+    allowed = {"PATH", "HOME", "TMPDIR", "LANG", "LC_CTYPE", "TERM"}
+    # CoreFoundation may add this even after env -i. Match the canonical UID
+    # and two unsigned hexadecimal fields without trusting arbitrary text.
+    key = "__CF_USER_TEXT_ENCODING"
+    if key in os.environ:
+        require(
+            sys.platform == "darwin"
+            and re.fullmatch(
+                f"0x{os.geteuid():X}" + r"(?::0x(?:0|[1-9A-F][0-9A-F]{0,7})){2}",
+                os.environ[key],
+            )
+        )
+        allowed.add(key)
+    require(set(os.environ) <= allowed)
+
+
+def console():
+    check_console_environment()
     require(
         os.getuid() == os.geteuid() != 0
         and os.stat("/dev/console").st_uid == os.getuid()
