@@ -68,6 +68,11 @@ def command_evidence(db, t, p, r, data):
     """Bind every required command and its clean log to the reviewed version."""
     if not reviewed(data):
         return None
+    return tested_evidence(db, t, p, r, data)
+
+
+def tested_evidence(db, t, p, r, data):
+    """Verify the successful command run even before the independent review exists."""
     report = data["reports"][-1]
     commits = data["commits"]
     digest = fingerprint(commits)
@@ -77,6 +82,8 @@ def command_evidence(db, t, p, r, data):
     mode = registry.preview_mode(p)
     if (
         not plan
+        or report["outcome_category"] != "PASS"
+        or report["tested_commits_map"] != commits
         or data.get("registry_binding") != registry.binding(p)
         or report.get("preview_mode") != mode
         or data.get("preview_mode") != mode
@@ -134,6 +141,36 @@ def command_evidence(db, t, p, r, data):
     return deadlines
 
 
+def screenshot_evidence(db, r, report, commits, headless, block):
+    deadlines = []
+    for ac in report["ac_results"]:
+        if headless:
+            if ac["sanitized_screenshots"] or report.get("browser_run"):
+                block("QUARANTINE_EVIDENCE_BLOCKED")
+            continue
+        if not ac["sanitized_screenshots"]:
+            block("QUARANTINE_EVIDENCE_BLOCKED")
+        for key in ac["sanitized_screenshots"]:
+            a = db.get(m.ArtifactRow, key)
+            if (
+                not a
+                or a.run_id != r.id
+                or a.sanitization_status != "CLEAN"
+                or expired(a.user_access_until)
+                or a.tested_commits_hash != fingerprint(commits)
+            ):
+                block("QUARANTINE_EVIDENCE_BLOCKED")
+            if a.storage_bucket != "evidence-clean" or a.ac_id != ac["ac_id"]:
+                block("QUARANTINE_EVIDENCE_BLOCKED")
+            try:
+                if lab.digest(lab.blob(a.storage_bucket, a.object_key)) != a.sha256:
+                    block("QUARANTINE_EVIDENCE_BLOCKED")
+            except OSError:
+                block("QUARANTINE_EVIDENCE_BLOCKED")
+            deadlines.append(a.user_access_until)
+    return deadlines
+
+
 def inspect(w, r, x, confirm=False):
     db, t, p, d = w.db, w.task, w.project, x.data
     v = db.get(m.TaskRevisionRow, r.revision_id)
@@ -177,37 +214,13 @@ def inspect(w, r, x, confirm=False):
         if not valid:
             block("QUARANTINE_EVIDENCE_BLOCKED")
         deadlines.extend(valid)
-    headless = generic and d["preview_mode"] == registry.HEADLESS
-    for ac in report["ac_results"]:
-        if headless:
-            if ac["sanitized_screenshots"] or report.get("browser_run"):
-                block("QUARANTINE_EVIDENCE_BLOCKED")
-            continue
-        if not ac["sanitized_screenshots"]:
-            block("QUARANTINE_EVIDENCE_BLOCKED")
-        for key in ac["sanitized_screenshots"]:
-            a = db.get(m.ArtifactRow, key)
-            if (
-                not a
-                or a.run_id != r.id
-                or a.sanitization_status != "CLEAN"
-                or expired(a.user_access_until)
-                or a.tested_commits_hash != fingerprint(commits)
-            ):
-                block("QUARANTINE_EVIDENCE_BLOCKED")
-            if a.storage_bucket != "evidence-clean" or a.ac_id != ac["ac_id"]:
-                block("QUARANTINE_EVIDENCE_BLOCKED")
-            try:
-                if lab.digest(lab.blob(a.storage_bucket, a.object_key)) != a.sha256:
-                    block("QUARANTINE_EVIDENCE_BLOCKED")
-            except OSError:
-                block("QUARANTINE_EVIDENCE_BLOCKED")
-            deadlines.append(a.user_access_until)
+    deadlines.extend(screenshot_evidence(db, r, report, commits,
+                                         generic and d["preview_mode"] == registry.HEADLESS, block))
     if db.info.get("scope"):
         from ..workspace.staging import verify
         from .ai_steps import review_diffs
 
-        verify(t, p, r, commits)
+        verify(t, p, r, commits, db=db, execution=x)
         if (review["refs"][2] != fingerprint(review_diffs(r, d))
                 or review["executor_mode"] != "cli_agent"):
             invalid()

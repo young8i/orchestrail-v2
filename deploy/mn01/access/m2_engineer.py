@@ -513,7 +513,7 @@ class Business:
             )
             require(set(data["keys"]) == set(plan.snapshot["confirmed_repos"]) <= keys)
             require(engine.writable(db, task, project, execution, data["keys"]))
-            staging.verify(task, project, run, data["commits"])
+            staging.verify(task, project, run, data["commits"], db=db, execution=execution)
             require(
                 data["heads"] | data["integration_heads"]
                 == run.workspace_snapshot["heads"]

@@ -137,7 +137,7 @@ def apply(db, t, p, r, x, j, output, a):
                 raise ValueError("workspace drift")
             try:
                 with changes.rollback(r.id, d["keys"]):
-                    e.implement(db, t, p, r, x, v, j.token, output["files"])
+                    e.implement(db, t, p, r, x, v, j.token, output["files"], usage=a.id)
                     if db.info.get("scope") and x.data["commits"] == (d["commits"] or d["heads"]):
                         raise ValueError("empty change")
                     db.flush()
@@ -223,4 +223,4 @@ def apply(db, t, p, r, x, j, output, a):
             fingerprint(d["manual"]),
         ],
     )
-    e.finish_review(db, t, p, r, x, v, review)
+    e.finish_review(db, t, p, r, x, v, review, usage=a.id)

@@ -171,7 +171,9 @@ def isolated(root, role):
     table = json.loads(read(trust), object_pairs_hook=unique)
     require(set(table) == {node})
     spec = table[node]
-    require(set(spec) == {"org_id", "key", "endpoint"}
+    if "renewal_public" in spec:
+        require(re.fullmatch("[a-f0-9]{64}", spec["renewal_public"]))
+    require(set(spec) - {"renewal_public"} == {"org_id", "key", "endpoint"}
             and isinstance(spec["key"], str) and len(spec["key"]) >= 32
             and spec["endpoint"] == PREVIEW
             and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", spec["org_id"])

@@ -148,9 +148,9 @@ def renew_checkout(root, db, ask):
         ask("复核 " + field + " ") for field in ("org", "project", "task", "run")
     )
     owner = ask("本人平台 ID ")
-    require(ask("核准逐仓只读复核和原头续签，输入 RENEW ") == "RENEW")
+    require(ask("核准逐仓只读复核并按冻结基线或受控提交延续，输入 RENEW ") == "RENEW")
     reject_proxy()
-    settings = injection.isolated(root, "relay")
+    settings = injection.settings(root, "relay")
     settings["ORCHESTRAIL_LAB"] = str(injection.directory(root / "lab"))
     before = {k: os.getenv(k) for k in settings}
     try:
@@ -161,24 +161,29 @@ def renew_checkout(root, db, ask):
         p = db.get(m.ProjectRow, project, with_for_update={"read": True})
         t = db.get(m.TaskRow, task, with_for_update=True)
         r = db.get(m.TaskRunRow, run, with_for_update=True)
-        v = db.get(m.TaskRevisionRow, r.revision_id)
+        v = db.get(m.TaskRevisionRow, r.revision_id, with_for_update={"read": True})
         require(t.owner_user_id == owner and scope.matches(t, p, r, v))
         require(locked_roles(db, dict(id=owner, org_id=org), project) == {"DEVELOPER"})
         execution = db.get(m.Execution, run, with_for_update=True)
         command = "PLAN" if r.status == "PLANNING" else "DEVELOP"
-        if execution:
-            require(
-                all(
-                    r.workspace_snapshot["heads"].get(k) == head
-                    for k, head in execution.data["commits"].items()
-                )
-            )
-            if execution.phase == "REVIEW":
-                command = "REVIEW"
+        if execution and execution.phase in ("REVIEW", "PREFLIGHT"):
+            command = "REVIEW"
         pilot = ProjectGitLab({project: scope.configs[project]})
         try:
             db.info.update(scope=scope, pilot=pilot)
-            staging.renew(db, t, p, r, v, command)
+            if execution and execution.data["commits"]:
+                from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+                    Ed25519PrivateKey,
+                )
+                from m1_files import read
+
+                # A distinct signing key never enters launchd settings or the worker.
+                signer = Ed25519PrivateKey.from_private_bytes(
+                    read(root / "private/infra/renewal.key")
+                )
+                require(staging.extend(db, t, p, r, v, execution, command, signer))
+            else:
+                staging.renew(db, t, p, r, v, command)
             db.flush()
         finally:
             pilot.close()

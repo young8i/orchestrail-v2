@@ -53,6 +53,9 @@ def template(root, role):
 
 
 def prepare(root, ask):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    signing = Ed25519PrivateKey.generate()
     node = ask("新节点 ID ")
     values = dict(
         injection.M2_RUNTIME,
@@ -64,6 +67,7 @@ def prepare(root, ask):
             org_id=ask("组织 "),
             endpoint=injection.PREVIEW,
             key=ask("本次独立控制通道签名材料 "),
+            renewal_public=signing.public_key().public_bytes_raw().hex(),
         )
     }
     require(ask("确认专属命名空间和新队列，输入 ISOLATED ") == "ISOLATED")
@@ -71,6 +75,10 @@ def prepare(root, ask):
     created = []
     folder.mkdir(mode=0o700)
     try:
+        # Only the local operator reads this key. No launchd service gets it.
+        path = folder.parent / "renewal.key"
+        write(path, signing.private_bytes_raw())
+        created.append(path)
         for name, value in {"trust.json": json.dumps(trust), **values}.items():
             write(folder / name, value.encode())
             created.append(folder / name)

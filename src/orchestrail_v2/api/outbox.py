@@ -202,7 +202,8 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 if (scope and not consuming and cmd.command_type in ("PLAN", "DEVELOP")
                         and not execution):
                     renew(db, t, p, run, revision, cmd.command_type)
-                verify(t, p, run, execution.data.get("commits") if execution else None)
+                verify(t, p, run, execution.data.get("commits") if execution else None,
+                       db=db, execution=execution)
             except HTTPException:
                 run.last_node_error = blocked("REAL_REPO_MIRROR_UNAVAILABLE",
                                               reason="INVALID_HANDOFF", node_id=run.node_id)

@@ -6,6 +6,7 @@ import logging
 import os
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 import warnings
 
@@ -17,6 +18,15 @@ def start():
         "http://127.0.0.1:"
     )
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/mn01/access"))
+    # Move only checkout lease time. CLI grants, sessions, evidence, node heartbeats
+    # and the delivery decision must remain on their real clocks.
+    from orchestrail_v2.workspace import staging
+
+    def lease_time():
+        flag = root / "run/simulated-handoff-expiry"
+        return time.time() + (3601 * int(flag.read_text() or "1") if flag.exists() else 0)
+
+    staging.time = SimpleNamespace(time=lease_time)
     import service
     import injection
     import engineer197
