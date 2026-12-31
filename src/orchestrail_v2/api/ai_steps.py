@@ -1,6 +1,7 @@
 """Only validated proposals reach Git. Returned manual edits are committed verbatim."""
 
 from contextlib import contextmanager
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +18,25 @@ from .control import uid, fingerprint
 from .errors import fail
 
 
+def review_diffs(run, data):
+    diffs = {
+        key: lab.git(lab.tree(run.id, key), "diff", "--no-ext-diff", "--binary",
+                     data["heads"][key], sha)
+        for key, sha in data["commits"].items()
+    }
+    for change in data.get("manual_ranges", []):
+        key = change["repo_key"]
+        diffs[key] += "\nManual handover:\n" + lab.git(
+            lab.tree(run.id, key), "diff", "--no-ext-diff", "--binary",
+            change["base"], change["head"])
+    if data.get("real_git"):
+        # Git uses an all-zero index for creates/deletes. Drop the redundant index
+        # metadata, never a hunk line. The tested commit map carries object identity.
+        return {k: re.sub(r"(?m)^index [0-9a-f]+\.\.[0-9a-f]+(?: [0-7]+)?\n?", "", v)
+                for k, v in diffs.items()}
+    return diffs
+
+
 def prepare(db, t, p, r, x, v):
     d = x.data
     plan = db.get(m.PlanVersionRow, r.approved_plan_id)
@@ -27,30 +47,11 @@ def prepare(db, t, p, r, x, v):
         report=d["reports"][-1] if d["reports"] else None,
     )
     if x.phase == "REVIEW":
-        diffs = {
-            k: lab.git(
-                lab.tree(r.id, k),
-                "diff",
-                "--no-ext-diff",
-                "--binary",
-                d["heads"][k],
-                sha,
-            )
-            for k, sha in d["commits"].items()
-        }
-        # Preserve manual deltas even when a later FIX reverts part of an edit.
-        for change in d.get("manual_ranges", []):
-            k = change["repo_key"]
-            if k not in diffs:
-                return e.transition(db, t, x, "WORKSPACE_DRIFT")
-            diffs[k] += "\nManual handover:\n" + lab.git(
-                lab.tree(r.id, k),
-                "diff",
-                "--no-ext-diff",
-                "--binary",
-                change["base"],
-                change["head"],
-            )
+        if any(change["repo_key"] not in d["commits"] for change in d.get("manual_ranges", [])):
+            return e.transition(db, t, x, "WORKSPACE_DRIFT")
+        diffs = review_diffs(r, d)
+        if d.get("real_git"):
+            context.update(workspace_kind="REAL_GIT")
         context.update(diffs=diffs, manual=d["manual"], objections=d.get("objections", []))
         return claim(db, t, p, r, x, ReviewerProfile, context)
     if d.get("real_git"):
@@ -137,6 +138,8 @@ def apply(db, t, p, r, x, j, output, a):
             try:
                 with changes.rollback(r.id, d["keys"]):
                     e.implement(db, t, p, r, x, v, j.token, output["files"])
+                    if db.info.get("scope") and x.data["commits"] == (d["commits"] or d["heads"]):
+                        raise ValueError("empty change")
                     db.flush()
             except subprocess.SubprocessError:
                 raise ValueError from None

@@ -45,6 +45,17 @@ def instruction(profile, context):
             repos=list(context.get("repos", {})),
             ac_ids=[i["id"] for i in context.get("criteria", [])],
         )
+    elif profile.role == CODER and context.get("workspace_kind") == "REAL_GIT":
+        detail = (
+            "DEV/FIX proposals only. Return nonempty files with repo_key, safe relative path, "
+            "operation CREATE, MODIFY or DELETE and complete content (null for DELETE). "
+            "Use only the approved repos. Modify or delete only listed complete entries. "
+            "Preserve unrelated text and trailing newlines. No commands."
+        )
+        constraints = dict(
+            paths={key: [e["path"] for e in value["entries"] if not e["truncated"]]
+                   for key, value in context["files"].items()}
+        )
     elif profile.role == CODER:
         detail = (
             "DEV/FIX proposal only. Return files (array of {repo_key,path,content} strings). "

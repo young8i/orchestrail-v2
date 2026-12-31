@@ -173,6 +173,13 @@ class OpenAICompatExecutor:
 
     def execute(self, c):
         schema = self.profile.schema.model_json_schema()
+        if c.get("workspace_kind") == "REAL_GIT" and "files" in c:
+            schema["properties"]["files"]["minItems"] = 1
+            patch = schema["$defs"]["Patch"]
+            patch["required"] = ["repo_key", "path", "operation", "content"]
+            patch["properties"]["repo_key"] = dict(type="string", enum=list(c["files"]))
+            for field in patch["properties"].values():
+                field.pop("default", None)
         if self.profile.role == REVIEW:
             keys = list(c["diffs"])
             schema["properties"]["reviewed_commits_map"] = dict(
@@ -205,6 +212,12 @@ class OpenAICompatExecutor:
         try:
             doc = json.loads(raw, object_pairs_hook=unique)
             self.usage = doc.get("usage")
+            if isinstance(self, CliAgentExecutor) and c.get("workspace_kind") == "REAL_GIT" and "files" in c:
+                rows = doc["output"]["files"]
+                if not rows or not all(
+                    set(row) == {"repo_key", "path", "operation", "content"} for row in rows
+                ):
+                    raise ValueError
             return (
                 doc["output"]
                 if isinstance(self, CliAgentExecutor)

@@ -93,6 +93,11 @@ def claim(db, t, p, r, x, profile, context, cmd=None, receipt=None):
             l.record(db, t, a, phase, UNAVAILABLE)
             return
     driver, model = config(profile)
+    if db.info.get("scope") and (
+        driver != "cli_agent" or model != ENGINEER_MODEL or clean(context) != context
+    ):
+        l.pause(db, t, x, phase, FENCE)
+        return
     context = clean(context)
     try:
         rates = l.price(model)
@@ -254,6 +259,7 @@ def execute(factory, j):
                 driver = cls(j.profile, j.model, end - start, live, provider_key, invalid_feedback)
                 if j.model == ENGINEER_MODEL:
                     driver.job_authorized = True
+                    driver.job = j
             method = {
                 PLANNER: driver.execute_plan,
                 CODER: driver.execute_coding,
@@ -350,7 +356,12 @@ def execute(factory, j):
                 if x and "HANDOVER" in x.phase
                 else "PERMISSION_REVOKED"
             )
-            if not valid(db, j, t, p, r, x, cmd):
+            if not valid(db, j, t, p, r, x, cmd) or (
+                db.info.get("scope") and not code and (
+                    not called or not getattr(driver, "fresh_session", False)
+                    or not permitted(db, j, t, p, db.get(m.TaskRevisionRow, r.revision_id), x)
+                )
+            ):
                 code = FENCE
             else:
                 code = l.limit(l.budget(db, t, p)) or code

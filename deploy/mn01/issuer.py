@@ -189,7 +189,8 @@ def create(client_secret, device_key, *, registration=None, device=None):
         )
         check(f["grant_type"] == "authorization_code" and f["redirect_uri"] == callback)
         check(re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", f["code_verifier"]))
-        q, (user_subject, user_role) = consume(codes, f["code"])
+        q, principal = consume(codes, f["code"])
+        user_subject, user_role, *tenant = principal
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(f["code_verifier"].encode()).digest()
         )
@@ -202,7 +203,7 @@ def create(client_secret, device_key, *, registration=None, device=None):
             nonce=q["nonce"],
             iat=now,
             exp=now + 120,
-            org_id=org,
+            org_id=tenant[0] if tenant else org,
             roles=[user_role],
         )
         signed = jwt.encode({"alg": "RS256", "kid": signing.kid}, claims, signing)

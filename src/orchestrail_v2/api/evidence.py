@@ -72,6 +72,8 @@ def preview(lease_id: i.Id, path: str, request: Request, actor: Actor):
         project = db.get(m.ProjectRow, t.project_id)
         if (project.admission or {}).get("read_allowed", True) is not True:
             fail(403, "PERMISSION_REVOKED")
+        if generic and (project.admission or {}).get("preview", True) is not True:
+            fail(403, "PERMISSION_REVOKED")
         if lease.snapshot_manifest_ref.startswith("snap://"):
             if not request.app.state.pilot or not (
                 db.get(m.ProjectRow, t.project_id).admission or {}

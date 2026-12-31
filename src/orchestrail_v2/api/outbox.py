@@ -120,6 +120,14 @@ def _dispatch(factory, command_id, receiver, *, prepare):
         from ..node import registry
         from . import engine
         temporal = run.dispatch_mode == "TEMPORAL"
+        scope = db.info.get("scope")
+        if scope and (
+            not scope.matches(t, p, run, revision)
+            or not temporal or (consuming and scope.role != "node")
+            or (not consuming and (scope.role != "relay" or not scope.allowed(
+                db, dict(id=t.owner_user_id, org_id=t.org_id), p, "DEVELOPER")))
+        ):
+            return
         if wake:
             from ..node.recovery import authorized_wake
             if not authorized_wake(db, t, run, cmd):
@@ -171,9 +179,29 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             and not local
         ):
             return
+        if scope and not consuming and not scope.can_dispatch(
+            db, t, p, run, revision, cmd.command_type
+        ):
+            return
         if prepare:
             cmd.dispatch_status = "DISPATCHING"
             return _PREPARED
+        if scope and not run.workspace_snapshot:
+            from ..node.state import error as blocked
+            run.last_node_error = blocked("REAL_REPO_MIRROR_UNAVAILABLE",
+                                          reason="INVALID_HANDOFF", node_id=run.node_id)
+            return
+        if temporal and run.workspace_snapshot and (consuming or cmd.command_type != "PLAN"):
+            from ..workspace.staging import verify
+            from ..node.state import error as blocked
+
+            try:
+                execution = db.get(m.Execution, run.id)
+                verify(t, p, run, execution.data.get("commits") if execution else None)
+            except HTTPException:
+                run.last_node_error = blocked("REAL_REPO_MIRROR_UNAVAILABLE",
+                                              reason="INVALID_HANDOFF", node_id=run.node_id)
+                return
         if cmd.command_type == "PLAN" and not consuming and run.workspace_snapshot:
             from ..infra.gitlab import stage_plan
             from ..node.state import error as snapshot
@@ -260,7 +288,7 @@ def _dispatch(factory, command_id, receiver, *, prepare):
                 if not stale(db.get(m.Usage, pending), 60):
                     return _WAIT_FOR_RECEIPT
             try:
-                context = planning.context(p, run, keys)
+                context = planning.context(p, run, keys, task=t)
             except HTTPException as error:
                 from ..node.state import error as snapshot
                 from .errors import BLOCKS

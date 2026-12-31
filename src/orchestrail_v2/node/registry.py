@@ -252,16 +252,19 @@ def live(db, run):
 
 def reconcile(db):
     """Offline nodes keep all reservations, including STOP_UNKNOWN."""
+    scope = db.info.get("scope")
     for n in db.scalars(
         select(m.Node)
-        .where(m.Node.org_id.is_not(None))
+        .where(m.Node.org_id.is_not(None), *([m.Node.id == scope.node] if scope else []))
         .with_for_update(skip_locked=True)
     ):
         n.status = status(n)
     run = m.TaskRunRow
     for r in db.scalars(
         select(run)
-        .where(run.dispatch_mode == "TEMPORAL", run.status.in_(ACTIVE_RUN_STATUSES))
+        .where(run.dispatch_mode == "TEMPORAL", run.status.in_(ACTIVE_RUN_STATUSES),
+               *([run.node_id == scope.node, run.temporal_namespace == scope.namespace]
+                 if scope else []))
         .with_for_update(skip_locked=True)
     ):
         if not live(db, r) and not r.last_node_error:

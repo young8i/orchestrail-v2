@@ -203,6 +203,14 @@ def inspect(w, r, x, confirm=False):
             except OSError:
                 block("QUARANTINE_EVIDENCE_BLOCKED")
             deadlines.append(a.user_access_until)
+    if db.info.get("scope"):
+        from ..workspace.staging import verify
+        from .ai_steps import review_diffs
+
+        verify(t, p, r, commits)
+        if (review["refs"][2] != fingerprint(review_diffs(r, d))
+                or review["executor_mode"] != "cli_agent"):
+            invalid()
     changed = {k for k, sha in commits.items() if sha != d["heads"][k]}
     if (
         not e.writable(db, t, p, x, changed)

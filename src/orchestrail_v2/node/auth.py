@@ -34,7 +34,8 @@ def private_json(path):
         check_private(p, descriptor=src.fileno())
         if st.st_size > 65536:
             raise ValueError()
-        return json.load(src)
+        from ..ai.drivers.live import unique
+        return json.load(src, object_pairs_hook=unique)
 
 
 def endpoint(value):
@@ -119,7 +120,10 @@ async def identity(request: Request):
             or request.scope["raw_path"] != request.url.path.encode()
             or any(
                 k in headers
-                for k in ("cookie", "authorization", "x-actor-id", "origin")
+                for k in ("cookie", "authorization", "x-actor-id", "origin", "referer", "forwarded")
+            )
+            or any(
+                k.startswith(("sec-", "x-forwarded-")) for k in headers
             )
             or any(
                 len(headers.getlist(k)) != 1

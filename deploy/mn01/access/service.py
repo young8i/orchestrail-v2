@@ -93,9 +93,8 @@ def load_business_projects(db, root):
     """Provision registered OIDC accounts only. No bot material enters the database."""
     from orchestrail_v2.infra.gitlab import ProjectGitLab
     from orchestrail_v2.infra.gitlab_transition import named_actor
-    from orchestrail_v2.persistence.models import ProjectRow, ProjectRoleRow, UserRow
-    from orchestrail_v2.runner.profile import profile
-    from orchestrail_v2.workspace import registry
+    from orchestrail_v2.persistence.models import ProjectRoleRow, UserRow
+    from m2_registry import definition
 
     configs = injection.projects(root)
     bindings = ProjectGitLab(configs)
@@ -103,38 +102,7 @@ def load_business_projects(db, root):
         with db.begin_nested():
             for key, config in configs.items():
                 git = bindings.adapters[key]
-                admission = dict(config["admission"])
-                injection.require(set(admission) <= {
-                    "preview_mode", "command_profile", "read_allowed", "write",
-                    "deliver", "accept", "preview", "report",
-                })
-                admission["transport_policy"] = git.policy
-                if git.policy == registry.HTTP:
-                    admission["controlled_http_origin"] = git.base
-                record = ProjectRow(
-                    id=key, org_id=git.org, name=config["name"],
-                    policy_version=registry.identifier(config["policy_version"]),
-                    repos_json="[]", checks_json="[]", admission=admission,
-                )
-                record.register_repositories([
-                    dict(
-                        repo_key=r["repo_key"], display_name=r.get("display_name", r["repo_key"]),
-                        remote_origin=git.base, project_path=r["project_path"],
-                        gitlab_project_id=r["gitlab_project_id"],
-                        default_target_branch=r["target_branch"], node_selector=r["node_selector"],
-                        repo_role=r.get("repo_role", "MODIFIABLE"), workspace_kind=registry.REAL,
-                        baseline=r.get("baseline"),
-                    )
-                    for r in config["repos"]
-                ])
-                injection.require(git.matches(record) and profile(record))
-                for action in ("write", "deliver", "accept"):
-                    rights = admission.get(action, {})
-                    injection.require(rights.keys() <= git.users.keys())
-                    for keys in rights.values():
-                        injection.require(isinstance(keys, list) and all(
-                            record.repositories[k].modifiable for k in keys
-                        ))
+                record = definition(config, git)
                 # New registrations always start disabled. Changing the private
                 # config alone cannot enable a write in the control plane.
                 db.add(record)
@@ -234,12 +202,12 @@ def configure(role):
     injection.require(PRIVATE == ROOT / "private" and Path.cwd() == ROOT)
     values = injection.settings(ROOT, role)
     values.update(
-        PATH=injection.PATH, ORCHESTRAIL_ENV="production", ORCHESTRAIL_DATABASE_URL=database(role)
+        PATH=injection.PATH, ORCHESTRAIL_ENV="production", ORCHESTRAIL_DATABASE_URL=database(injection.DB_ROLE.get(role, role))
     )
     if role == "review":
         os.environ.update(values)
         return
-    if role == "api":
+    if role in ("api", "m2-api"):
         values.update(
             ORCHESTRAIL_OIDC_CLIENT_ID=CLIENT,
             ORCHESTRAIL_OIDC_ISSUER=ISSUER,
@@ -252,6 +220,13 @@ def configure(role):
         injection.require(len(values["ORCHESTRAIL_OIDC_STATE_SECRET"]) >= 32)
     import engineer197
 
+    if role in injection.ISOLATED:
+        values.update(
+            ORCHESTRAIL_EXECUTION="true", ORCHESTRAIL_LAB=str(ROOT / "lab"),
+            ORCHESTRAIL_AI_EXECUTOR="cli_agent", ORCHESTRAIL_AI_MODEL="engineer/text-model",
+        )
+        os.environ.update(values)
+        return
     if ROOT == engineer197.APP:
         import direct197
         from orchestrail_v2.ai.drivers import engineer
@@ -329,21 +304,24 @@ def protect(app, origin):
         ):
             return Response(status_code=403)
         path = request.url.path
-        if path.startswith("/v2/auth/login"):
+        if path.startswith(("/v2/auth/login", "/v2/internal")):
             return Response(status_code=403)
         import direct197
 
         if (
-            ROOT == direct197.APP
+            (ROOT == direct197.APP or getattr(app.state, "m2", False))
             and request.method not in ("GET", "HEAD")
             and path != "/v2/auth/logout"
-            and not path.startswith("/v2/quarantine/")
+            and (getattr(app.state, "m2", False) or not path.startswith("/v2/quarantine/"))
         ):
             try:
                 from orchestrail_v2.ai.drivers.live import unique
 
                 body = json.loads(await request.body(), object_pairs_hook=unique)
-                if not direct197.permitted_write(request.method, path, body, fullstack=wired):
+                if getattr(app.state, "m2", False):
+                    if not direct197.scoped_write(request, body):
+                        return Response(status_code=403)
+                elif not direct197.permitted_write(request.method, path, body, fullstack=wired):
                     return Response(status_code=403)
                 if (
                     not wired
@@ -391,6 +369,10 @@ def main(role):
         from orchestrail_v2.infra import review
 
         return review.serve(ORIGIN)
+    if role in injection.ISOLATED:
+        configure(role)
+        from m2_runtime import serve
+        return serve(ROOT, role)
     if role not in ("api", "worker", "preflight", "health"):
         raise ValueError
     if role == "health":
@@ -422,7 +404,7 @@ def main(role):
         # Reuse the existing single polling workflow, with a dedicated 196 queue.
         isolate_worker()
         return asyncio.run(serve(factory, os.environ["ORCHESTRAIL_TEMPORAL"]))
-    if not getattr(app.state.pilot, "live", False):
+    if not (getattr(app.state.pilot, "live", False) or getattr(app.state.pilot, "adapters", None)):
         raise RuntimeError
     uvicorn.run(
         protect(app, ORIGIN),
@@ -463,6 +445,7 @@ if __name__ == "__main__":
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     logging.disable(logging.CRITICAL)
+    logging.captureWarnings(True)
     os.umask(0o077)
     try:
         injection.clean_environment()

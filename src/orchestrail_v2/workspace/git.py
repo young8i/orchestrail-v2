@@ -152,7 +152,7 @@ def mirror_paths(root, project, key):
     return child(directory, identifier(key) + ".git"), child(directory, key + ".lock")
 
 
-def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branch=None):
+def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branch=None, refresh=False):
     repo = registry(project)[key]
     if repo.workspace_kind != REAL or repo.status not in ("READY", "INTEGRATION_ONLY"):
         fail(422, missing_items=["project_repositories"])
@@ -178,6 +178,12 @@ def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branc
                 root, mirror, "remote"
             ):
                 raise ValueError("unexpected mirror")
+            if refresh and path.exists():
+                # A failed dispatch may have left a tree but no valid handoff.
+                # Only the authorized control-plane fetcher may refresh that mirror.
+                if fetch_branch is None:
+                    raise ValueError("authenticated refresh required")
+                fetch_branch(mirror, key, target=repo.default_target_branch)
             if not path.exists():
                 if fetch_branch is not None:
                     fetch_branch(mirror, key, target=repo.default_target_branch)

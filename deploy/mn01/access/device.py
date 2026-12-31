@@ -37,6 +37,14 @@ class Device:
         self.directory = directory
         self.origin = origin
         self.registrations = registered(directory)
+        self.business = (directory / "infra/principals").exists()
+        if self.business:
+            from m2_registry import principals
+
+            self.registrations.update({
+                bytes.fromhex(row["point"]): (row["subject"], row["role"], row["org"])
+                for row in principals(directory).values()
+            })
         self.active = None
         self.reset()
 
@@ -56,6 +64,14 @@ class Device:
                 public.verify(signature, challenge, ec.ECDSA(hashes.SHA256()))
             except InvalidSignature:
                 continue
+            if len(principal) == 3:
+                from m2_registry import principals
+
+                injection.require(any(
+                    bytes.fromhex(row["point"]) == key and
+                    (row["subject"], row["role"], row["org"]) == principal
+                    for row in principals(self.directory).values()
+                ))
             return principal
         raise InvalidSignature
 
@@ -78,12 +94,18 @@ class Device:
         temp.write_text(challenge)
         temp.replace(self.directory / "request")
         number = hashlib.sha256(challenge.encode()).hexdigest()[:12].upper()
+        instructions = (
+            "业务本人使用已登记的独立签名设备核对地址与号码，再由本机操作员提交签名。"
+            "演示本人使用 Confirm.command。"
+            if self.business else
+            "本人在 mn01 上打开 Orchestrail196 目录中的 Confirm.command，核对地址与号码，再完成系统身份验证。"
+        )
         response = HTMLResponse(f"""<!doctype html><html lang="zh"><meta charset="utf-8">
         <meta name="referrer" content="same-origin"><title>Orchestrail · 本人确认</title>
         <h1>在 mn01 上确认本次登录</h1>
         <p>核对码 <strong>{number}</strong> · 3 分钟内有效</p>
-        <p>本人在 mn01 上打开 Orchestrail196 目录中的 Confirm.command，核对地址与号码，再完成系统身份验证。</p>
-        <p>仅限 mall-core 双仓演示工作区。此次确认不批准交付。若非本人发起，请关闭本页。</p>
+        <p>{instructions}</p>
+        <p>仅限已登记设备对应的项目身份。此次确认不批准交付。若非本人发起，请关闭本页。</p>
         <form method="post" action="/device/confirm"><button>已在 mn01 确认，继续登录</button></form></html>""")
         response.set_cookie(
             COOKIE,

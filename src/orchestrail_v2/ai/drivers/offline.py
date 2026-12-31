@@ -20,6 +20,9 @@ class DeterministicExecutor:
         )
 
     def execute_coding(self, c):
+        if c.get("workspace_kind") == "REAL_GIT":
+            # The offline port can stage a manual handover only.
+            return {"files": []}
         patches = []
         for k, f in c["files"].items():
             data = f["content"]

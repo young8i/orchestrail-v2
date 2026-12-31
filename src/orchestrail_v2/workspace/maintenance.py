@@ -27,6 +27,10 @@ def collect(db, node):
         )
     )
     for run, task in db.execute(query):
+        scope = db.info.get("scope")
+        if scope and (run.temporal_namespace != scope.namespace or run.dispatch_mode != "TEMPORAL"
+                      or task.org_id != scope.org or node != scope.node):
+            continue
         snap = run.workspace_snapshot
         if not snap or task.active_run_id == run.id:
             continue

@@ -429,6 +429,18 @@ def _step(factory, run_id, expected, temporal):
             return release_run(db, t, r, x, "node:" + NODE)
         if r.last_browser_error or r.last_node_error:
             return
+        if scope := db.info.get("scope"):
+            from ..workspace.staging import verify
+
+            if scope.role != "node" or not scope.matches(t, p, r, v):
+                return
+            try:
+                verify(t, p, r, d.get("commits"), check_tree=x.phase != "RETURNING")
+            except HTTPException:
+                from ..node.state import error
+                r.last_node_error = error("REAL_REPO_MIRROR_UNAVAILABLE",
+                                          reason="INVALID_HANDOFF", node_id=r.node_id)
+                return
         if x.phase == "STOPPING_AGENT_FOR_HANDOVER":
             owner_access(db, dict(id=t.owner_user_id, org_id=t.org_id), t)
             if (

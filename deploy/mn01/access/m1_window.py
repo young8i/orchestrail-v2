@@ -52,13 +52,18 @@ class Fence:
         self.domain = f"gui/{os.getuid()}"
         self.flag = source.run / "m1.frozen"
 
+    def writers(self):
+        if os.path.lexists(self.source.run.parent / "private/infra/m2"):
+            return ("web", "relay", "node", "control", "m2-api", *WRITERS[1:])
+        return WRITERS
+
     def blocked(self):
         require(read(self.flag) == b"closed")
         if self.source.drill:
             return True
         status = launch("print-disabled", self.domain)
         require(status.returncode == 0)
-        for name in WRITERS:
+        for name in self.writers():
             label = PREFIX + name
             require(
                 re.search(
@@ -72,7 +77,7 @@ class Fence:
 
     def freeze(self):
         if not self.source.drill:
-            for name in WRITERS:
+            for name in self.writers():
                 service = self.domain + "/" + PREFIX + name
                 require(launch("disable", service).returncode == 0)
                 if launch("print", service).returncode == 0:
