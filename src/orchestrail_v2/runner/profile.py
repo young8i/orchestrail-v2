@@ -17,6 +17,10 @@ from ..workspace.platform import child, indirect, relative
 type CommandSlot = Literal[
     "install", "build", "lint", "unit_test", "preview_start", "preview_healthcheck"
 ]
+TOOLS = frozenset({
+    "python", "python3", "python3.12", "node", "npm", "yarn", "pnpm", "make",
+    "go", "cargo", "gradle", "mvn", "maven", "pytest", "ruby", "java",
+})
 MAXIMUM = dict(
     install=300, build=300, lint=120, unit_test=300, preview_start=60, preview_healthcheck=30
 )

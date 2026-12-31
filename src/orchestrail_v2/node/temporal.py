@@ -60,6 +60,17 @@ class TemporalOutboxReceiver:
 
 
 def relay_once(factory, receiver):
+    from ..infra.gitlab import ProjectGitLab, routing_snapshot
+
+    with factory() as db:
+        pilot = db.info.get("pilot")
+        if isinstance(pilot, ProjectGitLab):
+            pilot.refresh(db.info.get("scope"))
+    with routing_snapshot(pilot):
+        return _dispatch_once(factory, receiver)
+
+
+def _dispatch_once(factory, receiver):
     from ..api.lifecycle import maintenance
     from ..api.evidence import purge_replaced
 

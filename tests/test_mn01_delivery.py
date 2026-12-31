@@ -115,6 +115,7 @@ def wired(tmp_path, monkeypatch):
     monkeypatch.setattr(direct197, "APP", tmp_path)
     monkeypatch.setattr(direct197, "FLAG", tmp_path / "disabled")
     monkeypatch.setattr(lab, "probe", lambda url: (True, b"paid", b"clean"))
+    monkeypatch.setenv("ORCHESTRAIL_PUBLIC_ORIGIN", service.ORIGIN)
     app = create_app("sqlite:///" + str(tmp_path / "test.db"), env="production", oidc=object())
     git = app.state.pilot = Synthetic()
     factory = app.state.session_factory
@@ -124,7 +125,7 @@ def wired(tmp_path, monkeypatch):
     )
     with factory.begin() as db:
         service.project(db, OWNER, "synthetic", "https://issuer.invalid")
-    headers = {"origin": service.ORIGIN, "cookie": session(factory, OWNER)}
+    headers = {"origin": service.ORIGIN, "Sec-Fetch-Site": "same-origin", "cookie": session(factory, OWNER)}
     with TestClient(
         service.protect(app, service.ORIGIN), base_url=service.ORIGIN, headers=headers
     ) as c:

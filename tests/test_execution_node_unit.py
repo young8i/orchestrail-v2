@@ -92,7 +92,29 @@ def test_schema_baseline():
     assert sum(map(len, previous.values())) == 49
     for status, codes in previous.items():
         assert set(codes) <= set(current["x-error-codes"][status])
-    assert sum(map(len, current["x-error-codes"].values())) == 56
+    base = json.loads(subprocess.check_output([
+        "git", "show", "173bc27fc10a136abfa2ce148aea92248f30198d:contracts/openapi.json"
+    ]))
+    assert len(base["paths"]) == 63 and sum(map(len, base["paths"].values())) == 65
+    assert len(base["components"]["schemas"]) == 183
+    assert sum(map(len, base["x-error-codes"].values())) == 56
+    for status, codes in base["x-error-codes"].items():
+        assert set(codes) <= set(current["x-error-codes"][status])
+    for path, methods in base["paths"].items():
+        assert current["paths"][path] == methods
+    for name, schema in base["components"]["schemas"].items():
+        updated = current["components"]["schemas"][name]
+        assert schema.get("required", []) == updated.get("required", [])
+        if name not in {"Capabilities", "Details", "Error"}:
+            assert schema == updated
+        if name == "Error":
+            old_codes = set(schema["properties"]["code"]["enum"])
+            assert len(old_codes) == 56 and old_codes <= set(updated["properties"]["code"]["enum"])
+        for field, spec in schema.get("properties", {}).items():
+            if (name, field) != ("Error", "code"):
+                assert spec == updated["properties"][field]
+    assert len(current["paths"]) == 70 and sum(map(len, current["paths"].values())) == 74
+    assert sum(map(len, current["x-error-codes"].values())) == 65
     for name, schema in old["components"]["schemas"].items():
         now = current["components"]["schemas"][name]
         assert set(schema.get("required", [])) == set(now.get("required", [])), name

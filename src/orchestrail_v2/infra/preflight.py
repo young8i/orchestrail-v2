@@ -58,7 +58,7 @@ def postgres():
         engine.dispose()
 
 
-def gitlab():
+def gitlab(active=None):
     from .gitlab import LiveGitLab, ProjectGitLab
     from .gitlab_transition import load_projects
     from ..workspace.registry import HTTP
@@ -66,14 +66,36 @@ def gitlab():
     root = os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR")
     controlled = False
     if root:
-        bindings = ProjectGitLab(load_projects(root))
+        from pathlib import Path
+        from .vault import exclusive, generation
+
+        path = Path(root)
+        with exclusive(path.parent):
+            if (path.parent / "projects.pending").exists():
+                raise ValueError("installation pending")
+            configs = load_projects(root)
+            if active is None and generation(path):
+                from sqlalchemy.orm import Session
+
+                engine = engine_for(os.environ["ORCHESTRAIL_DATABASE_URL"])
+                try:
+                    with Session(engine) as db:
+                        active = active_projects(db)
+                finally:
+                    engine.dispose()
+            if active is not None:
+                configs = {k: v for k, v in configs.items() if k in active}
+            if not configs and not os.getenv("ORCHESTRAIL_GITLAB_BASE_URL"):
+                raise KeyError("no active projects")
+            bindings = ProjectGitLab(configs, root=root)
         try:
-            for adapter in bindings.adapters.values():
-                controlled |= adapter.policy == HTTP
-                for key in adapter.projects:
-                    for user in adapter.users:
-                        if adapter.verify(key, user) is not True:
-                            return False
+            for project in bindings.adapters:
+                with bindings.lease(project) as adapter:
+                    controlled |= adapter.policy == HTTP
+                    for key in adapter.projects:
+                        for user in adapter.users:
+                            if adapter.verify(key, user) is not True:
+                                return False
         finally:
             bindings.close()
         if not os.getenv("ORCHESTRAIL_GITLAB_BASE_URL"):
@@ -149,7 +171,17 @@ SUMMARY = {
 }
 
 
-def check(name, sandbox=False):
+def active_projects(db, org=None):
+    from sqlalchemy import select
+    from ..persistence.models import ProjectRow
+
+    stmt = select(ProjectRow.id).where(ProjectRow.readiness_status == "READY")
+    if org:
+        stmt = stmt.where(ProjectRow.org_id == org)
+    return set(db.scalars(stmt))
+
+
+def check(name, sandbox=False, active=None):
     mode, keys, probe = PROBES[name]
     if name == "ai_executor":
         mode = ai_mode().upper()
@@ -162,7 +194,7 @@ def check(name, sandbox=False):
     def run():
         try:
             with private_requests():
-                outcome = probe()
+                outcome = probe(active) if name == "gitlab" and active is not None else probe()
                 result[0] = "READY" if outcome else "DEGRADED"
                 result[1] = name == "gitlab" and outcome == "CONTROLLED_INTRANET_HTTP"
         except KeyError:
@@ -220,8 +252,9 @@ def dashboard(sandbox, *, execution=True, db=None, org=None):
     from ..node import registry
 
     rows = registry.items(db, org) if execution and db is not None else []
+    active = active_projects(db, org) if db is not None and os.getenv("ORCHESTRAIL_GITLAB_PROJECTS_DIR") else None
     components = {
-        k: check(k, sandbox).model_dump(mode="json")
+        k: check(k, sandbox, active).model_dump(mode="json")
         for k in PROBES if k not in ("postgres", "docker")
     }
     now = datetime.now(UTC)

@@ -25,6 +25,7 @@ class User(BaseModel):
 
 
 class Capabilities(BaseModel):
+    can_manage_project_onboarding: bool = False
     real_delivery_pilot_projects: list[str] = []
     can_create_task: bool
     can_manage_project_policy: bool

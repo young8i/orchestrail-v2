@@ -2,6 +2,12 @@ import json
 import os
 from collections import Counter
 from typing import Annotated
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
+from starlette.routing import Match
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import StreamingResponse
@@ -32,7 +38,7 @@ from ..workspace import registry as projects
 from ..runner.profile import summary as command_summary
 from ..node import registry
 from ..node import routes as node_routes
-from . import governance, plans, views
+from . import governance, plans, project_onboarding, views
 from . import schemas as s
 from . import tasks as task_routes
 from .auth import (
@@ -46,6 +52,71 @@ from .contract import configure_schema
 from .control import halts
 from .errors import fail, install_errors, responses
 from .events import InvalidationBroker
+
+
+class WriteBoundary:
+    """Bound ASGI frames before JSON parsing, including chunked requests."""
+
+    def __init__(self, app, *, sandbox, origin):
+        self.app = app
+        self.sandbox = sandbox
+        self.origin = origin
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in {"GET", "HEAD"}:
+            return await self.app(scope, receive, send)
+
+        async def deny(status, code):
+            error = dict(code=code, message="请求未通过安全校验", retryable=False,
+                         operation_id=uuid4().hex, details={})
+            await JSONResponse({"error": error}, status_code=status)(scope, receive, send)
+
+        app = scope["app"]
+        headers = Headers(scope=scope)
+        registered = any(r.matches(scope)[0] == Match.FULL for r in app.routes)
+        # These three operations depend on node.auth.identity. That dependency
+        # rejects browser credentials, Origin and Sec-* and authenticates the body.
+        machine = app.state.execution and any(
+            r.endpoint in {node_routes.register, node_routes.heartbeat, node_routes.beat}
+            and r.matches(scope)[0] == Match.FULL for r in node_routes.router.routes
+        )
+        if registered and not self.sandbox and not machine and (
+            "x-actor-id" in headers or not self.origin
+            or headers.getlist("origin") != [self.origin]
+            or headers.getlist("sec-fetch-site") not in (["same-origin"], ["none"])
+        ):
+            return await deny(403, "ROLE_FORBIDDEN")
+        if not registered or (self.sandbox and not scope["path"].startswith("/v2/admin/projects")):
+            return await self.app(scope, receive, send)
+        data = bytearray()
+        while True:
+            event = await receive()
+            if event["type"] == "http.disconnect":
+                return
+            chunk = event.get("body", b"")
+            if len(data) + len(chunk) > 128 * 1024:
+                return await deny(413, "ADMISSION_BLOCKED")
+            data.extend(chunk)
+            if not event.get("more_body"):
+                break
+
+        async def bounded():
+            nonlocal data
+            if data is None:
+                return await receive()
+            body, data = bytes(data), None
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, bounded, send)
+
+
+def public_origin():
+    callback = urlsplit(os.getenv("ORCHESTRAIL_OIDC_CALLBACK_URL", ""))
+    origin = os.getenv("ORCHESTRAIL_PUBLIC_ORIGIN") or f"{callback.scheme}://{callback.netloc}"
+    target = urlsplit(origin)
+    if (target.scheme == "https" and target.hostname and "@" not in target.netloc
+            and origin == "https://" + target.netloc):
+        return origin
 
 
 def visible_tasks(actor):
@@ -156,9 +227,48 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
         and os.getenv("ORCHESTRAIL_LOCAL_PILOT") == "true"
         else configured(sandbox)
     )
+    from ..infra.gitlab import ProjectGitLab, routing_snapshot
+    from ..infra import vault
+    from starlette.concurrency import run_in_threadpool
+
+    root = vault.configured_root()
+    app.state.vault = vault.Vault(root) if root else None
+    if root:
+        try:
+            with factory() as db:
+                vault.reconcile_on_startup(db, root)
+                with app.state.vault.locked(db) as loaded:
+                    prior = app.state.pilot
+                    demo = prior.demo if isinstance(prior, ProjectGitLab) else prior
+                    fresh = ProjectGitLab(loaded, demo=demo, root=root)
+                    if isinstance(prior, ProjectGitLab):
+                        prior.demo = None
+                        prior.close()
+                    app.state.pilot = fresh
+        except Exception:
+            # Keep unrelated routes available. The managed write path fails closed.
+            if isinstance(app.state.pilot, ProjectGitLab):
+                app.state.pilot.close()
+            app.state.pilot = None
+
+    @app.middleware("http")
+    async def routes(request, call_next):
+        pilot = app.state.pilot
+        if isinstance(pilot, ProjectGitLab):
+            try:
+                await run_in_threadpool(pilot.refresh, factory.kw["info"].get("scope"))
+            except Exception:
+                return JSONResponse({"error": dict(
+                    code="CREDENTIAL_VAULT_UNAVAILABLE", message="私有托管暂不可用",
+                    retryable=True, operation_id=uuid4().hex, details=dict(reason="REFRESH"),
+                )}, 503)
+        with routing_snapshot(pilot):
+            return await call_next(request)
+
     factory.configure(info={"pilot": app.state.pilot, "sandbox": sandbox,
                             "stage_gitlab": registry.mode() == "TEMPORAL"})
     app.state.execution = os.getenv("ORCHESTRAIL_EXECUTION") == "true"
+    app.add_middleware(WriteBoundary, sandbox=sandbox, origin=public_origin())
     install_errors(app)
 
     def get_db():
@@ -179,7 +289,9 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
             **app.state.auth_policy,
             milestone="V2-3",
             mode="CONTROL_PLANE",
-            real_delivery_enabled=bool(app.state.pilot) and not getattr(app.state, "m2", False),
+            real_delivery_enabled=bool(app.state.pilot) and not getattr(app.state, "m2", False)
+            and (not isinstance(app.state.pilot, ProjectGitLab) or app.state.pilot.live
+                 or any(a.write_enabled for a in app.state.pilot.adapters.values())),
             git_delivery_integration="builtin-git-cli+internal-gitlab-rest",
             external_mcp_required=False,
         )
@@ -474,7 +586,8 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
     def project_list(actor: Actor, db: DB) -> s.Projects:
         visible = select(ProjectRoleRow.project_id).where(ProjectRoleRow.user_id == actor["id"])
         rows = db.scalars(select(ProjectRow).where(
-            ProjectRow.org_id == actor["org_id"], ProjectRow.id.in_(visible)
+            ProjectRow.org_id == actor["org_id"], ProjectRow.id.in_(visible),
+            ProjectRow.readiness_status == "READY"
         ).order_by(ProjectRow.id))
         items = [
             dict(project_id=p.id, name=p.name, policy_version=p.policy_version,
@@ -505,7 +618,7 @@ def create_app(database_url=None, *, env=None, allow_sandbox_auth=None, oidc=Non
 
     from . import evidence, execution, pilot_views, simulation
 
-    modules = [task_routes, plans, governance]
+    modules = [task_routes, plans, governance, project_onboarding]
     if os.getenv("ORCHESTRAIL_EXECUTION") == "true":
         from . import acceptance, delivery_real, execution_reads, impacts
 

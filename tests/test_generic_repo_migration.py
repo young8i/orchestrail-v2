@@ -22,15 +22,41 @@ NEW = {
 }
 
 
+ONBOARDING = {
+    "PROTECTED_PROJECT_IMMUTABLE": 403,
+    "PROJECT_ID_ALREADY_EXISTS": 409,
+    "STALE_PROJECT_CONFIG_VERSION": 409,
+    "PROJECT_HAS_ACTIVE_RUNS": 409,
+    "INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED": 422,
+    "CREDENTIAL_REUSE_FORBIDDEN": 422,
+    "PROJECT_VERIFY_REQUIRED": 422,
+    "ADMIN_PROBE_RATE_LIMITED": 429,
+    "CREDENTIAL_VAULT_UNAVAILABLE": 503,
+}
+
+
 def test_contract_delta():
     old = json.loads(subprocess.check_output(["git", "show", BASE + ":contracts/openapi.json"]))
     new = json.loads(Path("contracts/openapi.json").read_text())
-    assert len(old["paths"]) == 61 and len(new["paths"]) == 63
+    assert len(old["paths"]) == 61 and len(new["paths"]) == 70
     assert set(new["paths"]) - set(old["paths"]) == {
         "/v2/projects",
         "/v2/tasks/{task_id}/command-logs/{artifact_id}",
+        "/v2/admin/projects",
+        "/v2/admin/projects/{project_id}",
+        "/v2/admin/projects/{project_id}/credentials/rotate",
+        "/v2/admin/projects/{project_id}/verify",
+        "/v2/admin/projects/{project_id}/remote-inspect",
+        "/v2/admin/projects/_draft/remote-inspect",
+        "/v2/admin/projects/{project_id}/lifecycle",
     }
     for path in new["paths"].keys() - old["paths"].keys():
+        if path.startswith("/v2/admin/projects"):
+            verbs = {"/v2/admin/projects": {"get", "post"},
+                     "/v2/admin/projects/{project_id}": {"get", "patch"}}.get(path, {"post"})
+            assert set(new["paths"][path]) == verbs
+            assert all(op["security"] for op in new["paths"][path].values())
+            continue
         assert set(new["paths"][path]) == {"get"}
         assert new["paths"][path]["get"]["security"]
     for path, methods in old["paths"].items():
@@ -60,7 +86,8 @@ def test_contract_delta():
         code: int(status) for status, values in old["x-error-codes"].items() for code in values
     }
     assert len(codes) == 49 and codes.keys().isdisjoint(NEW)
-    assert {code: s for s, values in CODES.items() for code in values} == codes | NEW
+    assert len(codes | NEW) == 56 and (codes | NEW).keys().isdisjoint(ONBOARDING)
+    assert {code: s for s, values in CODES.items() for code in values} == codes | NEW | ONBOARDING
 
 
 @pytest.mark.parametrize("code,status", NEW.items())
@@ -132,11 +159,13 @@ def test_registry_roundtrip(request, tmp_path, pg):
     migrate("upgrade", "0007")
     assert current() == first
     migrate("upgrade", "0008")
+    migrate("upgrade", "0009")
     migrate("check")
     migrate("downgrade", "base")
     assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
     migrate("upgrade", "0007")
     migrate("upgrade", "0008")
+    migrate("upgrade", "0009")
     migrate("check")
     if not pg:
         engine.dispose()

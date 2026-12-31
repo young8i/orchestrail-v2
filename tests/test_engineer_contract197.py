@@ -359,6 +359,7 @@ def test_marker_exposes_mode_without_granting_access(direct, monkeypatch, tmp_pa
     monkeypatch.setattr(direct, "APP", tmp_path)
     monkeypatch.setattr(direct, "enabled", lambda: True)
     monkeypatch.setenv("ORCHESTRAIL_OIDC_STATE_SECRET", "test-only" * 5)
+    monkeypatch.setenv("ORCHESTRAIL_PUBLIC_ORIGIN", service.ORIGIN)
     app = create_app(
         "sqlite://", env="production", allow_sandbox_auth=False, oidc=object()
     )
@@ -381,7 +382,7 @@ def test_marker_exposes_mode_without_granting_access(direct, monkeypatch, tmp_pa
             goal=direct.native.GOAL,
             acceptance_criteria=direct.native.CRITERIA,
         )
-        good = {"Origin": origin, "Idempotency-Key": "fixture"}
+        good = {"Origin": origin, "Sec-Fetch-Site": "same-origin", "Idempotency-Key": "fixture"}
         assert c.post("/v2/tasks", json=body, headers=good).status_code == 401
         assert (
             c.post(

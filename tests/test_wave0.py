@@ -123,13 +123,13 @@ def test_oidc_adapter_and_secure_cookie(monkeypatch):
         ("ops", ["verify_ops_safe_stop"]),
         ("audit", ["view_audit_logs"]),
         ("security", ["review_quarantine"]),
-        ("admin", ["trigger_emergency_halt", "view_audit_logs"]),
+        ("admin", ["trigger_emergency_halt", "view_audit_logs", "manage_project_onboarding"]),
     ],
 )
 def test_capabilities_are_not_proxy_authority(client, user, expected):
     login(client, user)
     me = client.get("/v2/me").json()
-    assert len(me["capabilities"]) == 7 and me["capabilities"]["real_delivery_pilot_projects"]==[]
+    assert len(me["capabilities"]) == 8 and me["capabilities"]["real_delivery_pilot_projects"]==[]
     assert {k for k, v in me["capabilities"].items() if v} == {"can_" + name for name in expected}
     assert set(me["user"]) == {"id", "email", "name", "dept", "org_id"}
     assert me["milestone"] == "V2-3" and me["server_time"].endswith("Z")
@@ -261,7 +261,8 @@ def test_production_authlib_requires_valid_state(monkeypatch):
     c = TestClient(app, base_url="https://testserver")
     error(c.get("/v2/auth/oidc/callback?code=unused&state=unbound"), 401, "UNAUTHENTICATED")
     assert COOKIE not in c.cookies
-    error(c.post("/v2/auth/logout"), 401, "UNAUTHENTICATED")
+    error(c.post("/v2/auth/logout", headers={"Origin": "https://testserver",
+                                              "Sec-Fetch-Site": "same-origin"}), 401, "UNAUTHENTICATED")
 
 
 def test_sandbox_session_headers(client):

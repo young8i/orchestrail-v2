@@ -81,7 +81,27 @@ for code, status in BLOCKS.items():
     CODES[status].append(code)
 
 
+ONBOARDING = {
+    "PROTECTED_PROJECT_IMMUTABLE": 403,
+    "PROJECT_ID_ALREADY_EXISTS": 409,
+    "STALE_PROJECT_CONFIG_VERSION": 409,
+    "PROJECT_HAS_ACTIVE_RUNS": 409,
+    "INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED": 422,
+    "CREDENTIAL_REUSE_FORBIDDEN": 422,
+    "PROJECT_VERIFY_REQUIRED": 422,
+    "ADMIN_PROBE_RATE_LIMITED": 429,
+    "CREDENTIAL_VAULT_UNAVAILABLE": 503,
+}
+for code, status in ONBOARDING.items():
+    CODES[status].append(code)
+
+
 class Details(BaseModel):
+    conflict_kind: str | None = None
+    expected_config_version: int | None = None
+    current_config_version: int | None = None
+    config_version: int | None = None
+    last_verify_status: str | None = None
     project_id: str | None = None
     repo_key: str | None = None
     slot: str | None = None
@@ -155,6 +175,15 @@ class Envelope(BaseModel):
 
 
 MESSAGES = {
+    "PROTECTED_PROJECT_IMMUTABLE": "内置演示项目只读",
+    "PROJECT_ID_ALREADY_EXISTS": "项目标识或远端仓库已登记",
+    "STALE_PROJECT_CONFIG_VERSION": "项目配置已更新，请刷新后核对",
+    "PROJECT_HAS_ACTIVE_RUNS": "请先结束活动任务再撤出项目",
+    "INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED": "仓库原点或传输配置不符合安全策略",
+    "CREDENTIAL_REUSE_FORBIDDEN": "请检查机器人绑定与令牌是否独立",
+    "PROJECT_VERIFY_REQUIRED": "请重新完成全仓只读核验",
+    "ADMIN_PROBE_RATE_LIMITED": "只读核验过于频繁，请稍后再试",
+    "CREDENTIAL_VAULT_UNAVAILABLE": "私有托管暂不可用",
     "COMMAND_NOT_ALLOWED": "该命令未通过项目白名单校验",
     "COMMAND_TIMEOUT": "受控命令超时，已停止进程",
     "ENV_COMMAND_ERROR": "执行环境不可用",
@@ -186,16 +215,19 @@ def fail(status, code=None, message=None, *, retryable=None, **details):
         dict(
             code=code,
             message=message or MESSAGES.get(code, code),
-            retryable=retryable if code == "EGO_LITE_USER_TAKEOVER" and retryable is False
-            else code in ("AI_PROVIDER_RATE_LIMITED", "AI_OUTPUT_SCHEMA_INVALID")
+            retryable=retryable if retryable is not None
+            else code in ("AI_PROVIDER_RATE_LIMITED", "AI_OUTPUT_SCHEMA_INVALID",
+                          "ADMIN_PROBE_RATE_LIMITED")
             or status >= 500 or (code in BLOCKS and status == 409),
             details=details,
         ),
     )
 
 
-def responses(*statuses):
-    return {s: dict(model=Envelope, description=" / ".join(CODES[s])) for s in statuses}
+def responses(*statuses, onboarding=False):
+    return {s: dict(model=Envelope, description=" / ".join(
+        code for code in CODES[s] if onboarding or code not in ONBOARDING
+    )) for s in statuses}
 
 
 def install_errors(app):
@@ -214,6 +246,7 @@ def install_errors(app):
             )
             response.headers["X-Download-Options"] = "noopen"
             response.headers["Content-Disposition"] = "inline"
+        response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
@@ -225,7 +258,28 @@ def install_errors(app):
     async def handle(request, exc):
         status = exc.status_code if isinstance(exc, StarletteError) else 500
         detail = exc.detail if isinstance(exc, StarletteError) else None
-        if isinstance(exc, RequestValidationError):
+        onboarding = request.url.path.startswith("/v2/admin/projects")
+        if onboarding and isinstance(exc, RequestValidationError):
+            status = 422
+            # Only static schema locations. Map keys and extra field names are caller input.
+            known = {"repos", "rotations", "member_bindings", "draft_connection", "steps",
+                     "origin", "transport_policy",
+                     "ca_bundle_pem", "reason", "expected_config_version", "Idempotency-Key"}
+            locations = []
+            for item in exc.errors()[:5]:
+                path = [str(item["loc"][0])] if item["loc"] else ["body"]
+                if item["type"] != "extra_forbidden":
+                    for part in item["loc"][1:]:
+                        if not isinstance(part, int) and part not in known:
+                            break
+                        path.append(str(part))
+                locations.append(".".join(path))
+            detail = dict(message="请求参数缺失或格式错误", details=dict(missing_items=locations))
+            if any(loc.endswith((".origin", ".transport_policy", ".ca_bundle_pem"))
+                   for loc in locations):
+                detail = dict(code="INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED",
+                              details=dict(policy_reason="TRANSPORT"))
+        elif isinstance(exc, RequestValidationError):
             status = 422
             detail = dict(
                 message="请求参数缺失或格式错误",
@@ -249,7 +303,7 @@ def install_errors(app):
         from ..ai.redaction import contains_credentials
 
         key = request.headers.get("Idempotency-Key", "")
-        if contains_credentials(key) or key in request.cookies.values():
+        if onboarding or contains_credentials(key) or key in request.cookies.values():
             key = ""
         return JSONResponse(
             {

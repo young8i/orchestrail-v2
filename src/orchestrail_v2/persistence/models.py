@@ -9,6 +9,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -33,6 +34,17 @@ class Base(DeclarativeBase):
 
 class ProjectRow(Base):
     __tablename__ = "projects"
+    # Offline installs may still run 0007/0008. Only the onboarding service
+    # reads or sets this column, including on INSERT RETURNING.
+    __mapper_args__ = {"eager_defaults": False}
+    onboarding = mapped_column(
+        JSON(none_as_null=True), nullable=True, deferred=True, server_default=FetchedValue()
+    )
+
+    @property
+    def config_version(self):
+        return (self.onboarding or {}).get("config_version", 1)
+
     admission = mapped_column(JSON, nullable=True)
     policy_updated_by: Mapped[str | None] = mapped_column(String(128))
     policy_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

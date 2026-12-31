@@ -208,6 +208,10 @@ class Write:
             )
             if not self.project or self.project.org_id != self.org:
                 fail(404)
+        if (action in {"create", "submit", "resume", "reopen"}
+                and self.project and self.project.readiness_status in
+                {"PENDING_VERIFY", "DISABLED", "REVOKED"}):
+            fail(422, "ADMISSION_BLOCKED", missing_items=["project_environment"])
         if task_id:
             self.task = db.get(m.TaskRow, task_id, with_for_update=True)
         if action == "refresh" and self.task.owner_user_id != self.actor["id"]:
@@ -401,3 +405,127 @@ def transaction(request: Request, key: Key, actor=Depends(get_current_actor)):
 
 
 Tx = Annotated[Write, Depends(transaction)]
+
+
+def ensure_public(value, materials):
+    """Treat every contiguous eight-character window as private, even without a prefix."""
+    from ..ai.redaction import contains_credentials
+
+    def overlong(item):
+        if isinstance(item, dict):
+            return any(overlong(k) or overlong(v) for k, v in item.items())
+        if isinstance(item, list):
+            return any(overlong(v) for v in item)
+        # Bound unstructured runs before the shared credential recognizer.
+        return isinstance(item, str) and any(len(line) > 4096 for line in item.splitlines())
+
+    if overlong(value) or contains_credentials(value):
+        fail(422, missing_items=["sensitive_input"])
+    windows = {s[i:i + 8] for s in materials for i in range(len(s) - 7)}
+
+    def overlaps(item):
+        if isinstance(item, dict):
+            return any(overlaps(k) or overlaps(v) for k, v in item.items())
+        if isinstance(item, list):
+            return any(overlaps(v) for v in item)
+        if isinstance(item, (str, int)):
+            string = str(item)
+            return any(string[i:i + 8] in windows for i in range(len(string) - 7))
+        return False
+
+    if windows and overlaps(value):
+        fail(422, missing_items=["sensitive_input"])
+
+
+def check_admin(db, actor, request):
+    sandbox = request.app.state.sandbox
+    current = authenticate(
+        db, request.cookies.get(COOKIE),
+        request.headers.get("X-Actor-Id") if sandbox else None, sandbox=sandbox,
+    )
+    if current != actor or "PLATFORM_ADMIN" not in locked_roles(db, actor):
+        fail(403, "ROLE_FORBIDDEN")
+
+
+def reserve_probe(factory, actor):
+    """Reserve before sending any GET, including attempts that fail or time out."""
+    from datetime import timedelta
+    from math import ceil
+
+    with factory.begin() as db:
+        if db.bind.dialect.name == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
+        else:
+            db.execute(text("SELECT pg_advisory_xact_lock(3,hashtext(:actor))"),
+                       dict(actor=actor["id"]))
+        now = m.utcnow()
+        audit = m.AuditRow
+        recent = db.scalars(select(audit.created_at).filter_by(
+            org_id=actor["org_id"], actor_id=actor["id"], action="admin-probe-attempt"
+        ).where(audit.created_at > now - timedelta(minutes=1))
+            .order_by(audit.created_at.desc()).limit(10)).all()
+        if len(recent) >= 10:
+            delay = 60 - (now - as_utc(recent[-1])).total_seconds()
+            fail(429, "ADMIN_PROBE_RATE_LIMITED", retryable=True, retry_after_seconds=max(1, ceil(delay)))
+        db.add(audit(org_id=actor["org_id"], operation_id=uid(), actor_id=actor["id"],
+                     action="admin-probe-attempt", record={"real_remote_writes": 0}))
+
+
+def eligible_members(db, org, *, lock=False):
+    from ..infra.gitlab_transition import named_actor
+
+    allowed = {"DEVELOPER", "INDEPENDENT_SECURITY"}
+    stmt = select(m.UserRow).filter_by(org_id=org).order_by(m.UserRow.id)
+    result = {}
+    for person in db.scalars(stmt.with_for_update() if lock else stmt):
+        if not (named_actor(person.id) and person.oidc_issuer and named_actor(person.oidc_subject)):
+            continue
+        bound = db.execute(select(m.ProjectRoleRow.role, m.ProjectRow.org_id).join(m.ProjectRow)
+                           .where(m.ProjectRoleRow.user_id == person.id)).all()
+        if any(tenant != org for _, tenant in bound):
+            continue
+        assigned = {role for role, _ in bound}
+        available = assigned or allowed
+        if available <= allowed and len(assigned) <= 1:
+            result[person.id] = dict(actor_id=person.id, name=person.name, dept=person.dept,
+                                     eligible_roles=sorted(available))
+    return result
+
+
+def sync_members(db, row, members):
+    from sqlalchemy import delete, update
+
+    role = m.ProjectRoleRow
+    desired = {(v["actor_id"], v["project_role"]) for v in members}
+    directory = eligible_members(db, row.org_id, lock=True) if members else {}
+    for actor, kind in desired:
+        if actor not in directory or kind not in directory[actor]["eligible_roles"]:
+            fail(422, missing_items=["member_bindings"])
+    db.flush()
+    current = set(db.execute(select(role.user_id, role.role).filter_by(project_id=row.id)))
+    if not members:
+        tasks = select(m.TaskRow.id).filter_by(project_id=row.id, org_id=row.org_id)
+        db.execute(update(m.UserAccessRow).where(m.UserAccessRow.task_id.in_(tasks)).values(
+            revoked=True, can_read_material=False, revoke_reason="PROJECT_WITHDRAWN",
+        ))
+    for actor, kind in current - desired:
+        if not members or kind in {"DEVELOPER", "INDEPENDENT_SECURITY"}:
+            db.execute(delete(role).filter_by(project_id=row.id, user_id=actor, role=kind))
+    for actor, kind in desired - current:
+        db.add(role(project_id=row.id, user_id=actor, role=kind))
+
+
+def project_receipt(db, actor, key, action, project, payload, params, result, status):
+    db.add(m.OperationRow(
+        org_id=actor["org_id"], operation_id=key, actor_user_id=actor["id"], action=action,
+        target_id=project, payload_hash=payload, http_status=status, response_json=result,
+    ))
+    params = {name: value for name, value in params.items()
+              if name not in {"ca_bundle_pem", "draft_connection"}}
+    db.add(m.AuditRow(
+        org_id=actor["org_id"], operation_id=key, actor_id=actor["id"], action=action,
+        project_id=project if project != "_draft" else None,
+        reason=params.get("reason") or params.get("change_reason"),
+        record=dict(parameters=params, payload_hash=payload, http_status=status,
+                    business_code_writes=0, real_remote_writes=0),
+    ))

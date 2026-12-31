@@ -536,6 +536,96 @@
         "title": "AddRepo",
         "type": "object"
       },
+      "AdminCommandProfileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "config_source": {
+            "const": "CONTROL_PLANE_ALLOWLIST",
+            "title": "Config Source",
+            "type": "string"
+          },
+          "profile_version": {
+            "title": "Profile Version",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AdminCommandStepInput"
+            },
+            "maxItems": 96,
+            "minItems": 2,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile_version",
+          "config_source",
+          "steps"
+        ],
+        "title": "AdminCommandProfileInput",
+        "type": "object"
+      },
+      "AdminCommandStepInput": {
+        "additionalProperties": false,
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Argv",
+            "type": "array"
+          },
+          "cwd": {
+            "default": ".",
+            "title": "Cwd",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "required": {
+            "const": true,
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "reviewed_files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "minProperties": 1,
+            "title": "Reviewed Files",
+            "type": "object"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/CommandSlot"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          }
+        },
+        "required": [
+          "repo_key",
+          "slot",
+          "argv",
+          "reviewed_files"
+        ],
+        "title": "AdminCommandStepInput",
+        "type": "object"
+      },
       "AdminExecutionNodesResponse": {
         "properties": {
           "items": {
@@ -554,6 +644,568 @@
           "summary"
         ],
         "title": "AdminExecutionNodesResponse",
+        "type": "object"
+      },
+      "AdminProjectDetail": {
+        "properties": {
+          "admission_flags": {
+            "$ref": "#/components/schemas/AdmissionView"
+          },
+          "bots_configured": {
+            "title": "Bots Configured",
+            "type": "boolean"
+          },
+          "ca_bundle_configured": {
+            "title": "Ca Bundle Configured",
+            "type": "boolean"
+          },
+          "command_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminCommandProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config_version": {
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "default_delivery_mode": {
+            "const": "SIMULATION",
+            "title": "Default Delivery Mode",
+            "type": "string"
+          },
+          "deletable": {
+            "title": "Deletable",
+            "type": "boolean"
+          },
+          "last_step1_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Step1VerifyReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_verify_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verify At"
+          },
+          "last_verify_status": {
+            "$ref": "#/components/schemas/LastVerifyStatus"
+          },
+          "managed_via_web": {
+            "title": "Managed Via Web",
+            "type": "boolean"
+          },
+          "member_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/MemberBindingView"
+            },
+            "title": "Member Bindings",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "onboarding_status": {
+            "$ref": "#/components/schemas/ProjectOnboardingStatus"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "preview_mode": {
+            "$ref": "#/components/schemas/PreviewMode"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "readiness_status": {
+            "title": "Readiness Status",
+            "type": "string"
+          },
+          "real_delivery_allowed": {
+            "title": "Real Delivery Allowed",
+            "type": "boolean"
+          },
+          "remote_origin_redacted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Origin Redacted"
+          },
+          "repo_count": {
+            "title": "Repo Count",
+            "type": "integer"
+          },
+          "repo_topology": {
+            "$ref": "#/components/schemas/RepoTopology"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRepoConfigView"
+            },
+            "title": "Repos",
+            "type": "array"
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/ProjectSourceKind"
+          },
+          "transport_policy": {
+            "$ref": "#/components/schemas/GitTransportPolicy"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "project_id",
+          "org_id",
+          "name",
+          "source_kind",
+          "managed_via_web",
+          "deletable",
+          "onboarding_status",
+          "readiness_status",
+          "config_version",
+          "policy_version",
+          "repo_topology",
+          "repo_count",
+          "remote_origin_redacted",
+          "transport_policy",
+          "preview_mode",
+          "default_delivery_mode",
+          "real_delivery_allowed",
+          "bots_configured",
+          "last_verify_status",
+          "last_verify_at",
+          "updated_at",
+          "updated_by",
+          "read_only",
+          "repos",
+          "member_bindings",
+          "command_profile",
+          "admission_flags",
+          "ca_bundle_configured",
+          "last_step1_report"
+        ],
+        "title": "AdminProjectDetail",
+        "type": "object"
+      },
+      "AdminProjectSummary": {
+        "properties": {
+          "bots_configured": {
+            "title": "Bots Configured",
+            "type": "boolean"
+          },
+          "config_version": {
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "default_delivery_mode": {
+            "const": "SIMULATION",
+            "title": "Default Delivery Mode",
+            "type": "string"
+          },
+          "deletable": {
+            "title": "Deletable",
+            "type": "boolean"
+          },
+          "last_verify_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verify At"
+          },
+          "last_verify_status": {
+            "$ref": "#/components/schemas/LastVerifyStatus"
+          },
+          "managed_via_web": {
+            "title": "Managed Via Web",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "onboarding_status": {
+            "$ref": "#/components/schemas/ProjectOnboardingStatus"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "preview_mode": {
+            "$ref": "#/components/schemas/PreviewMode"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "readiness_status": {
+            "title": "Readiness Status",
+            "type": "string"
+          },
+          "real_delivery_allowed": {
+            "title": "Real Delivery Allowed",
+            "type": "boolean"
+          },
+          "remote_origin_redacted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Origin Redacted"
+          },
+          "repo_count": {
+            "title": "Repo Count",
+            "type": "integer"
+          },
+          "repo_topology": {
+            "$ref": "#/components/schemas/RepoTopology"
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/ProjectSourceKind"
+          },
+          "transport_policy": {
+            "$ref": "#/components/schemas/GitTransportPolicy"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "project_id",
+          "org_id",
+          "name",
+          "source_kind",
+          "managed_via_web",
+          "deletable",
+          "onboarding_status",
+          "readiness_status",
+          "config_version",
+          "policy_version",
+          "repo_topology",
+          "repo_count",
+          "remote_origin_redacted",
+          "transport_policy",
+          "preview_mode",
+          "default_delivery_mode",
+          "real_delivery_allowed",
+          "bots_configured",
+          "last_verify_status",
+          "last_verify_at",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "AdminProjectSummary",
+        "type": "object"
+      },
+      "AdminProjects": {
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/User"
+          },
+          "allowed_intranet_http_origins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Intranet Http Origins"
+          },
+          "available_members": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AvailableMember"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Members"
+          },
+          "available_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/AvailableNode"
+            },
+            "title": "Available Nodes",
+            "type": "array"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminProjectSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actor",
+          "can_manage",
+          "available_nodes",
+          "items"
+        ],
+        "title": "AdminProjects",
+        "type": "object"
+      },
+      "AdminRepoConfigView": {
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "bot_binding_state": {
+            "$ref": "#/components/schemas/BotBindingState"
+          },
+          "bot_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot User Id"
+          },
+          "delivery_token_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Token Id"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "gitlab_project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gitlab Project Id"
+          },
+          "node_selector": {
+            "title": "Node Selector",
+            "type": "string"
+          },
+          "observer_bot_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observer Bot Id"
+          },
+          "observer_token_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observer Token Id"
+          },
+          "project_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Path"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_role": {
+            "$ref": "#/components/schemas/RepoRole"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          },
+          "workspace_kind": {
+            "title": "Workspace Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "display_name",
+          "project_path",
+          "gitlab_project_id",
+          "target_branch",
+          "node_selector",
+          "repo_role",
+          "workspace_kind",
+          "baseline",
+          "bot_user_id",
+          "delivery_token_id",
+          "observer_bot_id",
+          "observer_token_id",
+          "bot_binding_state"
+        ],
+        "title": "AdminRepoConfigView",
+        "type": "object"
+      },
+      "AdmissionFlags": {
+        "additionalProperties": false,
+        "properties": {
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "read_allowed": {
+            "const": true,
+            "default": true,
+            "title": "Read Allowed",
+            "type": "boolean"
+          },
+          "report": {
+            "const": true,
+            "default": true,
+            "title": "Report",
+            "type": "boolean"
+          }
+        },
+        "title": "AdmissionFlags",
+        "type": "object"
+      },
+      "AdmissionView": {
+        "properties": {
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "read_allowed": {
+            "default": true,
+            "title": "Read Allowed",
+            "type": "boolean"
+          },
+          "report": {
+            "default": true,
+            "title": "Report",
+            "type": "boolean"
+          }
+        },
+        "title": "AdmissionView",
         "type": "object"
       },
       "Artifact": {
@@ -698,6 +1350,86 @@
           "pagination"
         ],
         "title": "AuditPage",
+        "type": "object"
+      },
+      "AvailableMember": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "dept": {
+            "title": "Dept",
+            "type": "string"
+          },
+          "eligible_roles": {
+            "items": {
+              "enum": [
+                "DEVELOPER",
+                "INDEPENDENT_SECURITY"
+              ],
+              "type": "string"
+            },
+            "title": "Eligible Roles",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "name",
+          "dept",
+          "eligible_roles"
+        ],
+        "title": "AvailableMember",
+        "type": "object"
+      },
+      "AvailableNode": {
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "os_family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Family"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "supported_projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Projects"
+          }
+        },
+        "required": [
+          "node_id",
+          "os_family",
+          "status",
+          "supported_projects"
+        ],
+        "title": "AvailableNode",
         "type": "object"
       },
       "Barrier": {
@@ -863,6 +1595,36 @@
           "options"
         ],
         "title": "BizImpact",
+        "type": "object"
+      },
+      "BotBindingState": {
+        "properties": {
+          "delivery_configured": {
+            "title": "Delivery Configured",
+            "type": "boolean"
+          },
+          "last_rotated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Rotated At"
+          },
+          "observer_configured": {
+            "title": "Observer Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "delivery_configured",
+          "observer_configured",
+          "last_rotated_at"
+        ],
+        "title": "BotBindingState",
         "type": "object"
       },
       "BrowserExecutionError": {
@@ -1143,6 +1905,11 @@
         "properties": {
           "can_create_task": {
             "title": "Can Create Task",
+            "type": "boolean"
+          },
+          "can_manage_project_onboarding": {
+            "default": false,
+            "title": "Can Manage Project Onboarding",
             "type": "boolean"
           },
           "can_manage_project_policy": {
@@ -1924,6 +2691,194 @@
         "title": "Create",
         "type": "object"
       },
+      "CreateProject": {
+        "additionalProperties": false,
+        "properties": {
+          "admission_flags": {
+            "$ref": "#/components/schemas/AdmissionFlags"
+          },
+          "ca_bundle_pem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Bundle Pem",
+            "writeOnly": true
+          },
+          "change_reason": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Change Reason",
+            "type": "string"
+          },
+          "command_profile": {
+            "$ref": "#/components/schemas/AdminCommandProfileInput"
+          },
+          "confirm_intranet_http_risk": {
+            "default": false,
+            "title": "Confirm Intranet Http Risk",
+            "type": "boolean"
+          },
+          "member_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/MemberBindingInput"
+            },
+            "minItems": 1,
+            "title": "Member Bindings",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "preview_mode": {
+            "$ref": "#/components/schemas/PreviewMode"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/CreateRepo"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Repos",
+            "type": "array"
+          },
+          "transport_policy": {
+            "$ref": "#/components/schemas/GitTransportPolicy"
+          }
+        },
+        "required": [
+          "transport_policy",
+          "origin",
+          "project_id",
+          "name",
+          "policy_version",
+          "preview_mode",
+          "admission_flags",
+          "repos",
+          "member_bindings",
+          "command_profile",
+          "change_reason"
+        ],
+        "title": "CreateProject",
+        "type": "object"
+      },
+      "CreateRepo": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "bot_user_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Bot User Id",
+            "type": "integer"
+          },
+          "delivery_token": {
+            "format": "password",
+            "minLength": 16,
+            "title": "Delivery Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "delivery_token_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Delivery Token Id",
+            "type": "integer"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "gitlab_project_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Gitlab Project Id",
+            "type": "integer"
+          },
+          "node_selector": {
+            "title": "Node Selector",
+            "type": "string"
+          },
+          "observer_bot_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Observer Bot Id",
+            "type": "integer"
+          },
+          "observer_token": {
+            "format": "password",
+            "minLength": 16,
+            "title": "Observer Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "observer_token_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Observer Token Id",
+            "type": "integer"
+          },
+          "project_path": {
+            "title": "Project Path",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_role": {
+            "$ref": "#/components/schemas/RepoRole",
+            "default": "MODIFIABLE"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "delivery_token",
+          "observer_token",
+          "bot_user_id",
+          "delivery_token_id",
+          "observer_bot_id",
+          "observer_token_id",
+          "repo_key",
+          "display_name",
+          "project_path",
+          "gitlab_project_id",
+          "target_branch",
+          "node_selector"
+        ],
+        "title": "CreateRepo",
+        "type": "object"
+      },
       "Decision": {
         "properties": {
           "binding_hash": {
@@ -2324,6 +3279,28 @@
             ],
             "title": "Command Key"
           },
+          "config_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
+          },
+          "conflict_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Kind"
+          },
           "counts_against_fix_limit": {
             "anyOf": [
               {
@@ -2334,6 +3311,17 @@
               }
             ],
             "title": "Counts Against Fix Limit"
+          },
+          "current_config_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Config Version"
           },
           "current_fence_token": {
             "anyOf": [
@@ -2400,6 +3388,17 @@
               }
             ],
             "title": "Exit Code"
+          },
+          "expected_config_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Config Version"
           },
           "expected_fence_token": {
             "anyOf": [
@@ -2477,6 +3476,17 @@
               }
             ],
             "title": "Last Heartbeat At"
+          },
+          "last_verify_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verify Status"
           },
           "locked_by_hint": {
             "anyOf": [
@@ -2863,6 +3873,68 @@
         ],
         "type": "string"
       },
+      "DraftConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "ca_bundle_pem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Bundle Pem",
+            "writeOnly": true
+          },
+          "confirm_intranet_http_risk": {
+            "default": false,
+            "title": "Confirm Intranet Http Risk",
+            "type": "boolean"
+          },
+          "delivery_token": {
+            "format": "password",
+            "minLength": 16,
+            "title": "Delivery Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "gitlab_project_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Gitlab Project Id",
+            "type": "integer"
+          },
+          "observer_token": {
+            "format": "password",
+            "minLength": 16,
+            "title": "Observer Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "project_path": {
+            "title": "Project Path",
+            "type": "string"
+          },
+          "transport_policy": {
+            "$ref": "#/components/schemas/GitTransportPolicy"
+          }
+        },
+        "required": [
+          "delivery_token",
+          "observer_token",
+          "transport_policy",
+          "origin",
+          "project_path",
+          "gitlab_project_id"
+        ],
+        "title": "DraftConnection",
+        "type": "object"
+      },
       "DraftResult": {
         "properties": {
           "missing_admission_items": {
@@ -3057,6 +4129,263 @@
         "title": "Edit",
         "type": "object"
       },
+      "EditProject": {
+        "additionalProperties": false,
+        "properties": {
+          "admission_flags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdmissionFlags"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ca_bundle_pem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Bundle Pem",
+            "writeOnly": true
+          },
+          "change_reason": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason"
+          },
+          "command_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminCommandProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirm_intranet_http_risk": {
+            "default": false,
+            "title": "Confirm Intranet Http Risk",
+            "type": "boolean"
+          },
+          "expected_config_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Config Version",
+            "type": "integer"
+          },
+          "member_bindings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MemberBindingInput"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Bindings"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
+          "preview_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EditRepo"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repos"
+          },
+          "transport_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitTransportPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_config_version"
+        ],
+        "title": "EditProject",
+        "type": "object"
+      },
+      "EditRepo": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "bot_user_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot User Id"
+          },
+          "delivery_token_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Token Id"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "gitlab_project_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Gitlab Project Id",
+            "type": "integer"
+          },
+          "node_selector": {
+            "title": "Node Selector",
+            "type": "string"
+          },
+          "observer_bot_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observer Bot Id"
+          },
+          "observer_token_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observer Token Id"
+          },
+          "project_path": {
+            "title": "Project Path",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "repo_role": {
+            "$ref": "#/components/schemas/RepoRole",
+            "default": "MODIFIABLE"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "display_name",
+          "project_path",
+          "gitlab_project_id",
+          "target_branch",
+          "node_selector"
+        ],
+        "title": "EditRepo",
+        "type": "object"
+      },
       "Edited": {
         "properties": {
           "decision_id": {
@@ -3119,9 +4448,11 @@
               "ACCEPTANCE_ACCESS_MISSING",
               "REOPEN_PERMISSION_DENIED",
               "EVIDENCE_RETENTION_EXPIRED",
+              "PROTECTED_PROJECT_IMMUTABLE",
               "RESOURCE_NOT_FOUND",
               "READ_ONLY_MILESTONE_V2_1",
               "AI_PROVIDER_RATE_LIMITED",
+              "ADMIN_PROBE_RATE_LIMITED",
               "AI_PROVIDER_UNAVAILABLE",
               "EXECUTION_NODE_OFFLINE",
               "TEMPORAL_DISPATCH_FAILED",
@@ -3129,6 +4460,7 @@
               "COMMAND_TIMEOUT",
               "ENV_COMMAND_ERROR",
               "REAL_REPO_MIRROR_UNAVAILABLE",
+              "CREDENTIAL_VAULT_UNAVAILABLE",
               "STALE_STATE_VERSION",
               "STALE_TODO_VERSION",
               "IDEMPOTENCY_PAYLOAD_MISMATCH",
@@ -3145,6 +4477,9 @@
               "EXECUTION_NODE_DRAINING",
               "EGO_LITE_USER_TAKEOVER",
               "EGO_LITE_PROFILE_LOCKED",
+              "PROJECT_ID_ALREADY_EXISTS",
+              "STALE_PROJECT_CONFIG_VERSION",
+              "PROJECT_HAS_ACTIVE_RUNS",
               "ADMISSION_BLOCKED",
               "MANDATORY_CHECK_LOCKED",
               "WRITE_GRANT_MISSING",
@@ -3165,6 +4500,9 @@
               "COMMAND_PROFILE_MISSING",
               "GITLAB_HTTP_POLICY_VIOLATION",
               "REPO_TARGET_BRANCH_INVALID",
+              "INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED",
+              "CREDENTIAL_REUSE_FORBIDDEN",
+              "PROJECT_VERIFY_REQUIRED",
               "SOFT_BUDGET_APPROVAL_REQUIRED",
               "INTERNAL_ERROR"
             ],
@@ -4744,6 +6082,103 @@
         "title": "InfraReadiness",
         "type": "object"
       },
+      "InspectDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_connection": {
+            "$ref": "#/components/schemas/DraftConnection"
+          },
+          "file_paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "File Paths",
+            "type": "array"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "target_branch",
+          "draft_connection"
+        ],
+        "title": "InspectDraft",
+        "type": "object"
+      },
+      "InspectProject": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_connection": {
+            "title": "Draft Connection",
+            "type": "null"
+          },
+          "file_paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "File Paths",
+            "type": "array"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "target_branch"
+        ],
+        "title": "InspectProject",
+        "type": "object"
+      },
+      "Inspection": {
+        "properties": {
+          "inspected_at": {
+            "title": "Inspected At",
+            "type": "string"
+          },
+          "protected_branches": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectedBranch"
+            },
+            "title": "Protected Branches",
+            "type": "array"
+          },
+          "remote_writes": {
+            "const": 0,
+            "title": "Remote Writes",
+            "type": "integer"
+          },
+          "reviewed_files": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewedFile"
+            },
+            "title": "Reviewed Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "inspected_at",
+          "remote_writes",
+          "protected_branches",
+          "reviewed_files"
+        ],
+        "title": "Inspection",
+        "type": "object"
+      },
       "Issue": {
         "properties": {
           "detail": {
@@ -4828,6 +6263,14 @@
         "title": "Item",
         "type": "object"
       },
+      "LastVerifyStatus": {
+        "enum": [
+          "UNVERIFIED",
+          "PASS",
+          "FAIL"
+        ],
+        "type": "string"
+      },
       "LeaseNotification": {
         "properties": {
           "expires_at": {
@@ -4909,6 +6352,44 @@
           "followup_plan"
         ],
         "title": "LegacyPlan",
+        "type": "object"
+      },
+      "Lifecycle": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ProjectLifecycleAction"
+          },
+          "confirm_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Project Id"
+          },
+          "expected_config_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Config Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_config_version",
+          "action",
+          "reason"
+        ],
+        "title": "Lifecycle",
         "type": "object"
       },
       "ListedTask": {
@@ -5139,6 +6620,82 @@
           "server_time"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "MemberBindingInput": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "gitlab_user_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gitlab User Id"
+          },
+          "project_role": {
+            "enum": [
+              "DEVELOPER",
+              "INDEPENDENT_SECURITY"
+            ],
+            "title": "Project Role",
+            "type": "string"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/Rights"
+          }
+        },
+        "required": [
+          "actor_id",
+          "project_role"
+        ],
+        "title": "MemberBindingInput",
+        "type": "object"
+      },
+      "MemberBindingView": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "gitlab_user_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gitlab User Id"
+          },
+          "project_role": {
+            "enum": [
+              "DEVELOPER",
+              "INDEPENDENT_SECURITY"
+            ],
+            "title": "Project Role",
+            "type": "string"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/Rights"
+          }
+        },
+        "required": [
+          "actor_id",
+          "project_role"
+        ],
+        "title": "MemberBindingView",
         "type": "object"
       },
       "ModuleImpact": {
@@ -6436,6 +7993,24 @@
         ],
         "type": "string"
       },
+      "ProjectLifecycleAction": {
+        "enum": [
+          "ENABLE_SIMULATION",
+          "DISABLE",
+          "WITHDRAW"
+        ],
+        "type": "string"
+      },
+      "ProjectOnboardingStatus": {
+        "enum": [
+          "DRAFT",
+          "VERIFIED",
+          "ACTIVE_SIMULATION",
+          "DISABLED",
+          "REVOKED"
+        ],
+        "type": "string"
+      },
       "ProjectRepo": {
         "properties": {
           "baseline": {
@@ -6538,6 +8113,14 @@
         "title": "ProjectRepo",
         "type": "object"
       },
+      "ProjectSourceKind": {
+        "enum": [
+          "BUILTIN_DEMO",
+          "WEB_MANAGED",
+          "CLI_MANAGED"
+        ],
+        "type": "string"
+      },
       "ProjectSummary": {
         "properties": {
           "default_delivery_mode": {
@@ -6626,6 +8209,34 @@
           "items"
         ],
         "title": "Projects",
+        "type": "object"
+      },
+      "ProtectedBranch": {
+        "properties": {
+          "allow_force_push": {
+            "title": "Allow Force Push",
+            "type": "boolean"
+          },
+          "bot_can_push": {
+            "title": "Bot Can Push",
+            "type": "boolean"
+          },
+          "compliant": {
+            "title": "Compliant",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "allow_force_push",
+          "bot_can_push",
+          "compliant"
+        ],
+        "title": "ProtectedBranch",
         "type": "object"
       },
       "QuarantineDetail": {
@@ -8267,6 +9878,60 @@
         "title": "Review",
         "type": "object"
       },
+      "ReviewedFile": {
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "ref_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Commit"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "required": [
+          "path",
+          "found",
+          "sha256",
+          "size_bytes",
+          "ref_commit"
+        ],
+        "title": "ReviewedFile",
+        "type": "object"
+      },
       "Revision": {
         "properties": {
           "acceptance_criteria": {
@@ -8478,6 +10143,126 @@
           "acceptance_criteria"
         ],
         "title": "Revision",
+        "type": "object"
+      },
+      "Rights": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accept Repos",
+            "type": "array"
+          },
+          "deliver_repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deliver Repos",
+            "type": "array"
+          },
+          "write_repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Write Repos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "write_repos",
+          "deliver_repos",
+          "accept_repos"
+        ],
+        "title": "Rights",
+        "type": "object"
+      },
+      "RotateBots": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_config_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Config Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "rotations": {
+            "items": {
+              "$ref": "#/components/schemas/Rotation"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Rotations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_config_version",
+          "rotations",
+          "reason"
+        ],
+        "title": "RotateBots",
+        "type": "object"
+      },
+      "Rotation": {
+        "additionalProperties": false,
+        "properties": {
+          "bot_user_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Bot User Id",
+            "type": "integer"
+          },
+          "delivery_token": {
+            "format": "password",
+            "minLength": 16,
+            "title": "Delivery Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "delivery_token_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Delivery Token Id",
+            "type": "integer"
+          },
+          "observer_bot_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Observer Bot Id",
+            "type": "integer"
+          },
+          "observer_token": {
+            "format": "password",
+            "minLength": 16,
+            "title": "Observer Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "observer_token_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Observer Token Id",
+            "type": "integer"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "delivery_token",
+          "observer_token",
+          "bot_user_id",
+          "delivery_token_id",
+          "observer_bot_id",
+          "observer_token_id",
+          "repo_key"
+        ],
+        "title": "Rotation",
         "type": "object"
       },
       "Round": {
@@ -9283,6 +11068,148 @@
           "operation_id"
         ],
         "title": "Started",
+        "type": "object"
+      },
+      "Step1Check": {
+        "properties": {
+          "check_code": {
+            "$ref": "#/components/schemas/Step1CheckCode"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OBSERVER_SCOPE_TOO_WIDE",
+                  "DELIVERY_BOT_POLICY_INVALID",
+                  "TARGET_BRANCH_UNPROTECTED",
+                  "HUMAN_NOT_PROJECT_MEMBER",
+                  "UPSTREAM_UNREACHABLE_OR_401",
+                  "R1_REVIEWED_FILE_MISMATCH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "remediation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remediation"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Step1CheckStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_code",
+          "label",
+          "status",
+          "reason_code",
+          "summary",
+          "remediation"
+        ],
+        "title": "Step1Check",
+        "type": "object"
+      },
+      "Step1CheckCode": {
+        "enum": [
+          "TRANSPORT_SECURITY",
+          "OBSERVER_BOT_POLICY",
+          "DELIVERY_BOT_POLICY",
+          "TARGET_BRANCH_PROTECTION",
+          "HUMAN_MEMBER_MAPPING",
+          "R1_COMMAND_PROFILE"
+        ],
+        "type": "string"
+      },
+      "Step1CheckStatus": {
+        "enum": [
+          "PASS",
+          "FAIL",
+          "SKIPPED"
+        ],
+        "type": "string"
+      },
+      "Step1VerifyReport": {
+        "properties": {
+          "can_enable_simulation": {
+            "title": "Can Enable Simulation",
+            "type": "boolean"
+          },
+          "config_version": {
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "onboarding_status": {
+            "$ref": "#/components/schemas/ProjectOnboardingStatus"
+          },
+          "overall_status": {
+            "enum": [
+              "PASS",
+              "FAIL"
+            ],
+            "title": "Overall Status",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "remote_writes": {
+            "const": 0,
+            "title": "Remote Writes",
+            "type": "integer"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/VerifiedRepository"
+            },
+            "title": "Repositories",
+            "type": "array"
+          },
+          "verified_at": {
+            "title": "Verified At",
+            "type": "string"
+          },
+          "verify_id": {
+            "title": "Verify Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verify_id",
+          "project_id",
+          "config_version",
+          "overall_status",
+          "onboarding_status",
+          "verified_at",
+          "duration_ms",
+          "remote_writes",
+          "can_enable_simulation",
+          "repositories"
+        ],
+        "title": "Step1VerifyReport",
         "type": "object"
       },
       "StepResult": {
@@ -10225,6 +12152,48 @@
         "title": "User",
         "type": "object"
       },
+      "VerifiedRepository": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Step1Check"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "title": "Checks",
+            "type": "array"
+          },
+          "project_path": {
+            "title": "Project Path",
+            "type": "string"
+          },
+          "repo_key": {
+            "title": "Repo Key",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_branch": {
+            "title": "Target Branch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_key",
+          "project_path",
+          "target_branch",
+          "status",
+          "checks"
+        ],
+        "title": "VerifiedRepository",
+        "type": "object"
+      },
       "Verify": {
         "additionalProperties": false,
         "properties": {
@@ -10246,6 +12215,29 @@
           }
         },
         "title": "Verify",
+        "type": "object"
+      },
+      "VerifyProject": {
+        "additionalProperties": false,
+        "properties": {
+          "repo_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Keys"
+          }
+        },
+        "title": "VerifyProject",
         "type": "object"
       },
       "ViewedTask": {
@@ -12190,6 +14182,1100 @@
           }
         ],
         "summary": "Nodes"
+      }
+    },
+    "/v2/admin/projects": {
+      "get": {
+        "operationId": "admin_projects_v2_admin_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjects"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Admin Projects"
+      },
+      "post": {
+        "operationId": "create_project_v2_admin_projects_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjectDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Create Project"
+      }
+    },
+    "/v2/admin/projects/_draft/remote-inspect": {
+      "post": {
+        "operationId": "inspect_draft_v2_admin_projects__draft_remote_inspect_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_RATE_LIMITED / ADMIN_PROBE_RATE_LIMITED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Inspect Draft"
+      }
+    },
+    "/v2/admin/projects/{project_id}": {
+      "get": {
+        "operationId": "admin_project_v2_admin_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjectDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Admin Project"
+      },
+      "patch": {
+        "operationId": "edit_project_v2_admin_projects__project_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjectDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Edit Project"
+      }
+    },
+    "/v2/admin/projects/{project_id}/credentials/rotate": {
+      "post": {
+        "operationId": "rotate_project_v2_admin_projects__project_id__credentials_rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateBots"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjectDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Rotate Project"
+      }
+    },
+    "/v2/admin/projects/{project_id}/lifecycle": {
+      "post": {
+        "operationId": "change_lifecycle_v2_admin_projects__project_id__lifecycle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lifecycle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjectDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Change Lifecycle"
+      }
+    },
+    "/v2/admin/projects/{project_id}/remote-inspect": {
+      "post": {
+        "operationId": "inspect_project_v2_admin_projects__project_id__remote_inspect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_RATE_LIMITED / ADMIN_PROBE_RATE_LIMITED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Inspect Project"
+      }
+    },
+    "/v2/admin/projects/{project_id}/verify": {
+      "post": {
+        "operationId": "verify_project_v2_admin_projects__project_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Step1VerifyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "OWNER_ONLY_FORBIDDEN / PERMISSION_REVOKED / ROLE_FORBIDDEN / QUARANTINE_OWNER_FORBIDDEN / ACCEPTANCE_ACCESS_MISSING / REOPEN_PERMISSION_DENIED / EVIDENCE_RETENTION_EXPIRED / PROTECTED_PROJECT_IMMUTABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "RESOURCE_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "STALE_STATE_VERSION / STALE_TODO_VERSION / IDEMPOTENCY_PAYLOAD_MISMATCH / ACTIVE_RUN_CONFLICT / APPROVAL_BINDING_INVALIDATED / AGENT_STOP_PENDING / APPROVAL_EXPIRED_24H / TARGET_BRANCH_ADVANCED / STOP_REQUIRES_RECONCILIATION / PARTIAL_DELIVERY_UNRECONCILED / PREVIOUS_MR_EXTERNAL_COMMITS / PREVIOUS_MR_STATE_UNKNOWN / AI_FENCE_REJECTED / EXECUTION_NODE_DRAINING / EGO_LITE_USER_TAKEOVER / EGO_LITE_PROFILE_LOCKED / PROJECT_ID_ALREADY_EXISTS / STALE_PROJECT_CONFIG_VERSION / PROJECT_HAS_ACTIVE_RUNS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "ADMISSION_BLOCKED / MANDATORY_CHECK_LOCKED / WRITE_GRANT_MISSING / FIX_ROUNDS_EXHAUSTED / INDEPENDENT_REVIEW_INCOMPLETE / QUARANTINE_EVIDENCE_BLOCKED / SAFE_STOP_EVIDENCE_REQUIRED / EMERGENCY_HALT_ACTIVE / REAL_DELIVERY_NOT_ENABLED / DELIVERY_RESULT_UNKNOWN / ACCEPTANCE_MR_NOT_VERIFIED / SNAPSHOT_RESTORE_UNAVAILABLE / UNMERGED_MR_DEPENDENCY_REQUIRED / AI_OUTPUT_SCHEMA_INVALID / AI_BUDGET_HARD_LIMIT_EXCEEDED / BROWSER_RUNNER_NOT_ALLOWED / COMMAND_NOT_ALLOWED / COMMAND_PROFILE_MISSING / GITLAB_HTTP_POLICY_VIOLATION / REPO_TARGET_BRANCH_INVALID / INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED / CREDENTIAL_REUSE_FORBIDDEN / PROJECT_VERIFY_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_RATE_LIMITED / ADMIN_PROBE_RATE_LIMITED"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            },
+            "description": "AI_PROVIDER_UNAVAILABLE / EXECUTION_NODE_OFFLINE / TEMPORAL_DISPATCH_FAILED / EGO_LITE_UNAVAILABLE / COMMAND_TIMEOUT / ENV_COMMAND_ERROR / REAL_REPO_MIRROR_UNAVAILABLE / CREDENTIAL_VAULT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "SandboxActor": []
+          }
+        ],
+        "summary": "Verify Project"
       }
     },
     "/v2/auth/login": {
@@ -18873,7 +21959,8 @@
       "QUARANTINE_OWNER_FORBIDDEN",
       "ACCEPTANCE_ACCESS_MISSING",
       "REOPEN_PERMISSION_DENIED",
-      "EVIDENCE_RETENTION_EXPIRED"
+      "EVIDENCE_RETENTION_EXPIRED",
+      "PROTECTED_PROJECT_IMMUTABLE"
     ],
     "404": [
       "RESOURCE_NOT_FOUND"
@@ -18897,7 +21984,10 @@
       "AI_FENCE_REJECTED",
       "EXECUTION_NODE_DRAINING",
       "EGO_LITE_USER_TAKEOVER",
-      "EGO_LITE_PROFILE_LOCKED"
+      "EGO_LITE_PROFILE_LOCKED",
+      "PROJECT_ID_ALREADY_EXISTS",
+      "STALE_PROJECT_CONFIG_VERSION",
+      "PROJECT_HAS_ACTIVE_RUNS"
     ],
     "422": [
       "ADMISSION_BLOCKED",
@@ -18919,13 +22009,17 @@
       "COMMAND_NOT_ALLOWED",
       "COMMAND_PROFILE_MISSING",
       "GITLAB_HTTP_POLICY_VIOLATION",
-      "REPO_TARGET_BRANCH_INVALID"
+      "REPO_TARGET_BRANCH_INVALID",
+      "INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED",
+      "CREDENTIAL_REUSE_FORBIDDEN",
+      "PROJECT_VERIFY_REQUIRED"
     ],
     "428": [
       "SOFT_BUDGET_APPROVAL_REQUIRED"
     ],
     "429": [
-      "AI_PROVIDER_RATE_LIMITED"
+      "AI_PROVIDER_RATE_LIMITED",
+      "ADMIN_PROBE_RATE_LIMITED"
     ],
     "500": [
       "INTERNAL_ERROR"
@@ -18937,7 +22031,8 @@
       "EGO_LITE_UNAVAILABLE",
       "COMMAND_TIMEOUT",
       "ENV_COMMAND_ERROR",
-      "REAL_REPO_MIRROR_UNAVAILABLE"
+      "REAL_REPO_MIRROR_UNAVAILABLE",
+      "CREDENTIAL_VAULT_UNAVAILABLE"
     ]
   },
   "x-execution-node-egolite": {

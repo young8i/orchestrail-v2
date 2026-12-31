@@ -167,6 +167,7 @@ def flow(server, monkeypatch, count=1, *, enabled=True, managed=False, pg=None):
     url = "sqlite:///" + str(server.root / "control.db")
     if pg:
         url = pg[1]["ORCHESTRAIL_DATABASE_URL"]
+    monkeypatch.setenv("ORCHESTRAIL_PUBLIC_ORIGIN", "https://testserver")
     app = create_app(url, env="production", oidc=Provider())
     with app.state.session_factory.begin() as db:
         db.add(
@@ -183,7 +184,9 @@ def flow(server, monkeypatch, count=1, *, enabled=True, managed=False, pg=None):
         db.flush()
         service.load_business_projects(db, server.root)
     try:
-        with TestClient(app, base_url="https://testserver/v2/") as client:
+        with TestClient(app, base_url="https://testserver/v2/", headers={
+            "Origin": "https://testserver", "Sec-Fetch-Site": "same-origin",
+        }) as client:
             assert client.get("auth/oidc/callback").is_success
             yield Flow(client, server)
     finally:

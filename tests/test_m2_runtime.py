@@ -246,6 +246,18 @@ def business(home, monkeypatch, managed=False, fault=None):
         args = setup(home, server, endpoint, ids, managed, monkeypatch, fault)
         owner = engine_for(home.database("owner"))
         stack.callback(owner.dispose)
+        # Temporary until W-3 updates the offline m2.operate revision gate.
+        # This fixture owns an isolated native PG cluster. Never stamp revisions.
+        with owner.connect() as conn:
+            assert conn.dialect.server_version_info[:2] == (16, 16)
+            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0009"
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "downgrade", "0008"],
+            env=dict(os.environ, ORCHESTRAIL_DATABASE_URL=home.database("owner")),
+            check=True, capture_output=True,
+        )
+        with owner.connect() as conn:
+            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0008"
         admin = sessionmaker(owner)
         # Exercise the operator transaction without opening any deployment or console.
         import m2
@@ -315,6 +327,7 @@ def business(home, monkeypatch, managed=False, fault=None):
             ORCHESTRAIL_OIDC_STATE_SECRET=secrets.token_hex(),
         )
         provider = Provider(home.ISSUER)
+        os.environ["ORCHESTRAIL_PUBLIC_ORIGIN"] = ORIGIN
         app = create_app(home.database("api"), env="production", oidc=provider)
         stack.callback(app.state.engine.dispose)
         stack.callback(app.state.pilot.close)
@@ -343,7 +356,7 @@ def business(home, monkeypatch, managed=False, fault=None):
             assert registry.PLAY in row.browser_runners
         assert drive(node, "check")
         client = stack.enter_context(
-            TestClient(app, base_url=ORIGIN + "/v2/", headers={"Origin": ORIGIN})
+            TestClient(app, base_url=ORIGIN + "/v2/", headers={"Origin": ORIGIN, "Sec-Fetch-Site": "same-origin"})
         )
         assert client.get("auth/oidc/callback").is_success
         assert client.get("health").json()["real_delivery_enabled"] is False
@@ -580,7 +593,7 @@ def test_interruption_never_charges_or_advances(home, monkeypatch, fault):
 def login(w, role, uid):
     w.provider.claims.update(sub="subject-" + uid, roles=[role], org_id=ORG)
     other = TestClient(
-        w.client.app, base_url=ORIGIN + "/v2/", headers={"Origin": ORIGIN}
+        w.client.app, base_url=ORIGIN + "/v2/", headers={"Origin": ORIGIN, "Sec-Fetch-Site": "same-origin"}
     )
     assert other.get("auth/oidc/callback").is_success
     return other

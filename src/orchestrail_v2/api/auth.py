@@ -207,6 +207,7 @@ def install_auth(app, get_db, oidc=None):
             server_time=utcnow(),
             capabilities=dict(
                 real_delivery_pilot_projects=pilots,
+                can_manage_project_onboarding="PLATFORM_ADMIN" in assigned,
                 can_create_task="DEVELOPER" in assigned,
                 can_manage_project_policy="PROJECT_POLICY_ADMIN" in assigned,
                 can_trigger_emergency_halt=bool(

@@ -3,6 +3,8 @@
 import hashlib
 import ipaddress
 import json
+import os
+import socket
 import re
 from typing import Literal
 from urllib.parse import urlsplit
@@ -50,25 +52,85 @@ def branch(value):
     return value
 
 
+RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8",
+                                                  "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def intranet_origins():
+    raw = os.getenv("ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST", "").strip()
+    limits = [v.strip() for v in raw.split(",")] if raw else []
+    if any(not origin_allowed(v, v) or not v.startswith("http://") or
+           not any(ipaddress.ip_address(urlsplit(v).hostname) in net for net in RFC1918)
+           for v in limits):
+        raise ValueError("invalid origin configuration")
+    return limits
+
+
+def safe_address(value):
+    address = ipaddress.ip_address(value)
+    if (address.is_multicast or address.is_unspecified or address.is_link_local
+            or address.is_loopback or address.is_reserved or "%" in value
+            or getattr(address, "ipv4_mapped", None)
+            or not (address.is_global or any(address in n for n in RFC1918))):
+        raise ValueError("unsafe upstream")
+    return str(address)
+
+
+def resolve_host(origin):
+    url = urlsplit(origin)
+    addresses = socket.getaddrinfo(url.hostname, url.port or 443, type=socket.SOCK_STREAM)
+    if not addresses:
+        raise ValueError("missing upstream")
+    # Reject the whole answer if it mixes usable and forbidden destinations.
+    return tuple(dict.fromkeys(safe_address(item[4][0]) for item in addresses))
+
+
+def web_origin(origin, policy, confirm=False, pem=None):
+    if not origin_allowed(origin, origin):
+        return False
+    url = urlsplit(origin)
+    if policy == HTTP and url.scheme == "http":
+        try:
+            limits = intranet_origins()
+        except ValueError:
+            return False
+        return (confirm is True and pem is None
+                and any(ipaddress.ip_address(url.hostname) in net for net in RFC1918)
+                and (not limits or origin in limits))
+    if policy != HTTPS or url.scheme != "https":
+        return False
+    try:
+        ipaddress.ip_address(url.hostname)
+    except ValueError:
+        if (url.hostname.rstrip(".").endswith(".localhost")
+                or url.hostname.rstrip(".") == "localhost"
+                or re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*", url.hostname)):
+            return False
+        return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                   for label in url.hostname.split("."))
+    try:
+        return bool(safe_address(url.hostname))
+    except ValueError:
+        return False
+
+
 def origin_allowed(origin, pin):
     try:
         url = urlsplit(origin)
         host = url.hostname
-        if not host or not re.fullmatch(r"[a-z0-9.-]+", host):
+        if not host or not re.fullmatch(r"[a-z0-9.:-]+", host):
             return False
-        if origin != f"{url.scheme}://{host}" + (f":{url.port}" if url.port else ""):
+        authority = f"[{host}]" if ":" in host else host
+        if origin != f"{url.scheme}://{authority}" + (f":{url.port}" if url.port else ""):
             return False
         if url.scheme == "https":
-            return True
+            return ":" not in host or bool(safe_address(host))
         ip = ipaddress.IPv4Address(host)
         return bool(
             url.scheme == "http"
             and origin == pin
             and url.port
-            and any(
-                ip in ipaddress.ip_network(net)
-                for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
-            )
+            and (ip.is_loopback or any(ip in net for net in RFC1918))
         )
     except (ValueError, TypeError):
         return False

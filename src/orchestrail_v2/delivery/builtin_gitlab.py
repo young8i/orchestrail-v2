@@ -9,7 +9,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
+import time
+from contextvars import ContextVar
 import os
 import re
 import ssl
@@ -17,7 +21,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from types import MappingProxyType
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import HTTPException
@@ -77,6 +81,90 @@ def checked_json(response):
     raise ValueError("invalid GitLab response")
 
 
+MAX_RESPONSE = 1024 * 1024
+deadline = ContextVar("probe_deadline", default=None)
+
+
+def remaining(timeout):
+    end = deadline.get()
+    if end is not None:
+        timeout = min(timeout, end - time.monotonic())
+        if timeout <= 0:
+            raise httpx.ReadTimeout("probe expired")
+    return timeout
+
+
+def validate_web_origin(origin, policy, confirm=False, pem=None):
+    reject_proxy()
+    if not registry.web_origin(origin, policy, confirm, pem):
+        raise TransportViolation("ORIGIN")
+    if pem is not None:
+        try:
+            if ("PRIVATE KEY" in pem or len(pem.encode()) > 32768
+                    or not re.fullmatch(r"(?:\s*-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\s]+"
+                                        r"-----END CERTIFICATE-----\s*)+", pem)):
+                raise ValueError()
+            ssl.create_default_context(cadata=pem)
+        except (ValueError, ssl.SSLError):
+            raise TransportViolation("CA_BUNDLE") from None
+
+
+def pin_address(origin):
+    try:
+        return registry.resolve_host(origin)[0]
+    except ValueError:
+        raise TransportViolation("DNS") from None
+
+
+class PinnedTransport(httpx.HTTPTransport):
+    """A pool serves one authority. Dial only the approved numeric address."""
+
+    def __init__(self, origin, context):
+        super().__init__(verify=context, trust_env=False)
+        self.origin = origin
+
+    def handle_request(self, request):
+        ip = pin_address(self.origin)
+        remaining(30)
+        # Preserve Host, certificate hostname validation and SNI. The pool only
+        # sees an IP literal, so there is no second DNS lookup at connect time.
+        bound = httpx.Request(
+            request.method, request.url.copy_with(host=ip), headers=request.headers,
+            stream=request.stream, extensions=dict(request.extensions, sni_hostname=request.url.host),
+        )
+        return super().handle_request(bound)
+
+
+def no_cookies(request):
+    request.headers.pop("cookie", None)
+
+
+def bounded_response(response, *, digest=False):
+    if response.is_redirect:
+        raise TransportViolation("REDIRECT")
+    if response.headers.get("content-encoding", "identity").casefold() != "identity":
+        raise ValueError("unsupported upstream encoding")
+    if int(response.headers.get("content-length", 0)) > MAX_RESPONSE:
+        raise ValueError("oversized upstream")
+    body = bytearray()
+    sha = hashlib.sha256() if digest and response.status_code == 200 else None
+    size = 0
+    for chunk in response.iter_bytes():
+        remaining(30)
+        size += len(chunk)
+        if size > MAX_RESPONSE:
+            raise ValueError("oversized upstream")
+        if sha:
+            sha.update(chunk)
+        elif not digest:
+            body.extend(chunk)
+    result = httpx.Response(response.status_code, headers=response.headers,
+                            request=response.request, content=bytes(body))
+    if sha:
+        result.extensions.update(sha256=sha.hexdigest(), size_bytes=size)
+    return result
+
+
 class BuiltinGitLabDeliveryService:
     """内置受控 Git CLI 推送 + 内部 GitLab REST API（创建/更新/只读对账 MR）。"""
 
@@ -93,6 +181,8 @@ class BuiltinGitLabDeliveryService:
         controlled_http_origin=None,
         targets=None,
         project_ids=None,
+        managed=False,
+        ca_pem=None,
     ) -> None:
         check_origin(gitlab_base_url, transport_policy, controlled_http_origin)
         self._origin = self._gitlab_base_url = gitlab_base_url
@@ -112,19 +202,35 @@ class BuiltinGitLabDeliveryService:
             for path in self.projects.values()
         ):
             raise TransportViolation("PROJECT_PATH")
+        self.managed = managed
         self.ca = ca_bundle
         self.timeout = min(30, max(1, timeout_seconds))
         self._credential_provider = credential_provider
-        self._http = http_client or httpx.Client(
-            timeout=self.timeout,
-            trust_env=False,
-            follow_redirects=False,
-            verify=ssl.create_default_context(cafile=ca_bundle),
-        )
+        if http_client is None:
+            context = ssl.create_default_context(cafile=ca_bundle, cadata=ca_pem)
+            # A legacy, explicitly installed numeric address is already pinned.
+            # Web-managed endpoints additionally vet numeric addresses on every use.
+            pin = managed
+            if self.targets:
+                try:
+                    ipaddress.ip_address(urlsplit(self._origin).hostname)
+                except ValueError:
+                    pin = True
+            http_client = httpx.Client(
+                timeout=self.timeout, trust_env=False, follow_redirects=False, verify=context,
+                event_hooks={"request": [no_cookies]},
+                transport=PinnedTransport(self._origin, context)
+                if pin and transport_policy == registry.HTTPS else None,
+            )
+        self._http = http_client
 
     def _bound(self):
         if self._gitlab_base_url != self._origin:
             raise TransportViolation("ORIGIN")
+        if self.managed:
+            validate_web_origin(self._origin, self._policy, True)
+            if self._http.trust_env or self._http.follow_redirects:
+                raise TransportViolation("CLIENT_POLICY")
         if self._policy == registry.HTTP or self.targets:
             reject_proxy()
 
@@ -256,6 +362,12 @@ class BuiltinGitLabDeliveryService:
             )
             if self.ca:
                 env["GIT_SSL_CAINFO"] = self.ca
+            pins = []
+            if self.managed and self._policy == registry.HTTPS:
+                url = urlsplit(self._origin)
+                ip = pin_address(self._origin)
+                target = f"[{ip}]" if ":" in ip else ip
+                pins = ["-c", f"http.curloptResolve={url.hostname}:{url.port or 443}:{target}"]
             # 显式使用精确 SHA:refs/heads/<branch> 非强推，避免依赖本地分支名漂移或隐式配置
             refspec = f"{commit_sha}:refs/heads/{source_branch}"
             proc = run_child(
@@ -279,6 +391,7 @@ class BuiltinGitLabDeliveryService:
                     "http.followRedirects=false",
                     "-c",
                     "http.sslVerify=true",
+                    *pins,
                     *(
                         [
                             "fetch",
@@ -342,15 +455,23 @@ class BuiltinGitLabDeliveryService:
         )
 
     @private_requests()
-    def _send(self, method, url, **kwargs):
+    def _send(self, method, url, *, digest=False, **kwargs):
         self._bound()
         if not url.startswith(self._origin + "/api/v4/"):
             raise TransportViolation("ORIGIN")
         try:
-            # Client.build_request merges cookies and default headers. Construct a
-            # fresh request instead, even when borrowing a pooled connection.
             request = httpx.Request(method, url, **kwargs)
-            response = self._http.send(request, follow_redirects=False, auth=None)
+            if method == "GET" and self.targets:
+                headers = PrivateDict(kwargs.pop("headers", {}))
+                headers["Accept-Encoding"] = "identity"
+                with self._http.stream(method, url, auth=None, follow_redirects=False,
+                                       headers=headers, timeout=remaining(self.timeout),
+                                       **kwargs) as stream:
+                    response = bounded_response(stream, digest=digest)
+            else:
+                response = self._http.send(request, follow_redirects=False, auth=None)
+        except TransportViolation:
+            raise
         except httpx.TransportError:
             error = httpx.ReadTimeout("GitLab unavailable")
         except Exception:

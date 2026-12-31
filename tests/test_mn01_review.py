@@ -345,11 +345,12 @@ def test_pg_review_uds_and_physical_identity_boundary(home):
         )
         raw = b"restricted-" + base64.b64encode(secrets.token_bytes())
         clean = b"clean copy"
+        os.environ["ORCHESTRAIL_PUBLIC_ORIGIN"] = ORIGIN
         app = create_app(home.database("api"), env="production", oidc=object())
         with (
             process(home, endpoint, ids) as review_client,
             TestClient(
-                home.protect(app, ORIGIN), base_url=ORIGIN, headers={"Origin": ORIGIN}
+                home.protect(app, ORIGIN), base_url=ORIGIN, headers={"Origin": ORIGIN, "Sec-Fetch-Site": "same-origin"}
             ) as api,
         ):
             assert storage.check() and checks == [("clean", 403), ("quarantine", 403)]

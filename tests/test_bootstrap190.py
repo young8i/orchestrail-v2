@@ -127,7 +127,7 @@ def test_personal(monkeypatch, backend, request, tmp_path):
             return c.post(
                 path,
                 json=body,
-                headers={"Origin": b["ORIGIN"], "Idempotency-Key": uuid4().hex},
+                headers={"Origin": b["ORIGIN"], "Sec-Fetch-Site": "same-origin", "Idempotency-Key": uuid4().hex},
             )
 
         assert post("/v2/tasks", dict(b["DRAFT"], title="other")).status_code == 403

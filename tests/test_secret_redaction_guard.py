@@ -280,6 +280,9 @@ def test_product_diagnostics():
     ]
     assert Path("deploy/mn01/access/manage") in paths
     assert Path("src/orchestrail_v2/infra/preflight.py") in paths
+    for name in ("api/project_onboarding.py", "api/project_onboarding_schemas.py", "infra/vault.py"):
+        assert Path("src/orchestrail_v2") / name in paths
+    paths.append(Path("migrations/versions/0009_project_onboarding_metadata.py"))
     violations = []
     for path in paths:
         for line, rule in sorted(scan(path, (ROOT / path).read_text())):
