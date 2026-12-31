@@ -152,7 +152,40 @@ def mirror_paths(root, project, key):
     return child(directory, identifier(key) + ".git"), child(directory, key + ".lock")
 
 
-def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branch=None, refresh=False):
+def clean_checkout(root, project_id, run, key, expected):
+    """A detached Git worktree with no local commits, hidden changes or extra files."""
+    path = linked(root, run, key, project_id)
+    marker = path / ".git"
+    admin = Path(marker.read_text().strip().removeprefix("gitdir: "))
+    for item in (path, marker, admin, *(child(admin, name) for name in (
+            "HEAD", "index", "commondir", "gitdir"))):
+        if (hasattr(os, "getuid") and item.stat().st_uid != os.getuid()
+                or item not in (path, admin) and (not item.is_file() or item.stat().st_nlink != 1)):
+            raise ValueError("unexpected checkout owner")
+    if any((admin / name).exists() for name in (
+            "index.lock", "HEAD.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
+            "rebase-merge", "rebase-apply", "sequencer", "BISECT_LOG", "locked")):
+        raise ValueError("unfinished operation")
+    if (command(root, path, "rev-parse", "HEAD") != expected
+            or command(root, path, "branch", "--show-current")
+            or command(root, path, "remote")
+            or command(root, path, "status", "--porcelain", "--ignored", "--untracked-files=all")):
+        raise ValueError("checkout changed")
+    entries = command(root, path, "ls-files", "-v", "-z")
+    for row in entries.split("\0"):
+        if row:
+            # Lower-case marks assume-unchanged. S marks skip-worktree.
+            if not row.startswith("H "):
+                raise ValueError("hidden checkout state")
+            item = child(path, row[2:])
+            if (not item.is_file() or item.stat().st_nlink != 1
+                    or hasattr(os, "getuid") and item.stat().st_uid != os.getuid()):
+                raise ValueError("indirect checkout")
+    return path
+
+
+def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branch=None,
+            refresh=False, pending_head=None, expected_head=None):
     repo = registry(project)[key]
     if repo.workspace_kind != REAL or repo.status not in ("READY", "INTEGRATION_ONLY"):
         fail(422, missing_items=["project_repositories"])
@@ -178,13 +211,14 @@ def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branc
                 root, mirror, "remote"
             ):
                 raise ValueError("unexpected mirror")
-            if refresh and path.exists():
-                # A failed dispatch may have left a tree but no valid handoff.
-                # Only the authorized control-plane fetcher may refresh that mirror.
-                if fetch_branch is None:
+            if refresh:
+                if fetch_branch is None or not expected_head:
                     raise ValueError("authenticated refresh required")
-                fetch_branch(mirror, key, target=repo.default_target_branch)
-            if not path.exists():
+                if path.exists() != bool(pending_head):
+                    raise ValueError("unknown checkout")
+                if pending_head:
+                    clean_checkout(root, project.id, run, key, pending_head)
+            if not path.exists() or refresh:
                 if fetch_branch is not None:
                     fetch_branch(mirror, key, target=repo.default_target_branch)
                 else:
@@ -205,7 +239,19 @@ def prepare(root, project, run, key, *, credentials=None, timeout=5, fetch_branc
                 head = command(root, mirror, "rev-parse", "--verify", ref)
                 if repo.baseline and head != repo.baseline:
                     fail(422, "REPO_TARGET_BRANCH_INVALID", reason="BASELINE_MISMATCH")
-                command(root, mirror, "worktree", "add", "--detach", str(path), head)
+                if refresh:
+                    if head != expected_head:
+                        raise ValueError("target changed")
+                    objects = command(root, mirror, "ls-tree", "-rz", head, binary=True)
+                    if any(row.startswith((b"120000 ", b"160000 ")) for row in objects.split(b"\0")):
+                        raise ValueError("indirect tree")
+                if pending_head:
+                    clean_checkout(root, project.id, run, key, pending_head)
+                    if head != pending_head:
+                        # No reset, force, clean, or replacement of an ignored file.
+                        command(root, path, "checkout", "--detach", "--no-overwrite-ignore", head)
+                else:
+                    command(root, mirror, "worktree", "add", "--detach", str(path), head)
             path = linked(root, run, key, project.id)
             if command(root, path, "branch", "--show-current") or command(root, path, "remote"):
                 raise ValueError("unexpected checkout")

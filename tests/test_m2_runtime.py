@@ -145,7 +145,7 @@ print('check passed')
         preview,
         endpoint,
         server.origin,
-        m2_cli.install(root, REPO, ORG, OWNER),
+        m2_cli.install(root, REPO, ORG, OWNER, direct=fault == "direct"),
     ]
 
 
@@ -186,10 +186,7 @@ def child(root, role, args):
             raise
         err = proc.stderr.read()
         if err:
-            pytest.fail(
-                "process diagnostic "
-                + str(tuple(int(v) for v in err.splitlines() if v.isdigit()))
-            )
+            pytest.fail("unexpected isolated process diagnostic", pytrace=False)
         assert not proc.stdout.read()
         proc.stderr.close()
         proc.stdout.close()
@@ -221,6 +218,15 @@ class Provider:
 
     async def authorize_access_token(self, request):
         return dict(id_token=secrets.token_urlsafe(), userinfo=self.claims)
+
+
+def enable_direct(root):
+    import m2
+
+    return m2.operate(root, ["enable-direct"], answers(
+        "synthetic", PROJECT, SECURITY, "enable-direct", ORG, OWNER, REPO, engine.NODE,
+        "engineer/text-model", "e1746 SIMULATION",
+    ))
 
 
 @contextmanager
@@ -278,6 +284,21 @@ def business(home, monkeypatch, managed=False, fault=None):
                 db.get(m.ProjectRow, PROJECT).admission["real_delivery_allowed"]
                 is False
             )
+        if fault == "direct":
+            import hashlib
+            import direct197
+            import engineer197
+            import model_http197
+
+            account = root / "account"
+            monkeypatch.setattr(engineer197, "ACCOUNT", account)
+            monkeypatch.setattr(engineer197, "CLI_SHA", args[-1])
+            for module in (engineer197, direct197):
+                monkeypatch.setattr(module, "APP", root)
+                monkeypatch.setattr(module, "CLI", account / ".engineer/bin/engineer")
+            monkeypatch.setattr(direct197, "OUTPUT_DIR", str(account / ".local/share/engineer/tool-output/*"))
+            monkeypatch.setattr(model_http197, "AUTHORITY", hashlib.sha256(b"192.0.2.1:80").hexdigest())
+            assert enable_direct(root)
         event.remove(owner, "before_cursor_execute", record)
         assert not server.calls
         with child(root, "m2-api", args):

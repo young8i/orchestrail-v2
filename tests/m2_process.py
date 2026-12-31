@@ -25,11 +25,18 @@ def start():
     service.ROOT = engineer197.APP = root
     service.PRIVATE = root / "private"
     engineer197.CLI = root / "fixture-cli"
+    if (root / "account").exists():
+        import hashlib
+        import model_http197
+
+        engineer197.ACCOUNT = root / "account"
+        engineer197.CLI = engineer197.ACCOUNT / ".engineer/bin/engineer"
+        model_http197.AUTHORITY = hashlib.sha256(b"192.0.2.1:80").hexdigest()
     engineer197.CLI_SHA = sha
     injection.PREVIEW = preview
     injection.M2_RUNTIME["ORCHESTRAIL_NODE_CONTROL"] = control
     injection.STORAGE["ORCHESTRAIL_MINIO"] = store
-    if role in ("m2-api", "relay"):
+    if role in ("m2-api", "relay") or (root / "account").exists():
         import m1_project
 
         m1_project.ORIGIN = origin

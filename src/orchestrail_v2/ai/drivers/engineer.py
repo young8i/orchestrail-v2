@@ -282,14 +282,15 @@ def capabilities(deadline, valid):
 
 _binding = None
 _authorize = None
+_job_aware = False
 
 
-def bind_native(binding, authorize):
+def bind_native(binding, authorize, *, job_aware=False):
     """Explicit process-local deployment wiring. Never select an identity from caller input."""
-    global _binding, _authorize
+    global _binding, _authorize, _job_aware
     if _binding is not None or not callable(binding) or not callable(authorize):
         raise ValueError
-    _binding, _authorize = binding, authorize
+    _binding, _authorize, _job_aware = binding, authorize, job_aware
 
 
 def permitted(db, job, task, project, revision, execution):
@@ -322,7 +323,10 @@ def request(driver, payload):
     try:
         if _binding is not None and not getattr(driver, "job_authorized", False):
             raise ValueError
-        transport = provider(deadline, driver.valid)
+        if _binding is not None and _job_aware:
+            transport = _binding(deadline, driver.valid, job=driver.job)
+        else:
+            transport = provider(deadline, driver.valid)
         with trace.stage("INPUT"):
             argv, data = invocation(payload, driver.profile.role)
     except Failure:

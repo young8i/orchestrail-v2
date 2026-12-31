@@ -876,6 +876,18 @@ def stage_plan(db, task, project, run, revision):
     ):
         fail(422, "REAL_DELIVERY_NOT_ENABLED", missing_items=["gitlab_policy"])
     temporal = run.dispatch_mode == "TEMPORAL"
+    published = temporal and "staged" in run.workspace_snapshot
+    pending = {}
+    if temporal:
+        from ..workspace import staging
+
+        try:
+            if published:
+                staging.verify(task, project, run)
+            else:
+                pending = staging.pending(task, project, run)
+        except Exception:
+            fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="INVALID_HANDOFF")
     heads = {}
     for key in git.projects:
         try:
@@ -894,13 +906,19 @@ def stage_plan(db, task, project, run, revision):
                 node_id=run.node_id,
                 reason="UNVERIFIED_POLICY",
             )
+    if published:
+        if heads != run.workspace_snapshot["heads"]:
+            fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="INVALID_HANDOFF")
+        return
     for key in git.projects:
         try:
             path = mirrors.prepare(
                 lab.root(), project, run.id, key, fetch_branch=git.service.fetch_branch,
-                refresh=temporal,
+                refresh=temporal, pending_head=pending.get(key), expected_head=heads.get(key),
             )
             if temporal:
+                pending = {**pending, key: heads[key]}
+                staging.remember(task, project, run, pending)
                 target = git.projects[key]["target_branch"]
                 require(lab.git(path, "rev-parse", "HEAD") == heads[key]
                         == lab.git(path, "rev-parse", "refs/heads/" + target)
@@ -919,9 +937,7 @@ def stage_plan(db, task, project, run, revision):
                 reason="CHECKOUT",
             )
     if temporal:
-        from ..workspace.staging import seal
-
         try:
-            seal(task, project, run, heads)
+            staging.seal(task, project, run, heads)
         except Exception:
             fail(503, "REAL_REPO_MIRROR_UNAVAILABLE", reason="INVALID_HANDOFF")

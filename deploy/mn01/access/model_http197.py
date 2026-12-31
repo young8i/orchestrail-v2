@@ -45,11 +45,20 @@ def enabled():
 
 
 def fixed_host(raw):
-    endpoint = urlsplit(raw)
+    require(enabled())
+    return approved_host(raw)
+
+
+def approved_host(raw):
+    """Check the fixed native endpoint only. Does not authorize a transport."""
+    try:
+        endpoint = urlsplit(raw)
+        port = endpoint.port
+    except (ValueError, TypeError):
+        raise ValueError from None
     require(
-        enabled()
-        and endpoint.scheme == "http"
-        and endpoint.port == 80
+        endpoint.scheme == "http"
+        and port == 80
         and endpoint.netloc == f"{endpoint.hostname}:80"
         and hashlib.sha256(endpoint.netloc.encode()).hexdigest() == AUTHORITY
         and not endpoint.query

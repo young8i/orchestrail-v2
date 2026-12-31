@@ -191,12 +191,17 @@ def _dispatch(factory, command_id, receiver, *, prepare):
             run.last_node_error = blocked("REAL_REPO_MIRROR_UNAVAILABLE",
                                           reason="INVALID_HANDOFF", node_id=run.node_id)
             return
-        if temporal and run.workspace_snapshot and (consuming or cmd.command_type != "PLAN"):
-            from ..workspace.staging import verify
+        if temporal and run.workspace_snapshot and (
+            consuming or cmd.command_type != "PLAN" or "staged" in run.workspace_snapshot
+        ):
+            from ..workspace.staging import renew, verify
             from ..node.state import error as blocked
 
             try:
                 execution = db.get(m.Execution, run.id)
+                if (scope and not consuming and cmd.command_type in ("PLAN", "DEVELOP")
+                        and not execution):
+                    renew(db, t, p, run, revision, cmd.command_type)
                 verify(t, p, run, execution.data.get("commits") if execution else None)
             except HTTPException:
                 run.last_node_error = blocked("REAL_REPO_MIRROR_UNAVAILABLE",

@@ -158,7 +158,7 @@ def supervise(root, action):
 def operate(root, args, ask):
     from sqlalchemy.orm import Session
     from m2_registry import bind, reconcile
-    from m2_engineer import authorize
+    from m2_engineer import authorize, disable_direct, enable_direct
 
     require(len(args) == 1)
     action = args[0]
@@ -167,6 +167,8 @@ def operate(root, args, ask):
             if action == "start":
                 require(ask("确认已批准独立运行窗口，输入 START ") == "START")
             return supervise(root, action)
+        if action == "disable-direct":
+            return disable_direct(root, ask)
         if action not in ("check", "revoke"):
             require(not os.path.lexists(root / "run/m1.frozen"))
         if action == "approve":
@@ -179,7 +181,7 @@ def operate(root, args, ask):
             return prepare(root, ask)
         if action == "revoke":
             return authorize(root, None, ask, revoke=True)
-        require(action in ("check", "register", "withdraw", "grant"))
+        require(action in ("check", "register", "withdraw", "grant", "enable-direct", "renew"))
         target = Target(root, ask("预登记集群标识 "))
         with target.connection() as conn, Session(conn, autoflush=False) as db:
             require(
@@ -190,12 +192,19 @@ def operate(root, args, ask):
             )
             if action == "grant":
                 return authorize(root, db, ask)
+            if action == "renew":
+                from m2_runtime import renew_checkout
+
+                return renew_checkout(root, db, ask)
             project, security = ask("项目 ID "), ask("独立安全员平台 ID ")
             if action != "check":
                 require(ask("核准操作，重复输入操作名 ") == action)
                 conn.exec_driver_sql(
                     "LOCK TABLE projects, users, project_roles IN SHARE ROW EXCLUSIVE MODE"
                 )
+            if action == "enable-direct":
+                require(reconcile(db, root, project, "check", security))
+                return enable_direct(root, db, project, ask)
             return reconcile(db, root, project, action, security)
 
 

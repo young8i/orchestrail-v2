@@ -88,7 +88,7 @@ class Scope:
         from m2_engineer import granted
         from orchestrail_v2.persistence.models import UserRow
 
-        if command in ("PLAN", "DEVELOP"):
+        if command in ("PLAN", "DEVELOP", "REVIEW"):
             try:
                 user = db.get(UserRow, task.owner_user_id)
                 granted(
@@ -99,7 +99,7 @@ class Scope:
                     run,
                     revision,
                     user,
-                    "PLAN" if command == "PLAN" else "DEV",
+                    "DEV" if command == "DEVELOP" else command,
                 )
             except Exception:
                 return False
@@ -134,6 +134,61 @@ class Scope:
             )
         except Exception:
             return False
+
+
+def renew_checkout(root, db, ask):
+    """Explicit local control-plane renewal after a pause without a new outbox command."""
+    from orchestrail_v2.api.control import gate, locked_roles
+    from orchestrail_v2.delivery.builtin_gitlab import reject_proxy
+    from orchestrail_v2.infra.gitlab import ProjectGitLab
+    from orchestrail_v2.persistence import models as m
+    from orchestrail_v2.workspace import staging
+
+    org, project, task, run = (
+        ask("复核 " + field + " ") for field in ("org", "project", "task", "run")
+    )
+    owner = ask("本人平台 ID ")
+    require(ask("核准逐仓只读复核和原头续签，输入 RENEW ") == "RENEW")
+    reject_proxy()
+    settings = injection.isolated(root, "relay")
+    settings["ORCHESTRAIL_LAB"] = str(injection.directory(root / "lab"))
+    before = {k: os.getenv(k) for k in settings}
+    try:
+        os.environ.update(settings)
+        scope = Scope(root, "relay")
+        require(scope.running() and scope.org == org)
+        gate(db, org)
+        p = db.get(m.ProjectRow, project, with_for_update={"read": True})
+        t = db.get(m.TaskRow, task, with_for_update=True)
+        r = db.get(m.TaskRunRow, run, with_for_update=True)
+        v = db.get(m.TaskRevisionRow, r.revision_id)
+        require(t.owner_user_id == owner and scope.matches(t, p, r, v))
+        require(locked_roles(db, dict(id=owner, org_id=org), project) == {"DEVELOPER"})
+        execution = db.get(m.Execution, run, with_for_update=True)
+        command = "PLAN" if r.status == "PLANNING" else "DEVELOP"
+        if execution:
+            require(
+                all(
+                    r.workspace_snapshot["heads"].get(k) == head
+                    for k, head in execution.data["commits"].items()
+                )
+            )
+            if execution.phase == "REVIEW":
+                command = "REVIEW"
+        pilot = ProjectGitLab({project: scope.configs[project]})
+        try:
+            db.info.update(scope=scope, pilot=pilot)
+            staging.renew(db, t, p, r, v, command)
+            db.flush()
+        finally:
+            pilot.close()
+    finally:
+        for key, value in before.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    return True
 
 
 def assemble(root, role, factory, pilot):
@@ -211,8 +266,9 @@ def serve(root, role):
         from orchestrail_v2.infra.storage import isolate_worker
 
         isolate_worker()
-        cli = Business(root)
-        engineer.bind_native(cli.provider, cli.permitted)
+        # Pin the approved mode at node startup. Changes require a new worker.
+        cli = Business(root, factory=factory)
+        engineer.bind_native(cli.provider, cli.permitted, job_aware=True)
     else:
         require(role == "relay")
     run = service.serve if role == "node" else temporal.relay

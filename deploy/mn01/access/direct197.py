@@ -77,7 +77,7 @@ def verify(config, agent):
 
 
 @contextmanager
-def project(deadline, valid, *, environment=None):
+def project(deadline, valid, *, environment=None, check_config=None):
     """Normal login and HOME. Only the short-lived synthetic project supplies overrides."""
     check_install()
     safe_dir(APP / "run")
@@ -104,6 +104,8 @@ def project(deadline, valid, *, environment=None):
                     metadata("debug", "agent", "general"), object_pairs_hook=unique
                 ),
             )
+            if check_config is not None:
+                check_config(config)
             del config
             require(not (cwd / ".git").exists())
         yield cwd, env
@@ -363,13 +365,29 @@ def scoped_write(request, body):
     from orchestrail_v2.persistence import models as m
 
     path, method = request.url.path, request.method
-    if (not isinstance(body, dict) or method not in ("POST", "PATCH")
+    if (not isinstance(body, dict) or method not in ("POST", "PATCH", "PUT")
             or request.scope["raw_path"] != path.encode()
             or body.get("delivery_mode", "SIMULATION") != "SIMULATION"
-            or body.get("action") == "CONFIRM_REAL_DELIVERY"
-            or path.endswith(("/deliveries/execute", "/deliveries/reconcile"))):
+            or body.get("action") == "CONFIRM_REAL_DELIVERY"):
         return False
-    task_route = re.fullmatch(r"/v2/tasks/([a-f0-9]{32})(?:/[-a-z0-9/]+)?", path)
+    task_route = re.fullmatch(r"/v2/tasks/([a-f0-9]{32})(?:/(.+))?", path)
+    plan = None
+    if task_route:
+        suffix = task_route[2]
+        if method == "PUT":
+            plan = re.fullmatch(r"plans/([a-f0-9]{32})/testcases", suffix or "")
+            if not plan and suffix != "next-revision-draft":
+                return False
+        elif method == "PATCH":
+            if suffix is not None:
+                return False
+        elif not re.fullmatch(
+            r"acceptance-service/restart|admission/resume|deliveries/simulate|delivery-preflight|"
+            r"handover/(?:request|return)|impacts(?:/[a-f0-9]{32}/resolve)?|operations|"
+            r"plans/[a-f0-9]{32}/steps-supplement|reopen|repo-write-grants|"
+            r"reviews/[a-f0-9]{32}/objections|revisions|sources/check-duplicates", suffix or ""
+        ):
+            return False
     decision = re.fullmatch(r"/v2/decisions/([a-f0-9]{32})/resolve", path)
     review = re.fullmatch(r"/v2/quarantine/([a-f0-9]{32})/verify-copy", path)
     try:
@@ -397,6 +415,13 @@ def scoped_write(request, body):
                 require(t.org_id == actor["org_id"] and (t.owner_user_id == actor["id"]) != bool(review))
                 require(db.get(m.TaskRevisionRow, t.current_revision_id).delivery_mode in
                         (None, "SIMULATION"))
+                if not review:
+                    from orchestrail_v2.api.control import owner_access
+
+                    owner_access(db, actor, t)
+                if plan:
+                    version = db.get(m.PlanVersionRow, plan[1])
+                    require(version and version.run_id == t.active_run_id)
                 key = t.project_id
             project_row = db.get(m.ProjectRow, key)
             if not db.info["scope"].allowed(db, actor, project_row, role):
@@ -408,6 +433,7 @@ def scoped_write(request, body):
             keys = {k for k, r in project_row.repositories.items() if r.modifiable}
             for fields in (body, body.get("payload") or {}):
                 require(fields.get("project_id", key) == key)
+                require(fields.get("delivery_mode", "SIMULATION") == "SIMULATION")
                 for name in ("target_repo_keys", "repo_keys", "confirmed_repos", "repo_baselines"):
                     if fields.get(name) is not None:
                         require(set(fields[name]) <= keys)
