@@ -25,6 +25,10 @@
 | 文档 | 用途 |
 | --- | --- |
 | [技术架构评审](decisions/open-decisions.md) | 统一维护 V2-002 至 V2-013 的签核状态、技术栈锁定、G2 实测留证边界与评审记录 |
+| [平台管理台「业务项目与仓库可视化接入」实施计划](plans/v2-web-project-onboarding-plan.md) | 基于最新 `main`（`2dc74027`）全仓后端/`mn01`/前端代码接缝只读审计，定义 Web 管理台可视化接入 1..N 业务项目与双令牌只写托管架构、防内网 SSRF 白名单硬围栏、`ProjectGitLab` 跨进程热刷新、Wave W-1~W-3 分波契约、门禁 `G-WPO` 与 O1–O4 待拍板决策（`oil-plan` L3 交付物，对应事项 237） |
+| [平台管理台「业务项目与仓库可视化接入」核心交互流程规范](design/v2-web-project-onboarding-ux-flows.md) | 定义管理员从项目列表（受保护 `mall-core` 只读 vs 业务项目治理）、三步向导、只读辅助拉取受保护分支与 SHA-256、一键只读 Step-1 脱敏诊断与修复闭环、启用 `SIMULATION` 试点到轮换/停用/撤出与并发中断恢复的全流程（`oil-ux` 交付物） |
+| [平台管理台「业务项目与仓库可视化接入」增量界面规范](design/v2-web-project-onboarding-ui-spec.md) | 沿用 R3-03 现代效能工作台与 `≤ 400` 行 / `0` 条 `>500 kB` 红线，定义管理中心「项目接入」台账、懒加载三步向导抽屉、只写密码框与已配置/更换切换态、R1 命令白名单行编辑器、Step-1 6 项诊断明细条及 `1440×900` / `390×844` 无障碍与零泄密 DOM 验收标准（`oil-ui` 交付物） |
+| [平台管理台「业务项目与仓库可视化接入」API 与错误码契约](architecture/api-contract-v2-web-project-onboarding.md) | 衔接 `contracts/openapi.json`（`2dc74027`，63 路径键 / 65 操作 / 183 Schema / 7 类 SSE / 56 错误码）100% 向后兼容增量契约，新增 6 个路径键 / 9 个管理台项目接入操作（`63 → 69` 路径键、`65 → 74` 操作）、write-only 凭据零回显与脱敏 6 项 Step-1 诊断 Schema、引用计数热同步与 `mn01` M-2 衔接契约及 9 个新增语义错误码（`56 → 65`） |
 | [通用单仓/多仓真实业务项目执行与交付实施计划](plans/v2-generic-business-repo-plan.md) | 基于 `8f80041`（兼容 `634c1c6`）全仓双仓硬编码只读审计，定义通用 `1..N` 真实业务项目架构（首靶单仓 `crb/hospital_case_management`，无缝兼容多仓）、Wave R-1~R-3 分波计划、跨平台执行节点与受控精确 `host:port` HTTP 边界、四层验证矩阵与 R1–R4 待拍板决策（`oil-plan` 交付物） |
 | [通用单仓/多仓真实业务项目核心交互流程规范](design/v2-generic-business-repo-ux-flows.md) | 定义真实项目准入自诊断、单仓 vs 多仓提单、单仓精简强确认 vs 多仓逐仓写授权、自定义构建/自测失败分类（环境失败不扣次 vs 代码失败）、不可重试保留现场引导与有/无预览双态验收流程（`oil-ux` 交付物） |
 | [通用单仓/多仓真实业务项目增量界面规范](design/v2-generic-business-repo-ui-spec.md) | 沿用 R3-03 现代效能工作台与 `≤ 400` 行 / `<500 kB` 红线，定义动态 `1..N` 仓库卡、项目配置只读摘要、懒加载构建自测命令日志抽屉及 `BrowserRunnerStatusStrip.tsx:106` / `EgoLiteTakeoverDrawer.tsx:180-183` 不可重试「保留现场并联系维护者」文案修正规格（`oil-ui` 交付物） |
