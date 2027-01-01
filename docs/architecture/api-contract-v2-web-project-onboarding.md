@@ -1,11 +1,12 @@
 # Orchestrail V2 平台管理台「业务项目与仓库可视化接入」API 与错误码契约
 
-**版本**　v1.2（独立 L3 批判审查与签核对齐版 · 100% 向后兼容增量契约 · **2026-12-31 已签核：O1=A, O2=B, O3=A, O4=A** · 衔接 `contracts/openapi.json` v2.3 / 基线 `2dc7402` · 对应产品事项 237） · 更新于 2026-12-31  
+**版本**　v1.3（OpenAPI v2.3 · 规划基线 `2dc7402` · 受测提交 `5897c7cb` · 事项 237 · 2026-12-31 已签核 O1=A、O2=B、O3=A、O4=A） · 更新于 2027-01-01
+
 **关联文档**　[实施计划](../plans/v2-web-project-onboarding-plan.md) · [交互流程规范](../design/v2-web-project-onboarding-ux-flows.md) · [增量界面规范](../design/v2-web-project-onboarding-ui-spec.md) · [通用单仓/多仓 API 契约](api-contract-v2-generic-business-repo.md) · [V2-3 API 契约](api-contract-v2-3-pilot.md) · [产品决策](../decisions/architecture-decisions.md) · [文档目录](../README.md)
 
 > **单一来源（SSOT）与零破坏兼容声明**：
-> - 本契约在 `main`（`2dc7402724543e7890572eae7174337177a7573a`）已冻结的 `contracts/openapi.json`（`info.version = "2.3"`，含 **63 个路径键 / 65 个操作、183 个 Schema、7 类无正文 SSE 帧、56 个语义错误码**）基础上，作为 **Wave W-1（后端）与 Wave W-2（前端）并行开发的唯一真源契约**，增量定义 **6 个新路径键 / 9 个管理台操作（`63 → 69` 路径键、`65 → 74` 操作：2 条只读 GET + 7 条受控写/探测 POST/PATCH）**、1 项向后兼容可选能力字段与 **9 个新增语义错误码（`56 → 65` 码）**。
-> - **零破坏兼容承诺**：既有 **63 个路径键**、**183 个 Schema**、**7 类 SSE 帧**、**56 个错误码**及 `mall-core` 离线/演示模式**零破坏性变更**；旧版前端忽略新增可选字段即可继续正常工作。
+> - [OpenAPI 产物](../../contracts/openapi.json)沿用 `info.version = "2.3"`。相对基线 `2dc74027` 新增 7 个路径键和 9 个操作（2 个 GET、6 个 POST、1 个 PATCH）。路径键 `63 → 70`，操作 `65 → 74`，Schema `183 → 220`，语义错误码 `56 → 65`，7 类 SSE 不变。
+> - 旧 63 个路径对象和 56 个错误码均保留。旧 Schema 中 180 个不变，`Capabilities` 与 `Details` 新增可选字段，`Error.code` 扩充枚举。另新增 37 个 Schema。
 > - **零泄密与只写不回显硬红线**：
 >   1. 所有双机器人令牌字段（`delivery_token`、`observer_token`）严格 **write-only**，**永不**出现在任何 HTTP 响应、错误 `details`、`OperationRow.response_json`、`AuditRow.record`（SQL 表 `control_audit`）、SSE 帧、服务端日志或 OpenAPI 示例中（**不返回原值、不返回前缀/后缀子串、不返回长度、不返回哈希/指纹**）；
 >   2. 响应 Schema 与后端投影字段名显式避开 `tests/test_secret_redaction_guard.py:12-27` 的 AST 污点关键词（使用 `bots_configured`、`bot_binding_state`、`member_bindings`，绝不将 `credential*`/`secret*`/`users` 传入输出路径），全面继承并扩展现有 **294+ 项零子串防泄密测试**；
@@ -243,12 +244,14 @@
 }
 ```
 
-- **状态跃迁规则**：当 `overall_status == "PASS"` 且当前 `onboarding_status == "DRAFT"` 时，服务端原子推进 `onboarding_status` 至 `"VERIFIED"`（若已处于 `"ACTIVE_SIMULATION"` 则保持 `"ACTIVE_SIMULATION"` 不降级）；若 `overall_status == "FAIL"` 则记录 `last_verify_status = "FAIL"`。
-- 当任一项为 `FAIL` 时，`reason_code` 仅允许输出固定枚举值（例如 `OBSERVER_SCOPE_TOO_WIDE`、`DELIVERY_TOKEN_EXPIRED`、`TARGET_BRANCH_UNPROTECTED`、`BOT_CAN_PUSH_TARGET`、`WILDCARD_PROTECTED_BRANCH`、`HUMAN_NOT_PROJECT_MEMBER`、`ORIGIN_NOT_ALLOWLISTED`、`HTTPS_LOOPBACK_OR_LINK_LOCAL_BLOCKED`、`UPSTREAM_UNREACHABLE_OR_401`、`R1_REVIEWED_FILE_MISMATCH`），前端按固定指引展示中文修复建议。
+- 只有每个仓库的六项检查全部通过时，`can_enable_simulation` 才为 `true`，草稿从 `DRAFT` 进入 `VERIFIED`。仅核验部分仓库时，即使 `overall_status = "PASS"`，项目的 `last_verify_status` 仍为 `UNVERIFIED`。核验失败时记为 `FAIL`。仅凭项目状态 `VERIFIED` 无法判定当前可启用。
+- 失败项的 `reason_code` 取自 `Step1Check` 的固定枚举。目标分支保护失败时使用 `TARGET_BRANCH_UNPROTECTED`，依赖它的命令检查可标记为 `SKIPPED`。
 
 ---
 
-## 3. 新增管理台端点清单（6 个新路径键 / 9 个操作，`63 → 69` 路径键、`65 → 74` 操作）
+## 3. 新增管理台端点清单（7 个新路径键 / 9 个操作，`63 → 70` 路径键、`65 → 74` 操作）
+
+集合路径共用 GET 与 POST，单项目路径共用 GET 与 PATCH。其余五个路径各有一个操作，其中已登记项目探测和新建草稿探测分别见第 7、8 行。
 
 | # | 方法与路径 | 鉴权角色 | 幂等 / 并发头 | 成功状态 | 用途与安全边界 |
 | --- | --- | --- | --- | :---: | --- |
@@ -257,10 +260,10 @@
 | 3 | `POST /v2/admin/projects` | `PLATFORM_ADMIN` | `Idempotency-Key` | `201` | 新建 1..N 仓真实业务项目；接收写一次不回显的双机器人令牌，原子写入受控私有托管层 + PG `ProjectRow`；强制 `real_delivery_allowed = false`、`onboarding_status = "DRAFT"` |
 | 4 | `PATCH /v2/admin/projects/{project_id}` | `PLATFORM_ADMIN` | `Idempotency-Key` + `expected_config_version` | `200` | 修改项目非凭据配置（名称、1..N 仓库、目标分支、节点、R1 命令白名单、预览模式、成员映射、CA PEM）；`mall-core` 返回 `403 PROTECTED_PROJECT_IMMUTABLE`；变更关键远端/分支/成员/R1 命令后自动重置 `last_verify_status = "UNVERIFIED"` |
 | 5 | `POST /v2/admin/projects/{project_id}/credentials/rotate` | `PLATFORM_ADMIN` | `Idempotency-Key` + `expected_config_version` | `200` | 只写不回显轮换指定仓库（或全部仓库）双机器人令牌与机器人/令牌 ID，必填 `reason`；严禁与旧令牌或跨项目凭据重复（`422 CREDENTIAL_REUSE_FORBIDDEN`）；原子替换托管文件并热刷新 `ProjectGitLab` |
-| 6 | `POST /v2/admin/projects/{project_id}/verify` | `PLATFORM_ADMIN` | `Idempotency-Key` | `200` | 一键执行全仓（或指定 `repo_keys`）只读 Step-1 连通与 D2 策略核验（替代命令行 `m1.py step1`），严格 0 远端写入、60s 总超时上限、限流 10 次/分钟；返回 `Step1VerifyReport` 并落库脱敏核验结论（`DRAFT → VERIFIED`） |
+| 6 | `POST /v2/admin/projects/{project_id}/verify` | `PLATFORM_ADMIN` | `Idempotency-Key` | `200` | 一键执行全仓（或指定 `repo_keys`）只读 Step-1 连通与 D2 策略核验（替代命令行 `m1.py step1`），严格 0 远端写入、60s 总超时上限、限流 10 次/分钟；返回 `Step1VerifyReport` 并记录脱敏结果，仅全仓通过时推进 `DRAFT → VERIFIED` |
 | 7 | `POST /v2/admin/projects/{project_id}/remote-inspect` | `PLATFORM_ADMIN` | `Idempotency-Key` | `200` | 已存项目态只读辅助填表（决策 [O4](../plans/v2-web-project-onboarding-plan.md#o4)）：复用已托管凭据拉取受保护分支列表与指定相对路径清单文件（≤ 10 个、流式上限 1 MiB）SHA-256，不传令牌、0 落盘、限流 10 次/分钟 |
 | 8 | `POST /v2/admin/projects/_draft/remote-inspect` | `PLATFORM_ADMIN` | `Idempotency-Key` | `200` | 新建草稿态只读辅助填表（决策 [O4](../plans/v2-web-project-onboarding-plan.md#o4)）：使用当次请求内瞬时 `draft_connection` 凭据执行与 #7 相同的受限只读拉取，受 O2=B 私网/SSRF 硬边界（及可选附加收紧围栏）+ 流式 1 MiB + 限流约束，计算完摘要后于 `finally` 立即销毁瞬时凭据、零落盘零回显 |
-| 9 | `POST /v2/admin/projects/{project_id}/lifecycle` | `PLATFORM_ADMIN` | `Idempotency-Key` + `expected_config_version` | `200` | 显式生命周期转换：`ENABLE_SIMULATION`（要求当前 `config_version` 对应的 Step-1 核验 24h 内 `PASS`，启用 `SIMULATION` 试点，保持 `real_delivery_allowed = false`）、`DISABLE`（停用接单）、`WITHDRAW`（须二次输入 `confirm_project_id` + `reason`，无活动 Run 时撤出项目、原子清理托管凭据目录、撤销角色与材料读取权并热卸载适配器） |
+| 9 | `POST /v2/admin/projects/{project_id}/lifecycle` | `PLATFORM_ADMIN` | `Idempotency-Key` + `expected_config_version` | `200` | 显式生命周期转换：`ENABLE_SIMULATION`（要求当前配置仍有 24 小时内有效的全仓 `PASS` 记录，启用 `SIMULATION` 试点，保持 `real_delivery_allowed = false`）、`DISABLE`（停用接单）、`WITHDRAW`（须二次输入 `confirm_project_id` + `reason`，无活动 Run 时撤出项目、原子清理托管凭据目录、撤销角色与材料读取权并热卸载适配器） |
 
 ---
 
@@ -379,6 +382,20 @@
 
 **响应 `201`**：返回 `AdminProjectDetail`（**零令牌字段**，含 `operation_id`、`config_version: 1`、`onboarding_status: "DRAFT"`）。
 
+<a id="project-rename"></a>
+
+### 4.2.1 编辑项目与保留核验 · `PATCH /v2/admin/projects/{project_id}`
+
+网页仅改项目显示名时只发送 `expected_config_version`、`name` 和 `change_reason`。与其他项目写请求一样，需提供 `Idempotency-Key`。版本冲突返回 `409 STALE_PROJECT_CONFIG_VERSION`，重读后由管理员核对再提交。无法合并的修改保留在草稿中，禁止自动重发。
+
+| 操作 | 托管 CA 与核验结果 |
+| --- | --- |
+| 省略 `ca_bundle_pem` | 已配置时保留 PEM 原始字节，包括末尾换行和 CRLF，详情仍返回 `ca_bundle_configured=true`。未配置时保持未配置。编辑时留空或仅输入空白字符，网页均省略该字段 |
+| 主动提供 CA | 网页粘贴非空新证书后会先 `trim()` 去掉首尾空白，包括尾 LF。直接通过 API 提交的有效 PEM 保留请求中的字节。API 显式传 `null` 表示清除，区别于省略字段 |
+| 实质变更 | 更换信任链、变更原点、目标分支、成员权限、命令配置或轮换凭据后，旧核验资格失效，须重新全仓核验。比较 CA 内容时忽略首尾空白 |
+
+仅改名的已核验项目从 v1 保存为 v2 后，服务端把有效核验关联到 v2，保留 `last_step1_report.config_version=1` 和原 `verified_at`。`last_verify_at` 不变，24 小时从实际核验时刻起算。硬刷新后列表与诊断卡均可在有效期内直接以 `expected_config_version=2` 启用，返回 `200` 和 v3，无需重新核验。改名不会使已过期、部分通过或失败的报告重新生效。
+
 ### 4.3 `POST /v2/admin/projects/{project_id}/credentials/rotate`
 
 **请求体**：
@@ -459,7 +476,7 @@
 }
 ```
 
-- `ENABLE_SIMULATION`：核对 `last_verify_status == "PASS"` 且 `last_verify_config_version == current_config_version` 且 `verified_at` 在 24 小时内，否则返回 `422 PROJECT_VERIFY_REQUIRED`；成功后置 `onboarding_status = "ACTIVE_SIMULATION"`、`readiness_status = "READY"`、`real_delivery_allowed = false`，并同步生效至 `GET /v2/projects` 与 `POST /v2/tasks`。
+- `ENABLE_SIMULATION` 要求服务端记录的 `last_verify_status` 为 `PASS`，内部 `last_verify_config_version` 等于当前配置版本，且 `last_verify_at` 不晚于当前时间，距今不超过 24 小时（含边界）。[仅改名](#project-rename)后，历史报告版本可以早于当前配置版本。条件不满足时返回 `422 PROJECT_VERIFY_REQUIRED`。通过后置 `ACTIVE_SIMULATION`、`READY` 和 `real_delivery_allowed=false`，同步生效至 `GET /v2/projects` 与 `POST /v2/tasks`。
 - `DISABLE`：置 `onboarding_status = "DISABLED"`、`readiness_status = "DISABLED"`，阻断新建任务与新 Run，已有历史与审计只读保留。
 - `WITHDRAW`：要求 `confirm_project_id === project_id` 且必填 `reason`；存在活动 Run 时返回 `409 PROJECT_HAS_ACTIVE_RUNS`；通过后置 `REVOKED`、原子移除私有托管目录、吊销该项目下 `UserAccessRow` 与角色绑定、热卸载 `ProjectGitLab` 适配器并落不可变审计。
 
@@ -498,7 +515,7 @@
 
 ## 7. 向后兼容与零泄密契约验收清单
 
-1. **OpenAPI 路径与 Schema 严格递增**：`contracts/openapi.json` 保留既有 **63 个路径键 / 65 个操作 / 183 Schema / 7 SSE / 56 错误码** 100% 不变，增量新增 6 个路径键 / 9 个操作（总计 **69 路径键 / 74 操作**）与 9 个错误码（总计 **65 错误码**），导出比对零意外 diff。
+1. **OpenAPI 增量核对**　导出与仓内产物逐字节一致。核对 70 个路径键、74 个操作、220 个 Schema、65 个错误码及 7 类 SSE，确保旧路径与操作无删除。详见[本地验收记录](../plans/v2-web-project-onboarding-plan.md#g-wpo-local)。
 2. **零明文、零回显、零日志静态与动态验证**：
    - 任意写/轮换/核验/辅助拉取接口响应、错误包络、`idempotency_operations`、`control_audit`、`projects` 表及服务端 stderr/stdout 日志均不得出现合成令牌原值、任意 `≥ 8` 字符子串、令牌长度或哈希指纹；
    - `RequestValidationError`（如令牌长度不足 16 位）严禁回显输入值，仅输出字段位置 `loc`；

@@ -1,6 +1,10 @@
+# V2-3 管理台项目接入
+
+[当前 OpenAPI](openapi.json) 的版本仍为 `2.3`。相对项目接入前，路径键 `63 → 70`、操作 `65 → 74`、Schema `183 → 220`、语义错误码 `56 → 65`，7 类 SSE 不变。草稿和已登记项目的只读探测各占一个路径。详见[接入 API 与编辑语义](../docs/architecture/api-contract-v2-web-project-onboarding.md)和[G-WPO 本地验收](../docs/plans/v2-web-project-onboarding-plan.md#g-wpo-local)。
+
 # V2-3 可选 AI 执行器
 
-[最新 OpenAPI](openapi.json) 保持 2.3 和原 56 条路径。对照 [增量契约](../docs/architecture/api-contract-real-ai-executor.md) 与前端 `9e91088`，新增字段均可省略。旧版本数据可以没有 AI 元数据。新增迁移 [0005](../migrations/versions/0005_real_ai_executor.py) 在 0004 上创建费用表。升级前备份，降级会删除 AI 流水，禁止用降级重置运行中任务的预算。
+该阶段的 OpenAPI 保持 2.3 和当时的 56 条路径。对照 [增量契约](../docs/architecture/api-contract-real-ai-executor.md) 与前端 `9e91088`，新增字段均可省略。旧版本数据可以没有 AI 元数据。新增迁移 [0005](../migrations/versions/0005_real_ai_executor.py) 在 0004 上创建费用表。升级前备份，降级会删除 AI 流水，禁止用降级重置运行中任务的预算。
 
 ## 本机复现
 

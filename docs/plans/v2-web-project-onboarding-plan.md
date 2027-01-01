@@ -1,6 +1,7 @@
 # Orchestrail V2 平台管理台「业务项目与仓库可视化接入」实施计划
 
-**版本**　v1.2（独立 L3 批判审查与签核对齐版 · `oil-plan` L3 里程碑实施规格 · 基于最新 `main` `2dc74027` · 对应产品事项 237 · **2026-12-31 已签核：O1=A, O2=B, O3=A, O4=A**） · 更新于 2026-12-31  
+**版本**　v1.3（规划审计基线 `2dc74027` · G-WPO 本地验收基线 `5897c7cb` · 事项 237 · 2026-12-31 已签核 O1=A、O2=B、O3=A、O4=A） · 更新于 2027-01-01
+
 **关联文档**　[API 与错误码契约](../architecture/api-contract-v2-web-project-onboarding.md) · [交互流程规范](../design/v2-web-project-onboarding-ux-flows.md) · [增量界面规范](../design/v2-web-project-onboarding-ui-spec.md) · [通用单仓/多仓实施计划](v2-generic-business-repo-plan.md) · [产品决策](../decisions/architecture-decisions.md) · [技术架构评审](../decisions/open-decisions.md) · [实施状态](../../IMPLEMENTATION_STATE.md) · [文档目录](../README.md)
 
 > **立项背景与核心目标（2026-12-31 主人拍板）**：
@@ -14,7 +15,7 @@
 
 ## 1. 全仓真实代码接缝只读审计（基于 `main` `2dc74027`）
 
-以下全部路径、符号与行号均已在当前工作区逐文件只读核实，严禁脑补路径或字段。
+本节保留立项时的代码审计，路径、符号和行号对应 `2dc74027`。实现后的数据见[本地验收记录](#g-wpo-local)。
 
 ### 1.1 后端、凭据加载与 `mn01` 部署栈接缝审计表
 
@@ -27,7 +28,7 @@
 | **S-05** | `src/orchestrail_v2/workspace/registry.py`：`origin_allowed` (L47–66)、`Repository` (L69–144)；`delivery/builtin_gitlab.py`：`check_origin` (L53–61)、`reject_proxy` (L64–66)、`_send` (L293–305) | ① **`origin_allowed()` L54 对任意 `https://` 直接返回 `True`**，未阻断 `https://127.0.0.1:28003`、`https://169.254.169.254`、组播/未指定地址与 DNS Rebinding SSRF；② 现有校验允许回环 HTTP 且尚无可选运维收紧围栏 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST`；③ **`_send()` L293–305 全量缓冲 `response.content`**，存在大响应体 OOM 风险 | ① 按 **O2=B** 签核：默认放行 `PLATFORM_ADMIN` 自由填写任意合法 RFC1918 私网 IPv4 + 显式端口（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`），硬拒公网 IP、域名、链路本地（`169.254.0.0/16`）、生产态回环（`127.0.0.0/8` / `::1`）与组播/未指定地址；新增可选附加收紧围栏 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST`（默认空 = 放行全部合法 RFC1918 私网 IPv4:port，非空 = 仅放行清单内精确原点）；② 为 `HTTPS_STRICT` 增加连接前/连接期 DNS 解析与 IP 钉扎，物理拒绝回环/链路本地/组播/未指定/IPv4-mapped IPv6，放行合法公网与 RFC1918 私网 HTTPS（严格 TLS 校验证书）；③ 为 `verify`/`remote-inspect` 改为流式 `client.stream()` 读取并硬锁 `1 MiB` 上限 |
 | **S-06** | `src/orchestrail_v2/runner/profile.py`：`Command` (L25–183)、`Profile` (L214–220)、`profile()` (L223–269)；`deploy/mn01/access/m1_project.py`：`TOOLS` (L28–45) | 已有完备的 `shell=False`、禁用危险二进制列表、禁止 shell 元字符、强制 `reviewed_files` 64 位 SHA-256 及 `build`/`unit_test` 必选槽校验，`m1_project.py` 锁定 16 个受审 `TOOLS` | 将 `TOOLS` 白名单提升至 `src/orchestrail_v2/runner/profile.py` 共享校验，供 Web 表单提交与 `m1_project.py` 单一来源复用 |
 | **S-07** | `deploy/mn01/access/service.py` (L171–189, L281–334)、`direct197.py` (L369–443)、`m2_registry.py` (L21, L57, L100–113, L240–243)、`m2_runtime.py` (L43–130, L193–228)、`m1_files.py` (L1–77)、`m1_audit.py` (L203–208)、`m2.py` (L185–189) | ① **`service.py:173–181` 撤销了 `ot196_api` 对 `users`/`project_roles` 的写权并加了 `readonly_roles` 触发器**，且 **`m1_audit.py:203–208` 硬断言 `len(pg_proc) == 3` 与 `NOT prosecdef`**，**`m2.py:185–189` 硬断言 `alembic_version == "0008"`**；② `direct197.scoped_write()` 假定 `ProjectRow` 已存在且调用 `Scope.allowed()`（要求 `READY` 且在 `self.configs`），会阻断 `POST /v2/admin/projects` 与 `_draft/remote-inspect`，且 `service.py:308` 把请求体解析为普通 `dict`；③ `m2_registry.py` 与 `m2_runtime.py` 硬断言单开发者（`len(git.users) == 1`）、必选 `INDEPENDENT_SECURITY`、多仓仅 HTTPS 及 `readiness_status == "READY"` | ① 提炼 `m1_files.py` 原子写入至 `src/orchestrail_v2/infra/vault.py`；② Wave W-3 在 `service.py` 新增窄口径 PG `SECURITY DEFINER` 函数（`SET search_path = pg_catalog, public`，校验 `projects.org_id == users.org_id`、禁演示用户、且硬锁 `NOT EXISTS (SELECT 1 FROM project_roles WHERE user_id = p_user_id AND role <> p_role)` 保单角色隔离，SQLite 走 ORM 回退），同步更新 `m1_audit.py` 白名单与 `m2.py` 迁移锚点 `0009`；③ `direct197.scoped_write()` 新增独立 `/v2/admin/projects*` `PLATFORM_ADMIN` 分支（不要求既有 `ProjectRow`、不把令牌驻留普通 `dict`）；④ 升级 `m2_registry`/`m2_runtime` 支持 `1..N` 开发者、`0..N` 安全员、`DRAFT`/`DISABLED` 态与受控多仓私网 HTTP |
-| **S-08** | `tests/test_secret_redaction_guard.py` (L12–27)、`tests/test_generic_repo_migration.py` (L63)、`tests/test_execution_node_unit.py` (L94)、`tests/test_ai_executor_unit.py` (L33–38) | ① AST 静态污点分析匹配 `(?:^|_)credentials?(?:_|$)` 等关键词（仅豁免 `fence_token`/`token_id`/`token_count`/`token_usage`），因此 `credential_state`/`credentials_configured` 会触发静态检查失败；② 3 份既有测试文件对 `56` 错误码与 `63` 路径做了 `==` 精确断言，新增契约时会直接报错 | ① 响应与内部投影统一命名为 `bot_binding_state`、`bots_configured`、`member_bindings`（0 污点命中）；② 将上述 3 份测试文件纳入 Wave W-1 白名单，按向后兼容增量契约更新为子集/新基线校验（`69` 路径键 / `65` 错误码） |
+| **S-08** | `tests/test_secret_redaction_guard.py` (L12–27)、`tests/test_generic_repo_migration.py` (L63)、`tests/test_execution_node_unit.py` (L94)、`tests/test_ai_executor_unit.py` (L33–38) | ① AST 静态污点分析匹配 `(?:^|_)credentials?(?:_|$)` 等关键词（仅豁免 `fence_token`/`token_id`/`token_count`/`token_usage`），因此 `credential_state`/`credentials_configured` 会触发静态检查失败；② 3 份既有测试文件对 `56` 错误码与 `63` 路径做了 `==` 精确断言，新增契约时会直接报错 | ① 响应与内部投影统一命名为 `bot_binding_state`、`bots_configured`、`member_bindings`（0 污点命中）；② 将上述 3 份测试文件纳入 Wave W-1 白名单，按向后兼容增量契约更新为子集/新基线校验（`70` 路径键 / `65` 错误码） |
 
 ### 1.2 前端与视觉体系接缝审计表
 
@@ -138,9 +139,28 @@ flowchart LR
 
 ## 4. 四层验证矩阵与门禁 `G-WPO` 退出标准
 
+<a id="g-wpo-local"></a>
+
+### 4.1 本地验收记录（2027-01-01）
+
+**GO 仅覆盖 L0–L2。** 后端 `e53538ba` 和前端 `e40aa1f1` 以 `173bc27f` 为共同基线，合成受测提交 `5897c7cbd9901b78d2ba12328ed8c4e333ba324c`，树 `622c481af17286df1985d2c0955e4cb49172349a`。主线按原提交快进。以下为该提交在 `umask 0022` 下的隔离复验结果，文档更新沿用这批证据。
+
+| 层级 | 实测结果 |
+| --- | --- |
+| L0 | 依赖锁、Ruff、TypeScript、生产构建和分包通过，无超过 500 kB 的告警。导出与[仓内 OpenAPI](../../contracts/openapi.json)逐字节一致。新增 7 个路径、9 个操作，草稿与已登记项目的 `remote-inspect` 分列。共 70 路径、74 操作、220 Schema、65 错误码、7 类 SSE |
+| L1 | 接入专项 195/195，防泄密 641/641。覆盖管理员写权限与分项目只读、受限数据库授权、Vault 原子切换与中断恢复、并发编辑、凭据轮换和跨进程热刷新。专项有重叠，已包含在后端全量内 |
+| L2 | 后端 1,734/1,734，含 CA 12 例、M-2 运行 13 例，0 跳过。使用原生 PostgreSQL 16.16，保留套件中的 SQLite 参数化和单元测试。Vitest 222/222，Playwright 双视口契约模拟 27/27，既有 Live 6/6（临时 SQLite 和本地模拟设施） |
+| L2 新增浏览器验证 | 25/25。Playwright 操作生产构建，连接真实 FastAPI、临时原生 PostgreSQL 16.16（`0009`）和本机文件 Vault。使用合成身份、证书及本机 GitLab 协议桩。共 1,207 次 GET（严格 TLS 1.3 为 1,158 次，另测受控内网 HTTP 49 次），远端写入 0 |
+
+- **仅改显示名**　两种生成器带尾 LF 的 PEM、无尾 LF、CRLF 及多证书样本在改名和硬刷新后均与 API 建项原件逐字节相同，凭据及仓库配置不变。网页主动粘贴新证书会去掉首尾空白，详见[编辑语义](../architecture/api-contract-v2-web-project-onboarding.md#project-rename)。
+- **有效核验延续**　在 `1440×900` 和 `390×844` 分别从列表和诊断卡直接启用。四个独立项目均保留 v1 报告及原时间，以 v2 启用获得 `200` 和 v3，无静默重验。另一个项目手动复验，三仓 18/18 通过。过期、部分核验、失败、实质变更及非管理员场景均未放行。
+- **闭环与边界**　草稿只读拉取受保护分支与文件摘要，双仓建项、诊断、启用后开发者零重启可见并保存提单草稿、轮换、停用和撤出均已验证。M-2 多进程专项另行验证模拟交付回执。正常路径无 `console.error`，全部场景无 `pageerror`。负例单列 4 条版本冲突 409 和 2 条无演示项目读取权限的 403 网络提示。未连接真实业务上游，未执行 L3 现场切换或首仓验证。
+
+### 4.2 验证矩阵与退出标准
+
 | 验证层级 | 必验不变量与覆盖范围 | 验收命令（实现阶段运行一次） | 硬退出标准 |
 | --- | --- | --- | --- |
-| **L0 静态、体量与安全红线** | Ruff 检查；TypeScript 严格编译；前端全部新增/修改组件源码 `≤ 400` 行且 `app-core` 无管理台运行时膨胀；生产构建 **`0` 条 `>500 kB` chunk 告警**；OpenAPI 导出比对 0 意外 diff（**`63 → 69` 路径键 / `65 → 74` 操作、`56 → 65` 错误码**）；AST 污点扫描覆盖全部新建模块 | `uv run ruff check src tests deploy/mn01/access`；`uv run pytest tests/test_secret_redaction*.py tests/test_m1_redaction.py tests/test_m2_*redaction.py`；`cd frontend && npx tsc --noEmit && npm run build` | 退出码均为 `0`；**320+ 零子串防泄密测试 100% 通过**；0 条 >500 kB 告警 |
+| **L0 静态、体量与安全红线** | Ruff 检查；TypeScript 严格编译；前端全部新增/修改组件源码 `≤ 400` 行且 `app-core` 无管理台运行时膨胀；生产构建 **`0` 条 `>500 kB` chunk 告警**；OpenAPI 导出比对 0 意外 diff（**`63 → 70` 路径键、`65 → 74` 操作、`183 → 220` Schema、`56 → 65` 错误码、7 类 SSE 不变**）；AST 污点扫描覆盖全部新建模块 | `uv run ruff check src tests deploy/mn01/access`；`uv run pytest tests/test_secret_redaction*.py tests/test_m1_redaction.py tests/test_m2_*redaction.py`；`cd frontend && npx tsc --noEmit && npm run build` | 退出码均为 `0`；**320+ 零子串防泄密测试 100% 通过**；0 条 >500 kB 告警 |
 | **L1 后端安全与并发隔离单测** | ① **双协议 SSRF 与限流（对齐 O2=B）**：默认未配 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST` 时放行合法 RFC1918 私网 IPv4:port HTTP，同时硬拒公网 IP、域名、链路本地 `169.254.0.0/16`、生产态回环 `127.0.0.0/8` / `::1`、组播/未指定、缺显式端口或未勾选 `confirm_intranet_http_risk`；当额外配置非空 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST` 时仅放行清单内精确原点；`HTTPS_STRICT` 硬拒回环 `127.0.0.1`/链路本地 `169.254.169.254`/组播/DNS Rebinding，放行合法 RFC1918 私网 HTTPS（严格 TLS 校验）；上游超 `1 MiB` 流式截断拒绝；超 `10 次/分` 返回 `429 ADMIN_PROBE_RATE_LIMITED`；② **非 `mn01` 应用层 CSRF**：缺/错 `Origin` 或非法 `Sec-Fetch-Site` 写请求全 `403`；③ **零明文与只写不回显**：全量扫描 DB 全表、HTTP 响应、422 校验错误、无前缀令牌 `Idempotency-Key` 与日志，断言合成令牌原值及任意 8 字符子串出现次数为 `0`；④ **RBAC 与不可变保护**：非 `PLATFORM_ADMIN` 写全 `403`、读按项目收敛；`mall-core` 修改/撤出全 `403 PROTECTED_PROJECT_IMMUTABLE`；⑤ **原子回滚、租约并发与跨进程同步**：模拟 DB 失败与 `SIGKILL` 启动期对账零孤儿；并发 `verify` + `rotate` 验证引用计数租约零 `RuntimeError`；`409 STALE_PROJECT_CONFIG_VERSION` 确认 `retryable: true`；`relay_once()` 感知 `projects.generation` 热重载 | `uv run pytest tests/test_web_project_onboarding*.py tests/test_m2_web_onboarding.py` | 100% 通过、0 跳过；所有负向安全边界精确命中预期 HTTP 与错误码 |
 | **L2 全量 PG 16.16 集成与前端 E2E** | 原生 PostgreSQL 16.16 全量回归（含 Alembic `0001`~`0009` 升/降/回升、PG `SECURITY DEFINER` 窄授权函数跨角色/跨组织/演示账号负向测试、`m1_audit.py` 白名单验证、既有 `1,187+` 后端用例零回归）；前端全量 Vitest + 契约 E2E + 合并真后端 Live E2E（覆盖单仓/多仓创建、只写密码框、只读拉取 SHA-256、Step-1 诊断与修复、启用 `SIMULATION` 后零重启提单、轮换与撤出、未保存离开弹窗、`1440×900` & `390×844` 双视口与键盘 A11y） | 后端全量原生 PG 16.16 `pytest`；前端 `npm test` + Playwright 契约与合并 Live E2E | 后端 **1,260+ / 100% 通过（0 跳过）**；前端 Vitest & E2E 100% 通过、**0 `console.error` / 0 `pageerror`**；DOM 零令牌泄露 |
 | **L3 `mn01` 现场受控切换与首仓验证（另行获准窗口）** | 门禁 `G-WPO` 全绿且经主人另行批准升级窗口后：① 按 M-1 停写流程升级 `mn01` 并预绑定 `PLATFORM_ADMIN` 独立设备（按 O2=B 默认放行合法 RFC1918 私网 IPv4:port，无需预配白名单；若运维需额外收紧可按需设置可选 `ORCHESTRAIL_CONTROLLED_HTTP_ALLOWLIST`）；② 管理员打开 Orchestrail 网页录入 `http://10.67.76.72:8888/crb/hospital_case_management` 与 R1 命令白名单；③ 网页一键执行只读 Step-1 全绿；④ 网页一键启用 `SIMULATION` 试点，零命令行完成真实单仓模拟闭环（外部写入 = 0） | 网页操作 + `deploy/mn01/access/m1.py` 升级/回滚窗 | 现场切换未执行前诚实标为「未验证」；严守 `V2-038` 四红线与 `V2-019` 零自动合并 |
