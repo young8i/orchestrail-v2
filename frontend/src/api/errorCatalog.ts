@@ -6,10 +6,12 @@ import {
   GENERIC_REPO_ERROR_CATALOG,
   type GenericRepoErrorCode,
 } from './genericRepoTypes';
+import type { ProjectOnboardingErrorCode } from './projectOnboardingTypes';
 
 export type KnownErrorCode =
   | ExecutionNodeErrorCode
   | GenericRepoErrorCode
+  | ProjectOnboardingErrorCode
   | 'UNAUTHENTICATED'
   | 'SESSION_EXPIRED'
   | 'OIDC_CALLBACK_FAILED'
@@ -311,49 +313,57 @@ export const ERROR_CODE_CATALOG: Record<KnownErrorCode, CodeMappingSpec> = {
     guidance: '请勾选确认默认分支未含旧 MR 变更，并明确本次重开的基线依赖处理方式后重试。',
     defaultRetryable: false,
   },
-  AI_PROVIDER_UNAVAILABLE: {
-    title: '模型服务不可达或响应超时，已安全暂停当前步骤',
-    guidance: '本次异常未扣除 3 轮自动修复次数，且未提交任何半成品文件；请等待模型网关恢复后原地重试当前步骤，或转本人接手。',
-    defaultRetryable: true,
-    countsAgainstFixLimit: false,
-  },
-  AI_PROVIDER_RATE_LIMITED: {
-    title: '模型接口触发限流（429），已自动暂停当前步骤',
-    guidance: '本次异常未扣除 3 轮自动修复次数，已保留全部进度与工作区；请等待冷却结束后点击原地重试当前步骤，或转本人接手。',
-    defaultRetryable: true,
-    countsAgainstFixLimit: false,
-  },
-  AI_OUTPUT_SCHEMA_INVALID: {
-    title: '模型输出未通过结构化格式校验，已拒绝落盘',
-    guidance: '本次异常未扣除 3 轮自动修复次数，未修改任何业务代码或方案；可重新生成当前步骤、调整目标说明或转本人接手。',
-    defaultRetryable: true,
-    countsAgainstFixLimit: false,
-  },
-  AI_BUDGET_HARD_LIMIT_EXCEEDED: {
-    title: '触发硬预算上限熔断，本版禁止继续调用 AI',
-    guidance: '本次熔断未扣除 3 轮自动修复次数且不可通过单次审批绕过；已保留现有工作区，具备开发权时可由本人接手完成或以失败结案。',
-    defaultRetryable: false,
-    countsAgainstFixLimit: false,
-  },
-  AI_FENCE_REJECTED: {
-    title: '停写栅栏已生效，在途 AI 改动已安全丢弃（工作区零写入）',
-    guidance: '期间触发接手、取消、暂停或紧急停用，未扣除 3 轮自动修复次数；请刷新最新状态衔接后续受控流程。',
-    defaultRetryable: false,
-    countsAgainstFixLimit: false,
-  },
-  INTERNAL_ERROR: {
-    title: '控制面服务内部异常',
-    guidance: '请稍后重试；若持续报错请携带 operation_id 联系平台运维排查。',
-    defaultRetryable: true,
-  },
-  VALIDATION_ERROR: {
-    title: '请求参数或字段校验未通过',
-    guidance: '请核对标红字段或缺失项并修正后重新提交。',
+  AI_PROVIDER_UNAVAILABLE: { title: '模型服务不可达或响应超时，已安全暂停当前步骤', guidance: '本次异常未扣除 3 轮自动修复次数，且未提交任何半成品文件；请等待模型网关恢复后原地重试当前步骤，或转本人接手。', defaultRetryable: true, countsAgainstFixLimit: false },
+  AI_PROVIDER_RATE_LIMITED: { title: '模型接口触发限流（429），已自动暂停当前步骤', guidance: '本次异常未扣除 3 轮自动修复次数，已保留全部进度与工作区；请等待冷却结束后点击原地重试当前步骤，或转本人接手。', defaultRetryable: true, countsAgainstFixLimit: false },
+  AI_OUTPUT_SCHEMA_INVALID: { title: '模型输出未通过结构化格式校验，已拒绝落盘', guidance: '本次异常未扣除 3 轮自动修复次数，未修改任何业务代码或方案；可重新生成当前步骤、调整目标说明或转本人接手。', defaultRetryable: true, countsAgainstFixLimit: false },
+  AI_BUDGET_HARD_LIMIT_EXCEEDED: { title: '触发硬预算上限熔断，本版禁止继续调用 AI', guidance: '本次熔断未扣除 3 轮自动修复次数且不可通过单次审批绕过；已保留现有工作区，具备开发权时可由本人接手完成或以失败结案。', defaultRetryable: false, countsAgainstFixLimit: false },
+  AI_FENCE_REJECTED: { title: '停写栅栏已生效，在途 AI 改动已安全丢弃（工作区零写入）', guidance: '期间触发接手、取消、暂停或紧急停用，未扣除 3 轮自动修复次数；请刷新最新状态衔接后续受控流程。', defaultRetryable: false, countsAgainstFixLimit: false },
+  INTERNAL_ERROR: { title: '控制面服务内部异常', guidance: '请稍后重试；若持续报错请携带 operation_id 联系平台运维排查。', defaultRetryable: true },
+  VALIDATION_ERROR: { title: '请求参数或字段校验未通过', guidance: '请核对标红字段或缺失项并修正后重新提交。', defaultRetryable: false },
+  NETWORK_ERROR: { title: '无法连接到控制面服务', guidance: '当前页面可能已失联，请检查网络或本地后端进程，待重连并同步权威状态后再继续。', defaultRetryable: true },
+  PROTECTED_PROJECT_IMMUTABLE: {
+    title: '内置受保护演示项目（mall-core）不可修改、轮换或撤出',
+    guidance: '演示项目仅用于基线回归只读查看，请针对业务项目执行配置变更、令牌轮换或生命周期治理。',
     defaultRetryable: false,
   },
-  NETWORK_ERROR: {
-    title: '无法连接到控制面服务',
-    guidance: '当前页面可能已失联，请检查网络或本地后端进程，待重连并同步权威状态后再继续。',
+  PROJECT_ID_ALREADY_EXISTS: {
+    title: '项目标识或同原点仓库坐标已被其他项目占用',
+    guidance: '请更换唯一 project_id，或核对目标原点下的 gitlab_project_id 与 project_path 是否已接入。',
+    defaultRetryable: false,
+  },
+  STALE_PROJECT_CONFIG_VERSION: {
+    title: '项目配置版本冲突，其他管理员已更新配置',
+    guidance: '已保留您刚填写的表单草稿；请先加载服务端最新配置核对差异与 config_version 后再提交。',
+    defaultRetryable: true,
+  },
+  PROJECT_HAS_ACTIVE_RUNS: {
+    title: '该项目仍存在未结束的活动执行，已阻断撤出',
+    guidance: '请先安全结束或取消所有在途任务的活动 Run，再重新发起项目撤出与凭据销毁。',
+    defaultRetryable: false,
+  },
+  INTRANET_HTTP_ORIGIN_NOT_ALLOWLISTED: {
+    title: '远端原点未通过私网 HTTP / HTTPS 安全策略校验',
+    guidance: '受控内网 HTTP 仅允许合法 RFC1918 私网 IPv4 加显式端口并勾选风险确认（若运维设置了附加围栏须精确命中清单）；HTTPS 严禁回环、链路本地及组播地址。',
+    defaultRetryable: false,
+  },
+  CREDENTIAL_REUSE_FORBIDDEN: {
+    title: '双机器人令牌或数字 ID 存在重复复用，已拒绝写入',
+    guidance: '交付与观察令牌须全局互异且不得与旧令牌或跨项目凭据重复；请生成全新最小权限令牌后重试。',
+    defaultRetryable: false,
+  },
+  PROJECT_VERIFY_REQUIRED: {
+    title: '尚未通过当前配置版本的 Step-1 只读连通核验',
+    guidance: '启用 SIMULATION 试点前须先执行一键只读连通测试并满足 6 项全绿（24 小时内有效）。',
+    defaultRetryable: false,
+  },
+  ADMIN_PROBE_RATE_LIMITED: {
+    title: '只读核验或远端拉取请求过于频繁（限流 10 次/分钟）',
+    guidance: '请稍等冷却时间（retry_after_seconds）结束后重试，不会影响已保存的项目配置。',
+    defaultRetryable: true,
+  },
+  CREDENTIAL_VAULT_UNAVAILABLE: {
+    title: '受控私有凭据托管层暂不可用或原子写入超时',
+    guidance: '未产生半成品写入，原有托管凭据保持完整；请稍后重试或携带 operation_id 联系运维排查。',
     defaultRetryable: true,
   },
   ...EXECUTION_NODE_ERROR_CATALOG,

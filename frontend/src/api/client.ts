@@ -18,6 +18,10 @@ import {
   normalizeTestReportsResponse,
 } from './responseNormalizers';
 import type {
+  AdminProjectDetail,
+  AdminProjectListResponse,
+} from './projectOnboardingTypes';
+import type {
   DeliveriesResponse, HealthResponse, InboxResponse, ProjectReadinessResponse,
   TaskDetailResponse, TaskListResponse, TimelineResponse,
 } from './types';
@@ -114,10 +118,7 @@ export class ReadOnlyApiClient {
     return parsedBody as T;
   }
 
-  getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-    return this.requestReadOnly<HealthResponse>('/v2/health', { signal });
-  }
-
+  getHealth(signal?: AbortSignal): Promise<HealthResponse> { return this.requestReadOnly<HealthResponse>('/v2/health', { signal }); }
   getInbox(projectId?: string, signal?: AbortSignal): Promise<InboxResponse> {
     const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     return this.requestReadOnly<InboxResponse>(`/v2/inbox${query}`, { signal });
@@ -151,22 +152,12 @@ export class ReadOnlyApiClient {
     return normalizeTaskDetailResponse(raw);
   }
 
-  getTaskTimeline(
-    taskId: string,
-    afterSequence = 0,
-    signal?: AbortSignal,
-  ): Promise<TimelineResponse> {
-    const query =
-      afterSequence > 0 ? `?after_sequence=${encodeURIComponent(String(afterSequence))}` : '';
-    return this.requestReadOnly<TimelineResponse>(
-      `/v2/tasks/${encodeURIComponent(taskId)}/timeline${query}`,
-      { signal, taskId },
-    );
+  getTaskTimeline(taskId: string, afterSequence = 0, signal?: AbortSignal): Promise<TimelineResponse> {
+    const query = afterSequence > 0 ? `?after_sequence=${encodeURIComponent(String(afterSequence))}` : '';
+    return this.requestReadOnly<TimelineResponse>(`/v2/tasks/${encodeURIComponent(taskId)}/timeline${query}`, { signal, taskId });
   }
 
-  getDeliveries(signal?: AbortSignal): Promise<DeliveriesResponse> {
-    return this.requestReadOnly<DeliveriesResponse>('/v2/deliveries', { signal });
-  }
+  getDeliveries(signal?: AbortSignal): Promise<DeliveriesResponse> { return this.requestReadOnly<DeliveriesResponse>('/v2/deliveries', { signal }); }
 
   /** 通用 1..N 项目清单（兼容旧后端 404/501 返回 null，由调用方优雅回退 mall-core） */
   async getProjects(signal?: AbortSignal): Promise<ProjectListResponse | null> {
@@ -189,17 +180,11 @@ export class ReadOnlyApiClient {
   }
 
   getProjectReadiness(projectId: string, signal?: AbortSignal): Promise<ProjectReadinessResponse> {
-    return this.requestReadOnly<ProjectReadinessResponse>(
-      `/v2/projects/${encodeURIComponent(projectId)}/readiness`,
-      { signal },
-    );
+    return this.requestReadOnly<ProjectReadinessResponse>(`/v2/projects/${encodeURIComponent(projectId)}/readiness`, { signal });
   }
 
   async getAdminNodes(signal?: AbortSignal): Promise<AdminNodeRecord[]> {
-    const raw = await this.requestReadOnly<AdminNodeRecord[] | { nodes?: AdminNodeRecord[] }>(
-      '/v2/admin/nodes',
-      { signal, silent: true },
-    );
+    const raw = await this.requestReadOnly<AdminNodeRecord[] | { nodes?: AdminNodeRecord[] }>('/v2/admin/nodes', { signal, silent: true });
     return Array.isArray(raw) ? raw : raw.nodes ?? [];
   }
 
@@ -373,6 +358,19 @@ export class ReadOnlyApiClient {
       csp: response.headers.get('content-security-policy'),
       contentType: response.headers.get('content-type'),
     };
+  }
+
+  /** 平台管理台业务项目接入清单（只读脱敏） */
+  getAdminProjects(signal?: AbortSignal): Promise<AdminProjectListResponse> {
+    return this.requestReadOnly<AdminProjectListResponse>('/v2/admin/projects', { signal, silent: true });
+  }
+
+  /** 平台管理台单项目接入完整脱敏详情（零明文令牌） */
+  getAdminProjectDetail(projectId: string, signal?: AbortSignal): Promise<AdminProjectDetail> {
+    return this.requestReadOnly<AdminProjectDetail>(
+      `/v2/admin/projects/${encodeURIComponent(projectId)}`,
+      { signal, silent: true },
+    );
   }
 
   /** 读取脱敏合格副本（GET /v2/evidence/{artifact_id}），调用方须在切换/卸载时 revokeObjectURL。 */

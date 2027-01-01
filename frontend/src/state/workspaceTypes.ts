@@ -7,6 +7,7 @@ import type {
   DrainExecutionNodeResponse,
 } from '../api/executionNodeTypes';
 import type { OidcCallbackError } from '../api/oidcAuth';
+import type { OnboardingWriteActions } from '../api/projectOnboardingTypes';
 import type {
   ArtifactItem,
   AuthSession,
@@ -141,11 +142,14 @@ export function readInitialRoute(): {
 export interface DirtyDraftGuard {
   isDirty: boolean;
   label: string;
+  hideSaveAction?: boolean;
   onSaveAndLeave: () => Promise<boolean>;
+  onDiscard?: () => void;
 }
 
 export interface PendingNavIntent {
   label: string;
+  hideSaveAction?: boolean;
   execute: () => void;
 }
 
@@ -155,7 +159,7 @@ export interface WriteFeedbackNotice {
   detail?: string;
 }
 
-export interface WorkspaceWriteActions {
+export interface WorkspaceWriteActions extends OnboardingWriteActions {
   writeBusy: boolean;
   writeError: ApiError | null;
   writeNotice: WriteFeedbackNotice | null;

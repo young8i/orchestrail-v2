@@ -3,6 +3,7 @@ import type {
   DrainExecutionNodeRequest,
   DrainExecutionNodeResponse,
 } from './executionNodeTypes';
+import type * as OB from './projectOnboardingTypes';
 import type * as W2 from './wave2Types';
 import type * as W3 from './wave3Types';
 import {
@@ -237,5 +238,75 @@ export class ControlledWriteClient {
       body,
       { keyPrefix: `node-${body.action.toLowerCase()}`, bypassRevokedCheck: true },
     );
+  }
+
+  createAdminProject(body: OB.CreateAdminProjectRequest): Promise<OB.AdminProjectDetail> {
+    return this.requestWrite('POST', '/v2/admin/projects', body, {
+      keyPrefix: 'admin-proj-create',
+      bypassRevokedCheck: true,
+    });
+  }
+
+  updateAdminProject(
+    projectId: string,
+    body: OB.UpdateAdminProjectRequest,
+  ): Promise<OB.AdminProjectDetail> {
+    return this.requestWrite('PATCH', `/v2/admin/projects/${enc(projectId)}`, body, {
+      keyPrefix: 'admin-proj-patch',
+      bypassRevokedCheck: true,
+    });
+  }
+
+  rotateProjectCredentials(
+    projectId: string,
+    body: OB.RotateProjectCredentialsRequest,
+  ): Promise<OB.AdminProjectDetail> {
+    return this.requestWrite(
+      'POST',
+      `/v2/admin/projects/${enc(projectId)}/credentials/rotate`,
+      body,
+      { keyPrefix: 'admin-proj-rotate', bypassRevokedCheck: true },
+    );
+  }
+
+  verifyAdminProject(
+    projectId: string,
+    body: OB.VerifyAdminProjectRequest = {},
+  ): Promise<OB.Step1VerifyReport> {
+    return this.requestWrite('POST', `/v2/admin/projects/${enc(projectId)}/verify`, body, {
+      keyPrefix: 'admin-proj-verify',
+      bypassRevokedCheck: true,
+    });
+  }
+
+  inspectAdminProjectRemote(
+    projectId: string,
+    body: OB.RemoteInspectRequest,
+  ): Promise<OB.RemoteInspectResponse> {
+    return this.requestWrite(
+      'POST',
+      `/v2/admin/projects/${enc(projectId)}/remote-inspect`,
+      body,
+      { keyPrefix: 'admin-proj-inspect', bypassRevokedCheck: true },
+    );
+  }
+
+  inspectDraftProjectRemote(
+    body: OB.RemoteInspectRequest,
+  ): Promise<OB.RemoteInspectResponse> {
+    return this.requestWrite('POST', '/v2/admin/projects/_draft/remote-inspect', body, {
+      keyPrefix: 'admin-draft-inspect',
+      bypassRevokedCheck: true,
+    });
+  }
+
+  transitionAdminProjectLifecycle(
+    projectId: string,
+    body: OB.ProjectLifecycleRequest,
+  ): Promise<OB.AdminProjectDetail> {
+    return this.requestWrite('POST', `/v2/admin/projects/${enc(projectId)}/lifecycle`, body, {
+      keyPrefix: `admin-proj-${body.action.toLowerCase()}`,
+      bypassRevokedCheck: true,
+    });
   }
 }

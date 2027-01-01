@@ -8,7 +8,7 @@ export function useDirtyNavigationGuard() {
   const guardNavigation = useCallback((execute: () => void) => {
     const guard = dirtyGuardRef.current;
     if (guard && guard.isDirty) {
-      setPendingNavIntent({ label: guard.label, execute });
+      setPendingNavIntent({ label: guard.label, hideSaveAction: guard.hideSaveAction, execute });
       return;
     }
     execute();
@@ -35,6 +35,8 @@ export function useDirtyNavigationGuard() {
 
   const confirmLeaveDiscard = useCallback(() => {
     const intent = pendingNavIntent;
+    const guard = dirtyGuardRef.current;
+    guard?.onDiscard?.();
     dirtyGuardRef.current = null;
     setPendingNavIntent(null);
     intent?.execute();

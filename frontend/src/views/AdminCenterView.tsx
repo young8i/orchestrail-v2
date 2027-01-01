@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
+import { AdminOverviewTab } from '../components/AdminOverviewTab';
 import { GuardBanner } from '../components/GuardBanner';
 import { ViewSkeleton } from '../components/ViewSkeleton';
 import { useWorkspace } from '../state/workspaceStore';
@@ -17,13 +18,18 @@ const AdminInfraReadinessPanel = lazy(() =>
     default: m.AdminInfraReadinessPanel,
   })),
 );
+const AdminProjectOnboardingPanel = lazy(() =>
+  import('../components/onboarding/AdminProjectOnboardingPanel').then((m) => ({
+    default: m.AdminProjectOnboardingPanel,
+  })),
+);
 const AdminQuarantineReviewPanel = lazy(() =>
   import('../components/AdminQuarantineReviewPanel').then((m) => ({
     default: m.AdminQuarantineReviewPanel,
   })),
 );
 
-type AdminTab = 'overview' | 'infra' | 'emergency' | 'ops' | 'audit';
+type AdminTab = 'overview' | 'projects' | 'infra' | 'emergency' | 'ops' | 'audit';
 
 export function AdminCenterView() {
   const {
@@ -38,6 +44,7 @@ export function AdminCenterView() {
     isConnectionLocked,
     apiClient,
     writeActions,
+    registerDirtyGuard,
     refreshAll,
   } = useWorkspace();
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -46,56 +53,27 @@ export function AdminCenterView() {
   const canManageEmergencyHalt = Boolean(
     capabilities.can_trigger_emergency_halt || capabilities.can_manage_emergency_halt,
   );
+  const canManageOnboarding = Boolean(capabilities.can_manage_project_onboarding);
+  const canReadOnboarding = Boolean(
+    canManageOnboarding ||
+      capabilities.can_view_audit_logs ||
+      capabilities.can_verify_ops_safe_stop ||
+      capabilities.can_manage_project_policy ||
+      canManageEmergencyHalt,
+  );
   const canViewInfraReadiness = Boolean(
     capabilities.can_view_audit_logs ||
       capabilities.can_verify_ops_safe_stop ||
       canManageEmergencyHalt,
   );
-  const hasAnyGovernanceCap = canViewInfraReadiness || capabilities.can_review_quarantine;
+  const hasAnyGovernanceCap =
+    canManageOnboarding || canViewInfraReadiness || capabilities.can_review_quarantine;
 
-  const capRows: Array<{
-    key: keyof typeof capabilities;
-    label: string;
-    granted: boolean;
-    scopeNote: string;
-  }> = [
-    {
-      key: 'can_create_task',
-      label: '创建本人研发任务',
-      granted: capabilities.can_create_task,
-      scopeNote: '负责人自动绑定为当前本人，不可代建转派',
-    },
-    {
-      key: 'can_manage_project_policy',
-      label: '配置项目可选自动检查',
-      granted: capabilities.can_manage_project_policy,
-      scopeNote: '仅可调整可选检查，不可关闭平台 4 项必做门禁',
-    },
-    {
-      key: 'can_trigger_emergency_halt',
-      label: '触发/解除紧急停用与软预算放行',
-      granted: canManageEmergencyHalt,
-      scopeNote: '须二次确认，不改写任务已冻结检查规则，不授予任务代办权',
-    },
-    {
-      key: 'can_verify_ops_safe_stop',
-      label: '核实失联节点安全结束',
-      granted: capabilities.can_verify_ops_safe_stop,
-      scopeNote: '须附独立停机证据，不授予任务业务代办权',
-    },
-    {
-      key: 'can_review_quarantine',
-      label: '独立安全隔离原件复查',
-      granted: capabilities.can_review_quarantine,
-      scopeNote: '严禁任务本人与本轮开发者查看原件（V2-034）',
-    },
-    {
-      key: 'can_view_audit_logs',
-      label: '检索脱敏审计台账',
-      granted: capabilities.can_view_audit_logs,
-      scopeNote: '只读审计检索，不含隔离原件与导出能力',
-    },
-  ];
+  const projectsTabLabel = canManageOnboarding
+    ? '项目接入'
+    : canReadOnboarding
+      ? '项目接入（只读）'
+      : '项目接入（无权限）';
 
   return (
     <div className="stack-24" data-testid="view-admin">
@@ -129,8 +107,8 @@ export function AdminCenterView() {
         title="权限隔离红线声明（按 /v2/me capabilities 显隐）"
         description={
           hasAnyGovernanceCap
-            ? '当前账号具备专项治理能力，可按权限执行紧急停用二次确认、基础设施就绪度只读核查或软预算放行；治理模块严禁代办任何人的研发任务决定。'
-            : '当前账号未获授紧急停用、运维安全结束、隔离复查或审计检索专项角色，以下仅展示控制面健康度与会话诊断只读信息。'
+            ? '当前账号具备专项治理能力，可按权限执行项目接入治理、紧急停用二次确认、基础设施就绪度只读核查或软预算放行；治理模块严禁代办任何人的研发任务决定。'
+            : '当前账号未获授项目接入、紧急停用、运维安全结束、隔离复查或审计检索专项角色，以下仅展示控制面健康度与会话诊断只读信息。'
         }
       />
 
@@ -143,6 +121,19 @@ export function AdminCenterView() {
           onClick={() => setTab('overview')}
         >
           控制面与会话诊断
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'projects'}
+          className={`sub-tab ${tab === 'projects' ? 'active' : ''}`}
+          data-capability-tab="projects"
+          onClick={() => {
+            writeActions.clearWriteFeedback();
+            setTab('projects');
+          }}
+        >
+          {projectsTabLabel}
         </button>
         {canViewInfraReadiness ? (
           <button
@@ -197,81 +188,36 @@ export function AdminCenterView() {
       </div>
 
       {tab === 'overview' ? (
-        <>
-          <section className="flat-section stack-12">
-            <div className="section-bar" style={{ marginBottom: 0 }}>
-              <h2 className="section-title">控制面与交付内核态（只读）</h2>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                服务与交付内核运行态
-              </span>
-            </div>
-            <div className="focus-panel stack-12">
-              <div className="kv-list">
-                <div className="kv-k">服务状态</div>
-                <div className="kv-v mono">{health?.status ?? '未读取'}</div>
-                <div className="kv-k">当前里程碑</div>
-                <div className="kv-v mono">{health?.milestone ?? milestone}</div>
-                <div className="kv-k">运行模式</div>
-                <div className="kv-v mono">{health?.mode ?? '—'}</div>
-                <div className="kv-k">Git 交付内核</div>
-                <div className="kv-v mono">{health?.git_delivery_integration ?? '—'}</div>
-                <div className="kv-k">调度与浏览器默认驱动</div>
-                <div className="kv-v mono">
-                  {health?.dispatch_mode ?? 'LOCAL_TICK'} · {health?.default_browser_runner ?? 'playwright_chromium'} · 默认交付 {health?.default_delivery_mode ?? 'SIMULATION'}
-                </div>
-                <div className="kv-k">外部 MCP 依赖</div>
-                <div className="kv-v mono">
-                  {health ? (health.external_mcp_required ? 'true' : 'false（内置受控执行）') : '—'}
-                </div>
-                <div className="kv-k">鉴权适配模式</div>
-                <div className="kv-v mono">{authSession.mode}</div>
-                <div className="kv-k">SSE 实时通道</div>
-                <div className="kv-v mono">
-                  {sseState}
-                  {activeTaskId ? ` · ${activeTaskId}` : ''} · Last-Event-ID:{' '}
-                  {sseMeta.lastEventId ?? '—'}
-                </div>
-              </div>
-            </div>
-          </section>
+        <AdminOverviewTab
+          authSession={authSession}
+          health={health}
+          sseState={sseState}
+          sseMeta={sseMeta}
+          activeTaskId={activeTaskId}
+        />
+      ) : null}
 
-          <section className="flat-section stack-12" data-testid="capabilities-table">
-            <div className="section-bar" style={{ marginBottom: 0 }}>
-              <h2 className="section-title">当前会话角色与 6 项能力声明</h2>
-              <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {authSession.actor ? `${authSession.actor.name} (${authSession.actor.id})` : '未登录'}
-              </span>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>能力标识</th>
-                    <th>能力名称</th>
-                    <th>授予态</th>
-                    <th>边界说明</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {capRows.map((row) => (
-                    <tr key={row.key}>
-                      <td className="mono">{row.key}</td>
-                      <td>
-                        <strong>{row.label}</strong>
-                      </td>
-                      <td>
-                        <span className={row.granted ? 'st-ok' : 'st-muted'}>
-                          {row.granted ? '✓ 已授予' : '未授予'}
-                        </span>
-                      </td>
-                      <td>{row.scopeNote}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
+      {tab === 'projects' ? (
+        canReadOnboarding ? (
+          <Suspense fallback={<ViewSkeleton variant="panel" label="正在加载业务项目与仓库接入台账..." />}>
+            <AdminProjectOnboardingPanel
+              canManage={canManageOnboarding}
+              connectionLocked={isConnectionLocked}
+              apiClient={apiClient}
+              writeActions={writeActions}
+              registerDirtyGuard={registerDirtyGuard}
+              onRefreshGlobal={refreshAll}
+            />
+          </Suspense>
+        ) : (
+          <GuardBanner
+            variant="forbidden"
+            code="ROLE_FORBIDDEN"
+            title="缺少业务项目接入与治理查看权限"
+            description="仅平台管理员（PLATFORM_ADMIN）可执行项目接入、凭据轮换与启停；审计、运维或项目管理员可只读查看已授权项目，普通研发身份不展示项目接入配置与内网地址。"
+            testId="onboarding-forbidden-banner"
+          />
+        )
       ) : null}
 
       {tab === 'infra' && canViewInfraReadiness ? (

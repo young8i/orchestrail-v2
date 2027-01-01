@@ -25,6 +25,8 @@ function resolveManualChunk(id: string): string | undefined {
     normalized.includes('/src/components/DeliveryLedger.') ||
     normalized.includes('/src/components/CountdownClock.') ||
     normalized.includes('/src/components/BrowserRunnerStatusStrip.') ||
+    // The app shell also renders this dialog. Keep the onboarding wizard out of its static imports.
+    normalized.includes('/src/components/UnsavedLeaveDialog.') ||
     normalized.includes('/src/components/ProjectReposSummaryCard.')
   ) {
     return 'shared-widgets';
@@ -143,6 +145,27 @@ function resolveManualChunk(id: string): string | undefined {
   }
 
   if (
+    normalized.includes('/src/components/onboarding/AdminProjectWizardDrawer.') ||
+    normalized.includes('/src/components/onboarding/AdminProjectRepoStep.') ||
+    normalized.includes('/src/components/onboarding/AdminProjectCredentialStep.') ||
+    normalized.includes('/src/components/onboarding/AdminProjectCommandStep.') ||
+    normalized.includes('/src/components/onboarding/AdminProjectRemoteInspectBox.')
+  ) {
+    return 'chunk-admin-onboarding-wizard';
+  }
+
+  if (
+    normalized.includes('/src/components/onboarding/AdminProjectRotateModal.') ||
+    normalized.includes('/src/components/onboarding/AdminProjectLifecycleModal.')
+  ) {
+    return 'chunk-admin-onboarding-modals';
+  }
+
+  if (normalized.includes('/src/components/onboarding/')) {
+    return 'chunk-admin-onboarding';
+  }
+
+  if (
     normalized.includes('/src/components/AdminEmergencyTab.') ||
     normalized.includes('/src/components/AdminBudgetOpsTab.') ||
     normalized.includes('/src/components/AdminSafeStopPanel.') ||
@@ -154,7 +177,10 @@ function resolveManualChunk(id: string): string | undefined {
     return 'chunk-admin-governance';
   }
 
-  if (normalized.includes('/src/views/AdminCenterView.')) {
+  if (
+    normalized.includes('/src/views/AdminCenterView.') ||
+    normalized.includes('/src/components/AdminOverviewTab.')
+  ) {
     return 'view-admin-center';
   }
 

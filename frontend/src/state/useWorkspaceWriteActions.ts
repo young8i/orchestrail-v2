@@ -14,6 +14,7 @@ import type {
   UpdatePolicyPackRequest,
   UpdateTaskDraftRequest,
 } from '../api/writeTypes';
+import { useOnboardingWriteActions } from './useOnboardingWriteActions';
 import { useWave2WriteActions } from './useWave2WriteActions';
 import { useWave3WriteActions } from './useWave3WriteActions';
 import type { WorkspaceWriteActions, WriteFeedbackNotice } from './workspaceTypes';
@@ -311,6 +312,13 @@ export function useWorkspaceWriteActions({
     loadAcceptanceAndRetention,
   });
 
+  const onboarding = useOnboardingWriteActions({
+    writeClient,
+    epochRef,
+    runWrite,
+    loadWorkspaceLists,
+  });
+
   return {
     writeBusy,
     writeError,
@@ -330,5 +338,6 @@ export function useWorkspaceWriteActions({
     submitBudgetOverride,
     ...wave2,
     ...wave3,
+    ...onboarding,
   };
 }
