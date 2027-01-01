@@ -133,8 +133,9 @@ export function formatOnboardingStatus(status: ProjectOnboardingStatus): {
   }
 }
 
-export function formatVerifyStatus(status: LastVerifyStatus): { label: string; className: string } {
-  if (status === 'PASS') return { label: '✓ 6/6 通过', className: 'st-ok' };
+export function formatVerifyStatus(status: LastVerifyStatus | 'EXPIRED', total = 6) {
+  if (status === 'EXPIRED') return { label: '! 核验已过期', className: 'st-warn' };
+  if (status === 'PASS') return { label: `✓ ${total}/${total} 通过`, className: 'st-ok' };
   if (status === 'FAIL') return { label: '✕ 存在失败项', className: 'st-danger' };
   return { label: '○ 待核验', className: 'st-muted' };
 }

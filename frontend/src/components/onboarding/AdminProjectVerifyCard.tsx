@@ -1,13 +1,13 @@
 import type {
   AdminProjectDetail,
   Step1CheckItem,
-  Step1VerifyReport,
 } from '../../api/projectOnboardingTypes';
 import { getCheckRemediationAction } from './onboardingHelpers';
+import { projectVerification } from './onboardingVerification';
 
 export interface AdminProjectVerifyCardProps {
   detail: AdminProjectDetail;
-  report: Step1VerifyReport | null;
+  now: number;
   verifying: boolean;
   enabling: boolean;
   canManage: boolean;
@@ -36,7 +36,7 @@ function renderCheckPrefix(status: Step1CheckItem['status']) {
 
 export function AdminProjectVerifyCard({
   detail,
-  report,
+  now,
   verifying,
   enabling,
   canManage,
@@ -47,18 +47,11 @@ export function AdminProjectVerifyCard({
   onJumpEdit,
   onOpenRotate,
 }: AdminProjectVerifyCardProps) {
-  const isStaleReport = Boolean(report && report.config_version !== detail.config_version);
-  const allPassed = Boolean(
-    report && report.overall_status === 'PASS' && !isStaleReport && report.remote_writes === 0,
-  );
-  const canEnable = Boolean(
-    canManage &&
-      allPassed &&
-      report?.can_enable_simulation &&
-      detail.onboarding_status !== 'ACTIVE_SIMULATION' &&
-      detail.onboarding_status !== 'REVOKED',
-  );
-  const isRevoked = detail.onboarding_status === 'REVOKED';
+  const report = detail.last_step1_report;
+  const { status, writable, canEnable } = projectVerification(detail, canManage, now);
+  const allPassed = status === 'PASS';
+  const unsafeWrites = report && report.remote_writes !== 0;
+  const isStaleReport = report && !allPassed && (unsafeWrites || report.overall_status !== 'FAIL');
 
   const totalChecks = report
     ? report.repositories.reduce((sum, r) => sum + r.checks.length, 0)
@@ -97,25 +90,30 @@ export function AdminProjectVerifyCard({
           <div className="stack-6">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <h3 className="subsection-title">Step-1 只读连通与 D2 策略诊断卡</h3>
-              <span className="badge badge-neutral mono">0 远端写入</span>
+              <span className="badge badge-neutral mono">{unsafeWrites ? '远端写入异常' : '0 远端写入'}</span>
               <span className="code-chip mono">config_version: v{detail.config_version}</span>
+              {report && <span className="code-chip mono">核验报告 v{report.config_version}</span>}
             </div>
 
             {verifying ? (
               <div className="onb-hint" data-testid="verify-progress-text">
                 正在发起受控只读 GET 探针核验双机器人权限、分支保护、实名成员与 R1 白名单（最长 60s，绝不推送或创建 MR）...
               </div>
-            ) : isStaleReport && report ? (
-              <div className="st-warn" data-testid="verify-stale-banner">
-                ! 配置已更新至 v{detail.config_version}，原核验报告（v{report.config_version}）已失效，请重新执行 Step-1 核验。
+            ) : isStaleReport ? (
+              <div className="st-warn" style={{ whiteSpace: 'normal' }} data-testid="verify-stale-banner">
+                {unsafeWrites
+                  ? '报告中的远端写入次数异常，已阻止启用。'
+                  : status === 'EXPIRED'
+                    ? '核验已超过 24 小时，请重新执行 Step-1 核验。'
+                    : '当前配置缺少有效的全仓通过记录，请重新执行 Step-1 核验。'}
               </div>
             ) : allPassed && report ? (
-              <div className="st-ok" data-testid="verify-pass-summary">
+              <div className="st-ok" style={{ whiteSpace: 'normal' }} data-testid="verify-pass-summary">
                 ✓ 全仓 {passedChecks}/{totalChecks} 项只读核验通过（0 远端写入 · 有效期 24 小时 · 耗时{' '}
                 <span className="mono tabular">{report.duration_ms}ms</span>）
               </div>
             ) : report?.overall_status === 'FAIL' ? (
-              <div className="st-danger" data-testid="verify-fail-summary">
+              <div className="st-danger" style={{ whiteSpace: 'normal' }} data-testid="verify-fail-summary">
                 ✕ {passedChecks}/{totalChecks} 通过 · {failedChecks} 项阻断（0 远端写入 · 耗时{' '}
                 <span className="mono tabular">{report.duration_ms}ms</span>）
               </div>
@@ -126,7 +124,7 @@ export function AdminProjectVerifyCard({
             )}
           </div>
 
-          {canManage && !isRevoked ? (
+          {writable ? (
             <div className="onb-verify-actions">
               {canEnable ? (
                 <button
@@ -227,7 +225,7 @@ export function AdminProjectVerifyCard({
                             <strong>修复指引</strong>
                           </div>
                           <p style={{ margin: 0, fontSize: 13 }}>{rem.guidance}</p>
-                          {canManage && rem.jumpTarget && rem.jumpLabel ? (
+                          {writable && rem.jumpTarget && rem.jumpLabel ? (
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <button
                                 type="button"

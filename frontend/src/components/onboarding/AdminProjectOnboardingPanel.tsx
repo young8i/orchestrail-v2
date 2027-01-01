@@ -5,7 +5,6 @@ import type {
   AdminProjectDetail,
   AdminProjectListResponse,
   AdminProjectSummary,
-  Step1VerifyReport,
 } from '../../api/projectOnboardingTypes';
 import type { DirtyDraftGuard, WorkspaceWriteActions } from '../../state/workspaceTypes';
 import { GuardBanner } from '../GuardBanner';
@@ -14,6 +13,7 @@ import { ViewSkeleton } from '../ViewSkeleton';
 import { AdminProjectListTable, type ProjectRowAction } from './AdminProjectListTable';
 import { AdminProjectVerifyCard } from './AdminProjectVerifyCard';
 import { isProtectedProject, toProjectReadinessSummary } from './onboardingHelpers';
+import { projectVerification, useVerificationTime } from './onboardingVerification';
 
 const AdminProjectWizardDrawer = lazy(() =>
   import('./AdminProjectWizardDrawer').then((m) => ({ default: m.AdminProjectWizardDrawer })),
@@ -45,10 +45,9 @@ export function AdminProjectOnboardingPanel({
   const [listData, setListData] = useState<AdminProjectListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<ApiError | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<AdminProjectDetail | null>(null);
+  const selectedId = selectedDetail?.project_id ?? null;
   const [detailLoading, setDetailLoading] = useState(false);
-  const [latestReport, setLatestReport] = useState<Step1VerifyReport | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [enabling, setEnabling] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -67,9 +66,7 @@ export function AdminProjectOnboardingPanel({
       setVerifyError(null);
       try {
         const detail = await apiClient.getAdminProjectDetail(projectId);
-        setSelectedId(projectId);
         setSelectedDetail(detail);
-        setLatestReport(detail.last_step1_report ?? null);
         return detail;
       } catch (err) {
         if (err instanceof ApiError) setListError(err);
@@ -97,9 +94,7 @@ export function AdminProjectOnboardingPanel({
         if (targetId && res.items.some((i) => i.project_id === targetId)) {
           await loadDetail(targetId);
         } else {
-          setSelectedId(null);
           setSelectedDetail(null);
-          setLatestReport(null);
         }
       } catch (err) {
         if (err instanceof ApiError) setListError(err);
@@ -115,6 +110,11 @@ export function AdminProjectOnboardingPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const items = (listData?.items ?? []).map((item) =>
+    item.project_id === selectedDetail?.project_id ? selectedDetail : item,
+  );
+  const now = useVerificationTime(items);
+
   if (listError?.code === 'ROLE_FORBIDDEN') {
     return (
       <GuardBanner
@@ -127,8 +127,8 @@ export function AdminProjectOnboardingPanel({
     );
   }
 
-  const items = listData?.items ?? [];
   const effectiveCanManage = canManage && (listData ? listData.can_manage : true);
+  const actionsLocked = connectionLocked || loading || detailLoading || Boolean(listError);
   const allowedOrigins = listData?.allowed_intranet_http_origins ?? [];
   const businessCount = items.filter((p) => !isProtectedProject(p)).length;
 
@@ -136,8 +136,7 @@ export function AdminProjectOnboardingPanel({
     setVerifying(true);
     setVerifyError(null);
     try {
-      const report = await writeActions.verifyAdminProject(target.project_id, {});
-      setLatestReport(report);
+      await writeActions.verifyAdminProject(target.project_id, {});
       await loadList(target.project_id);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -151,6 +150,7 @@ export function AdminProjectOnboardingPanel({
   };
 
   const handleEnableSimulation = async (target: AdminProjectDetail) => {
+    if (!projectVerification(target, effectiveCanManage, Date.now()).canEnable) return;
     setEnabling(true);
     setVerifyError(null);
     try {
@@ -246,8 +246,9 @@ export function AdminProjectOnboardingPanel({
         <AdminProjectListTable
           items={items}
           selectedId={selectedId}
+          now={now}
           effectiveCanManage={effectiveCanManage}
-          connectionLocked={connectionLocked}
+          connectionLocked={actionsLocked}
           verifying={verifying}
           enabling={enabling}
           onAction={(item, action) => void handleRowAction(item, action)}
@@ -262,11 +263,11 @@ export function AdminProjectOnboardingPanel({
           {!isProtectedProject(selectedDetail) ? (
             <AdminProjectVerifyCard
               detail={selectedDetail}
-              report={latestReport ?? selectedDetail.last_step1_report ?? null}
+              now={now}
               verifying={verifying}
               enabling={enabling}
               canManage={effectiveCanManage}
-              connectionLocked={connectionLocked}
+              connectionLocked={actionsLocked}
               verifyError={verifyError}
               onRunVerify={() => handleRunVerify(selectedDetail)}
               onEnableSimulation={() => handleEnableSimulation(selectedDetail)}

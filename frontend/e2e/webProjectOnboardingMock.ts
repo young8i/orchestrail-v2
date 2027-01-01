@@ -46,22 +46,21 @@ const MALL_CORE = {
   member_bindings: [],
 };
 
-function buildStep1Report(projectId: string, configVersion: number, pass: boolean) {
+function buildStep1Report(project: Record<string, unknown>, pass: boolean) {
+  const repos = project.repos as Array<Record<string, unknown>>;
   return {
     verify_id: `vrf-${pass ? 'pass' : 'fail'}`,
-    project_id: projectId,
-    config_version: configVersion,
+    project_id: project.project_id,
+    config_version: project.config_version,
     overall_status: pass ? 'PASS' : 'FAIL',
     onboarding_status: pass ? 'VERIFIED' : 'DRAFT',
-    verified_at: '2026-12-31T13:10:00Z',
+    verified_at: new Date().toISOString(),
     duration_ms: 940,
     remote_writes: 0,
     can_enable_simulation: pass,
-    repositories: [
-      {
-        repo_key: 'hospital_case_management',
-        project_path: 'crb/hospital_case_management',
-        target_branch: 'release/2.0',
+    repositories: repos.map(({ repo_key, project_path, target_branch }) =>
+      ({
+        repo_key, project_path, target_branch,
         status: pass ? 'PASS' : 'FAIL',
         checks: [
           { check_code: 'TRANSPORT_SECURITY', label: '传输安全与内网私网校验策略', status: 'PASS', reason_code: null, summary: 'RFC1918 私网校验通过', remediation: null },
@@ -78,14 +77,14 @@ function buildStep1Report(projectId: string, configVersion: number, pass: boolea
           { check_code: 'HUMAN_MEMBER_MAPPING', label: '实名开发者成员映射', status: 'PASS', reason_code: null, summary: '实名成员活跃', remediation: null },
           { check_code: 'R1_COMMAND_PROFILE', label: 'R1 受控命令白名单', status: 'PASS', reason_code: null, summary: 'build/unit_test 摘要匹配', remediation: null },
         ],
-      },
-    ],
+      }),
+    ),
   };
 }
 
 export async function installWebProjectOnboardingMock(
   page: Page,
-  initial: Partial<OnboardingE2EMockState> = {},
+  { failFirstVerify = true, ...initial }: Partial<OnboardingE2EMockState> & { failFirstVerify?: boolean } = {},
 ): Promise<OnboardingE2EMockState> {
   const state: OnboardingE2EMockState = {
     role: 'PLATFORM_ADMIN',
@@ -178,7 +177,7 @@ export async function installWebProjectOnboardingMock(
         available_members: canManage
           ? [{ actor_id: 'chen-dev', name: '陈医生端研发', dept: '临床系统', eligible_roles: ['DEVELOPER'] }]
           : [],
-        items: Array.from(projectsMap.values()),
+        items: Array.from(projectsMap.values(), ({ last_step1_report, repos, ...summary }) => summary),
       }));
     }
 
@@ -250,8 +249,8 @@ export async function installWebProjectOnboardingMock(
       const cur = projectsMap.get(pid);
       if (!cur) return route.fulfill(json({ error: { code: 'PROJECT_NOT_FOUND' } }, 404));
       state.verifyAttempts += 1;
-      const pass = state.verifyAttempts >= 2;
-      const report = buildStep1Report(pid, Number(cur.config_version), pass);
+      const pass = !failFirstVerify || state.verifyAttempts >= 2;
+      const report = buildStep1Report(cur, pass);
       projectsMap.set(pid, {
         ...cur,
         onboarding_status: pass ? 'VERIFIED' : 'DRAFT',

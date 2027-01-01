@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ReadOnlyApiClient } from '../api/client';
@@ -22,7 +22,7 @@ function buildReport(overall: 'PASS' | 'FAIL', configVersion = 2): Step1VerifyRe
     config_version: configVersion,
     overall_status: overall,
     onboarding_status: overall === 'PASS' ? 'VERIFIED' : 'DRAFT',
-    verified_at: '2026-12-31T13:10:00Z',
+    verified_at: new Date().toISOString(),
     duration_ms: 820,
     remote_writes: 0,
     can_enable_simulation: overall === 'PASS',
@@ -131,18 +131,28 @@ const HOSP_DETAIL: AdminProjectDetail = {
   last_step1_report: buildReport('FAIL', 2),
 };
 
-function makeMocks(canManage = true) {
-  let detailState: AdminProjectDetail = { ...HOSP_DETAIL };
+function verifiedDetail(): AdminProjectDetail {
+  const report = buildReport('PASS', 1);
+  return {
+    ...HOSP_DETAIL, onboarding_status: 'VERIFIED', last_verify_status: 'PASS',
+    last_verify_at: report.verified_at, last_step1_report: report,
+  };
+}
+
+function makeMocks(canManage = true, initial = HOSP_DETAIL, other?: AdminProjectDetail) {
+  let detailState = { ...initial };
   const apiClient = {
     getAdminProjects: vi.fn().mockImplementation(async (): Promise<AdminProjectListResponse> => ({
       can_manage: canManage,
       allowed_intranet_http_origins: canManage ? [] : undefined,
       available_nodes: [{ node_id: 'mn01-node-01', os_family: 'darwin', status: 'ONLINE' }],
       available_members: canManage ? [{ actor_id: 'chen-dev', name: '陈研发', eligible_roles: ['DEVELOPER'] }] : undefined,
-      items: [MALL_CORE, detailState],
+      items: [MALL_CORE, detailState, ...(other ? [other] : [])].map(
+        ({ repos, last_step1_report, ...summary }) => summary,
+      ),
     })),
     getAdminProjectDetail: vi.fn().mockImplementation(async (pid: string) =>
-      pid === 'mall-core' ? MALL_CORE : detailState,
+      pid === 'mall-core' ? MALL_CORE : other?.project_id === pid ? other : detailState,
     ),
   } as unknown as ReadOnlyApiClient;
 
@@ -155,7 +165,10 @@ function makeMocks(canManage = true) {
     updateAdminProject: vi.fn(),
     verifyAdminProject: vi.fn().mockImplementation(async () => {
       const passReport = buildReport('PASS', detailState.config_version);
-      detailState = { ...detailState, onboarding_status: 'VERIFIED', last_verify_status: 'PASS', last_step1_report: passReport };
+      detailState = {
+        ...detailState, onboarding_status: 'VERIFIED', last_verify_status: 'PASS',
+        last_verify_at: passReport.verified_at, last_step1_report: passReport,
+      };
       return passReport;
     }),
     rotateProjectCredentials: vi.fn().mockImplementation(async (_pid, body) => {
@@ -189,6 +202,96 @@ function makeMocks(canManage = true) {
 }
 
 describe('AdminProjectOnboardingPanel — 6 项诊断、启用 SIMULATION、轮换/撤出与非管理员只读态', () => {
+  const quick = 'quick-enable-btn-hospital-case-management';
+  const card = 'enable-simulation-btn';
+
+  function showProject(detail: AdminProjectDetail, other?: AdminProjectDetail) {
+    const mocks = makeMocks(true, detail, other);
+    render(
+      <AdminProjectOnboardingPanel
+        {...mocks} canManage connectionLocked={false} registerDirtyGuard={vi.fn()} onRefreshGlobal={vi.fn()}
+      />,
+    );
+    return mocks.writeActions;
+  }
+
+  it.each<[string, (d: AdminProjectDetail, r: Step1VerifyReport) => void]>([
+    ['branch edit clears verification', (d) => {
+      d.repos = [{ ...d.repos[0]!, target_branch: 'release' }];
+      d.onboarding_status = 'DRAFT';
+      d.last_verify_status = 'UNVERIFIED';
+      d.last_verify_at = null;
+      d.last_step1_report = null;
+    }],
+    ['server invalidated retained report', (d) => { d.last_verify_status = 'UNVERIFIED'; }],
+    ['failed recheck while still VERIFIED', (d) => { d.last_verify_status = 'FAIL'; }],
+    ['explicit stale verification version', (d) => { d.last_verify_config_version = 1; }],
+    ['missing report', (d) => { d.last_step1_report = null; }],
+    ['missing timestamp', (d) => { d.last_verify_at = null; }],
+    ['expired server timestamp', (d) => { d.last_verify_at = new Date(Date.now() - 86400001).toISOString(); }],
+    ['future timestamp', (d, r) => { d.last_verify_at = r.verified_at = new Date(Date.now() + 60000).toISOString(); }],
+    ['future report version', (_, r) => { r.config_version = 3; }],
+    ['report for another project', (_, r) => { r.project_id = 'other'; }],
+    ['mismatched branch', (_, r) => { r.repositories[0]!.target_branch = 'old'; }],
+    ['failed report', (_, r) => { r.overall_status = 'FAIL'; }],
+    ['remote write', (_, r) => { r.remote_writes = 1; }],
+    ['partial result', (_, r) => { r.can_enable_simulation = false; }],
+    ['missing repository', (d) => {
+      d.repo_count = 2;
+      d.repos = [...d.repos, { ...d.repos[0]!, repo_key: 'another' }];
+    }],
+    ['failed repository', (_, r) => { r.repositories[0]!.status = 'FAIL'; }],
+    ['skipped check', (_, r) => { r.repositories[0]!.checks[0]!.status = 'SKIPPED'; }],
+    ['missing check', (_, r) => { r.repositories[0]!.checks.pop(); }],
+    ['read-only detail', (d) => { d.read_only = true; }],
+    ['already active', (d) => { d.onboarding_status = 'ACTIVE_SIMULATION'; }],
+  ])('blocks both enable actions for %s', async (_, change) => {
+    const detail = verifiedDetail();
+    change(detail, detail.last_step1_report!);
+    const actions = showProject(detail);
+    await screen.findByTestId('admin-project-verify-card');
+    expect(screen.queryByTestId(quick)).not.toBeInTheDocument();
+    expect(screen.queryByTestId(card)).not.toBeInTheDocument();
+    expect(actions.verifyAdminProject).not.toHaveBeenCalled();
+    expect(actions.transitionAdminProjectLifecycle).not.toHaveBeenCalled();
+  });
+
+  it('keeps a disabled project eligible when the server confirms the current version', async () => {
+    showProject({ ...verifiedDetail(), onboarding_status: 'DISABLED', last_verify_config_version: 2 });
+    expect(await screen.findByTestId(card)).toBeEnabled();
+    expect(screen.getByTestId(quick)).toBeEnabled();
+  });
+
+  it('checks the detail before a quick action on an unselected PASS summary', async () => {
+    const user = userEvent.setup();
+    const target = verifiedDetail();
+    target.last_step1_report!.remote_writes = 1;
+    const actions = showProject({ ...HOSP_DETAIL, project_id: 'first' }, target);
+    await user.click(await screen.findByTestId(quick));
+    expect(await screen.findByTestId('verify-stale-banner')).toHaveTextContent('远端写入次数异常');
+    expect(screen.queryByTestId(quick)).not.toBeInTheDocument();
+    expect(screen.queryByTestId(card)).not.toBeInTheDocument();
+    expect(actions.verifyAdminProject).not.toHaveBeenCalled();
+    expect(actions.transitionAdminProjectLifecycle).not.toHaveBeenCalled();
+  });
+
+  it('expires both actions together just after the inclusive 24-hour limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const detail = verifiedDetail();
+      detail.last_verify_at = detail.last_step1_report!.verified_at = new Date(Date.now() - 86400000).toISOString();
+      await act(async () => { showProject(detail); });
+      expect(screen.getByTestId(quick)).toBeEnabled();
+      expect(screen.getByTestId(card)).toBeEnabled();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByTestId(quick)).not.toBeInTheDocument();
+      expect(screen.queryByTestId(card)).not.toBeInTheDocument();
+      expect(screen.getByTestId('verify-stale-banner')).toHaveTextContent('24 小时');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('protects mall-core, shows 6-item FAIL remediation -> PASS -> ENABLE_SIMULATION', async () => {
     const user = userEvent.setup();
     const { apiClient, writeActions } = makeMocks(true);
@@ -270,7 +373,7 @@ describe('AdminProjectOnboardingPanel — 6 项诊断、启用 SIMULATION、轮�
   });
 
   it('renders strict read-only view with ZERO write/rotate/enable/withdraw buttons for non-PLATFORM_ADMIN', async () => {
-    const { apiClient, writeActions } = makeMocks(false);
+    const { apiClient, writeActions } = makeMocks(false, verifiedDetail());
     render(
       <AdminProjectOnboardingPanel
         canManage={false}
@@ -288,6 +391,7 @@ describe('AdminProjectOnboardingPanel — 6 项诊断、启用 SIMULATION、轮�
     expect(screen.queryByTestId('rotate-project-btn-hospital-case-management')).not.toBeInTheDocument();
     expect(screen.queryByTestId('withdraw-project-btn-hospital-case-management')).not.toBeInTheDocument();
     expect(screen.queryByTestId('run-step1-verify-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId(quick)).not.toBeInTheDocument();
     expect(screen.queryByTestId('enable-simulation-btn')).not.toBeInTheDocument();
   });
 });

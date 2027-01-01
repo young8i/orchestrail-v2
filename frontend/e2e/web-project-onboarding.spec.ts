@@ -29,12 +29,15 @@ async function assertZeroSecretsInClient(page: Page, secrets: string[]) {
 }
 
 test.describe('Orchestrail V2 Wave W-2 管理中心「业务项目与仓库可视化接入」契约 E2E', () => {
-  for (const [width, height, withCA] of [[1440, 900, true], [390, 844, false]] as const) {
-    test(`${width}×${height} 新建双仓后改名保留配置，CA 已配置 = ${withCA}`, async ({ page }) => {
+  for (const [width, height, withCA, entry] of [
+    [1440, 900, true, 'enable-simulation-btn'],
+    [390, 844, false, 'quick-enable-btn-edit-lab'],
+  ] as const) {
+    test(`${width}×${height} 新建双仓后改名保留配置和核验，刷新后从 ${entry} 启用`, async ({ page }) => {
       const errors: string[] = [];
       page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
       page.on('pageerror', (e) => errors.push(String(e)));
-      await installWebProjectOnboardingMock(page);
+      const state = await installWebProjectOnboardingMock(page, { failFirstVerify: false });
       await page.setViewportSize({ width, height });
       await page.goto('/?view=admin');
       await page.locator('[data-capability-tab="projects"]').click();
@@ -84,6 +87,12 @@ test.describe('Orchestrail V2 Wave W-2 管理中心「业务项目与仓库可�
       expect(request.command_profile.steps.map((s: { repo_key: string }) => s.repo_key)).toEqual(['core-lib', 'core-lib']);
       const before = await created.json();
       expect(before.ca_bundle_configured).toBe(withCA);
+      const endpoint = '/v2/admin/projects/edit-lab';
+      const verify = page.waitForResponse((r) => r.url().endsWith(endpoint + '/verify'));
+      await field('run-step1-verify-btn').click();
+      const report = await (await verify).json();
+      expect(report).toMatchObject({ config_version: 1, overall_status: 'PASS', remote_writes: 0 });
+      await expect(field('verify-pass-summary')).toContainText('12/12');
       await field('edit-project-btn-edit-lab').click();
       await expect(field('wizard-ca-pem-input')).toHaveValue('');
       await expect(field('repo-key-input-0')).toBeDisabled();
@@ -96,15 +105,50 @@ test.describe('Orchestrail V2 Wave W-2 管理中心「业务项目与仓库可�
       await field('wizard-step-tab-2').click();
       await expect(page.locator('input[type="password"]')).toHaveCount(0);
       await field('wizard-step-tab-3').click();
-      const endpoint = '/v2/admin/projects/edit-lab';
       const save = page.waitForResponse((r) => r.url().endsWith(endpoint) && r.request().method() === 'PATCH');
-      const reload = page.waitForResponse((r) => r.url().endsWith(endpoint) && r.request().method() === 'GET');
+      const readDetail = () => page.waitForResponse((r) => r.url().endsWith(endpoint) && r.request().method() === 'GET');
+      const reload = readDetail();
       await field('wizard-submit-btn').click();
       const saved = await save;
       expect(saved.request().postDataJSON()).toEqual({ expected_config_version: 1, name: '新名称', change_reason: '改名' });
-      expect(await (await reload).json()).toEqual({ ...before, config_version: 2, name: '新名称' });
+      const renamed = {
+        ...before, config_version: 2, name: '新名称', onboarding_status: 'VERIFIED',
+        last_verify_status: 'PASS', last_verify_at: report.verified_at, last_step1_report: report,
+      };
+      expect(await (await reload).json()).toEqual(renamed);
       await expect(field('project-wizard-drawer')).toHaveCount(0);
+      const assertBothEntrances = async () => {
+        await expect(field('admin-project-verify-card')).toContainText('config_version: v2');
+        await expect(field('onboarding-row-edit-lab')).toContainText('12/12');
+        await expect(field('quick-enable-btn-edit-lab')).toBeEnabled();
+        await expect(field('verify-stale-banner')).toHaveCount(0);
+        await expect(field('verify-pass-summary')).toContainText('12/12');
+        await expect(field('admin-project-verify-card')).toContainText('核验报告 v1');
+        await expect(field('enable-simulation-btn')).toBeEnabled();
+        await assertNoHorizontalOverflow(page, 'v2');
+        const header = field('admin-project-verify-card').locator('.onb-verify-head');
+        expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth), '核验摘要不能被卡片裁切').toBe(0);
+        expect(state.verifyAttempts).toBe(1);
+      };
+      await assertBothEntrances();
       await assertZeroSecretsInClient(page, [...secrets, 'U3ludGhldGlj']);
+      const fresh = readDetail();
+      await page.reload();
+      await page.locator('[data-capability-tab="projects"]').click();
+      expect(await (await fresh).json()).toEqual(renamed);
+      await assertBothEntrances();
+      const enable = page.waitForResponse((r) => r.url().endsWith(endpoint + '/lifecycle'));
+      await field(entry).focus();
+      await expect(field(entry)).toBeFocused();
+      await page.keyboard.press('Enter');
+      const enabled = await enable;
+      expect(enabled.request().postDataJSON()).toMatchObject({ action: 'ENABLE_SIMULATION', expected_config_version: 2 });
+      expect(await enabled.json()).toMatchObject({
+        config_version: 3, onboarding_status: 'ACTIVE_SIMULATION', last_step1_report: report,
+      });
+      await expect(field('onboarding-row-edit-lab')).toContainText('SIMULATION 试点中');
+      expect(state.verifyAttempts).toBe(1);
+      expect(state.enabledIds).toEqual(['edit-lab']);
       expect(errors).toEqual([]);
     });
   }

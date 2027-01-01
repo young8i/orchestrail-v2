@@ -4,6 +4,7 @@ import {
   formatVerifyStatus,
   isProtectedProject,
 } from './onboardingHelpers';
+import { projectVerification } from './onboardingVerification';
 
 export type ProjectRowAction =
   | 'view'
@@ -17,6 +18,7 @@ export type ProjectRowAction =
 export interface AdminProjectListTableProps {
   items: AdminProjectSummary[];
   selectedId: string | null;
+  now: number;
   effectiveCanManage: boolean;
   connectionLocked: boolean;
   verifying: boolean;
@@ -27,6 +29,7 @@ export interface AdminProjectListTableProps {
 export function AdminProjectListTable({
   items,
   selectedId,
+  now,
   effectiveCanManage,
   connectionLocked,
   verifying,
@@ -49,8 +52,11 @@ export function AdminProjectListTable({
         <tbody>
           {items.map((item) => {
             const isProtected = isProtectedProject(item);
-            const statusBadge = formatOnboardingStatus(item.onboarding_status);
-            const verifyBadge = formatVerifyStatus(item.last_verify_status);
+            const { status, writable, canEnable } = projectVerification(item, effectiveCanManage, now);
+            const statusBadge = item.onboarding_status === 'VERIFIED' && status !== 'PASS'
+              ? { label: '待重新核验', badgeClass: 'badge-warn' }
+              : formatOnboardingStatus(item.onboarding_status);
+            const verifyBadge = formatVerifyStatus(status, item.repo_count * 6);
             const isSelected = selectedId === item.project_id;
             return (
               <tr
@@ -126,7 +132,7 @@ export function AdminProjectListTable({
 
                 <td className="cell-action" data-label="操作">
                   <div className="onb-row-actions">
-                    {isProtected || !effectiveCanManage ? (
+                    {!writable ? (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -137,22 +143,22 @@ export function AdminProjectListTable({
                       </button>
                     ) : (
                       <>
-                        {item.onboarding_status === 'VERIFIED' ? (
+                        {canEnable ? (
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
                             data-testid={`quick-enable-btn-${item.project_id}`}
-                            disabled={connectionLocked || enabling}
+                            disabled={connectionLocked || enabling || verifying}
                             onClick={() => onAction(item, 'enable')}
                           >
                             启用 SIMULATION
                           </button>
-                        ) : item.onboarding_status === 'DRAFT' || item.last_verify_status !== 'PASS' ? (
+                        ) : status !== 'PASS' ? (
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
                             data-testid={`quick-verify-btn-${item.project_id}`}
-                            disabled={connectionLocked || verifying || item.onboarding_status === 'REVOKED'}
+                            disabled={connectionLocked || verifying || enabling}
                             onClick={() => onAction(item, 'verify')}
                           >
                             执行只读测试
