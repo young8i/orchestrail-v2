@@ -201,14 +201,23 @@ def preflight(binding, *, allow_http=False):
         return False
 
 
-def _read_private(path, limit=65536):
+def _read_private_bytes(path, limit):
     check_private(path)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as handle:
         check_private(path, descriptor=handle.fileno())
         data = handle.read(limit + 1)
     require(0 < len(data) <= limit)
-    return data.decode().strip()
+    return data
+
+
+def _read_private(path, limit=65536):
+    return _read_private_bytes(path, limit).decode().strip()
+
+
+def read_ca_bundle(path):
+    """Preserve the installed PEM verbatim when staging a new project directory."""
+    return _read_private_bytes(Path(path), 32768).decode()
 
 
 def _load_project(folder):
@@ -365,7 +374,7 @@ def verification_changed(prior, new, old, meta):
     if any(prior.get(k) != new.get(k) for k in ("origin", "transport_policy", "policy_version",
                                               "repos", "admission")):
         return True
-    pem = _read_private(Path(prior["ca_bundle"]), 32768) if prior.get("ca_bundle") else ""
+    pem = read_ca_bundle(prior["ca_bundle"]).strip() if prior.get("ca_bundle") else ""
     return pem != (new.get("ca_bundle_pem") or "").strip()
 
 
@@ -380,7 +389,7 @@ def configure_project(row, configs, fields, submitted, rotations, now):
     policy = fields.get("transport_policy", prior.get("transport_policy", registry.HTTPS))
     pem = fields.get("ca_bundle_pem")
     if "ca_bundle_pem" not in fields and prior.get("ca_bundle"):
-        pem = _read_private(Path(prior["ca_bundle"]), 32768)
+        pem = read_ca_bundle(prior["ca_bundle"])
     confirmation = fields.get("confirm_intranet_http_risk",
                               bool(prior and not {"origin", "transport_policy"} & fields.keys()))
     validate_web_origin(origin, policy, confirmation, pem)

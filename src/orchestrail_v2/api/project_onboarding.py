@@ -2,7 +2,6 @@
 
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -265,8 +264,7 @@ class CredentialSafeTx:
             lifecycle(db, row, body, meta)
             candidate = None if row.readiness_status == "REVOKED" else configs[row.id]
             if candidate and candidate.get("ca_bundle"):
-                candidate["ca_bundle_pem"] = binding._read_private(
-                    Path(candidate["ca_bundle"]), 32768)
+                candidate["ca_bundle_pem"] = binding.read_ca_bundle(candidate["ca_bundle"])
         else:
             rotations = {r["repo_key"]: r for r in self.params.get("rotations", [])}
             candidate = binding.configure_project(row, configs, self.params, self.pairs, rotations, now)
