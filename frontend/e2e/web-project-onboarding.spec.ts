@@ -29,6 +29,86 @@ async function assertZeroSecretsInClient(page: Page, secrets: string[]) {
 }
 
 test.describe('Orchestrail V2 Wave W-2 管理中心「业务项目与仓库可视化接入」契约 E2E', () => {
+  for (const [width, height, withCA] of [[1440, 900, true], [390, 844, false]] as const) {
+    test(`${width}×${height} 新建双仓后改名保留配置，CA 已配置 = ${withCA}`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await installWebProjectOnboardingMock(page);
+      await page.setViewportSize({ width, height });
+      await page.goto('/?view=admin');
+      await page.locator('[data-capability-tab="projects"]').click();
+      const field = (id: string) => page.getByTestId(id);
+      await field('open-create-project-wizard-btn').click();
+      await field('wizard-project-id-input').fill('edit-lab');
+      await field('wizard-project-name-input').fill('合成项目');
+      await field('wizard-origin-input').fill('https://lab.example.invalid');
+      const pem = '-----BEGIN CERTIFICATE-----\nU3ludGhldGlj\n-----END CERTIFICATE-----';
+      if (withCA) {
+        await page.getByText(/粘贴企业 CA/).click();
+        await field('wizard-ca-pem-input').fill(pem);
+      }
+      await field('wizard-add-repo-btn').click();
+      await field('wizard-remove-repo-btn-1').click();
+      await field('wizard-add-repo-btn').click();
+      for (const [i, key] of ['core-lib', 'support'].entries()) {
+        await field(`repo-key-input-${i}`).fill(key);
+        await field(`repo-path-input-${i}`).fill(`lab/${key}`);
+        await field(`repo-gitlab-id-input-${i}`).fill(String(80 + i));
+      }
+      await field('repo-role-select-1').selectOption('INTEGRATION_ONLY');
+      await field('wizard-next-btn').click();
+      const secrets = [E2E_DELIVERY_TOKEN, E2E_OBSERVER_TOKEN, E2E_ROTATE_DEL, E2E_ROTATE_OBS];
+      for (const i of [0, 1]) {
+        await field(`bot-user-id-input-${i}`).fill(String(110 + i));
+        await field(`delivery-token-id-input-${i}`).fill(String(210 + i));
+        await field(`observer-bot-id-input-${i}`).fill(String(310 + i));
+        await field(`observer-token-id-input-${i}`).fill(String(410 + i));
+        await field(`delivery-token-input-${i}`).fill(secrets[2 * i]!);
+        await field(`observer-token-input-${i}`).fill(secrets[2 * i + 1]!);
+      }
+      await field('member-gitlab-id-input-0').fill('77');
+      await field('wizard-next-btn').click();
+      await field('step-rf-sha-0-0').fill('a'.repeat(64));
+      await field('step-rf-sha-1-0').fill('a'.repeat(64));
+      await expect(field('step-rf-sha-2-0')).toHaveCount(0);
+      const create = page.waitForResponse((r) => r.url().endsWith('/v2/admin/projects') && r.request().method() === 'POST');
+      await field('wizard-submit-btn').click();
+      const created = await create;
+      expect(created.status()).toBe(201);
+      const request = created.request().postDataJSON();
+      expect(request.ca_bundle_pem === (withCA ? pem : null)).toBe(true);
+      expect(request.repos.length).toBe(2);
+      expect(request.repos.every((r: { delivery_token: string; observer_token: string }, i: number) =>
+        r.delivery_token === secrets[2 * i] && r.observer_token === secrets[2 * i + 1])).toBe(true);
+      expect(request.command_profile.steps.map((s: { repo_key: string }) => s.repo_key)).toEqual(['core-lib', 'core-lib']);
+      const before = await created.json();
+      expect(before.ca_bundle_configured).toBe(withCA);
+      await field('edit-project-btn-edit-lab').click();
+      await expect(field('wizard-ca-pem-input')).toHaveValue('');
+      await expect(field('repo-key-input-0')).toBeDisabled();
+      await expect(field('repo-key-input-1')).toBeDisabled();
+      await expect(field('wizard-add-repo-btn')).toHaveCount(0);
+      await expect(field('wizard-remove-repo-btn-0')).toHaveCount(0);
+      await assertNoHorizontalOverflow(page, 'edit');
+      await field('wizard-project-name-input').fill('新名称');
+      await field('wizard-change-reason-input').fill('改名');
+      await field('wizard-step-tab-2').click();
+      await expect(page.locator('input[type="password"]')).toHaveCount(0);
+      await field('wizard-step-tab-3').click();
+      const endpoint = '/v2/admin/projects/edit-lab';
+      const save = page.waitForResponse((r) => r.url().endsWith(endpoint) && r.request().method() === 'PATCH');
+      const reload = page.waitForResponse((r) => r.url().endsWith(endpoint) && r.request().method() === 'GET');
+      await field('wizard-submit-btn').click();
+      const saved = await save;
+      expect(saved.request().postDataJSON()).toEqual({ expected_config_version: 1, name: '新名称', change_reason: '改名' });
+      expect(await (await reload).json()).toEqual({ ...before, config_version: 2, name: '新名称' });
+      await expect(field('project-wizard-drawer')).toHaveCount(0);
+      await assertZeroSecretsInClient(page, [...secrets, 'U3ludGhldGlj']);
+      expect(errors).toEqual([]);
+    });
+  }
+
   test('PLATFORM_ADMIN 全流程：三步懒加载向导、O2=B 私网、O4 拉取、Step-1 诊断、启用 SIMULATION、轮换、双视口零溢出与键盘 A11y', async ({
     page,
   }) => {

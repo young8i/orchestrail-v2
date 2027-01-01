@@ -14,6 +14,7 @@ import type {
   UpdateAdminProjectRequest,
 } from '../../api/projectOnboardingTypes';
 import type { CommandSlot } from '../../api/genericRepoTypes';
+import { assertProjectEdit, newRepoDraft, requiredSteps, sameValue } from './onboardingEdits';
 import type {
   GitTransportPolicy,
   PreviewMode,
@@ -45,6 +46,7 @@ export interface WizardRepoDraft {
   target_branch: string;
   node_selector: string;
   repo_role: RepoRole;
+  baseline?: string | null;
   bot_user_id: string;
   delivery_token_id: string;
   observer_bot_id: string;
@@ -85,17 +87,19 @@ export interface WizardDraftState {
   origin: string;
   confirm_intranet_http_risk: boolean;
   ca_bundle_pem: string;
+  ca_bundle_configured?: boolean;
   preview_mode: PreviewMode;
   profile_version: string;
   change_reason: string;
   repos: WizardRepoDraft[];
+  removedRepoKeys: string[];
   member_bindings: WizardMemberDraft[];
   steps: WizardCommandStepDraft[];
 }
 
 export function parsePositiveInt(raw: string): number | null {
   const s = raw.trim();
-  if (!/^[1-9]\d{0,9}$/.test(s)) return null;
+  if (!/^[1-9]\d*$/.test(s)) return null;
   const n = Number(s);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
@@ -153,14 +157,8 @@ export function createEmptyWizardDraft(
     preview_mode: 'HEADLESS_CHECKS_ONLY',
     profile_version: 'cmd-v1',
     change_reason: '管理台可视化接入业务项目（默认 SIMULATION 试点）',
-    repos: [
-      {
-        repo_key: defaultRepoKey, display_name: '', project_path: '', gitlab_project_id: '',
-        target_branch: 'main', node_selector: defaultNode, repo_role: 'MODIFIABLE',
-        bot_user_id: '', delivery_token_id: '', observer_bot_id: '', observer_token_id: '',
-        delivery_token: '', observer_token: '',
-      },
-    ],
+    removedRepoKeys: [],
+    repos: [newRepoDraft(defaultRepoKey, defaultNode)],
     member_bindings: firstDev
       ? [
           {
@@ -169,10 +167,7 @@ export function createEmptyWizardDraft(
           },
         ]
       : [],
-    steps: [
-      { repo_key: defaultRepoKey, slot: 'build', tool: 'mvn', args: ['-B', '-DskipTests', 'compile'], cwd: '.', timeout_seconds: '300', reviewed_files: [{ path: 'pom.xml', sha256: '' }] },
-      { repo_key: defaultRepoKey, slot: 'unit_test', tool: 'mvn', args: ['-B', 'test'], cwd: '.', timeout_seconds: '300', reviewed_files: [{ path: 'pom.xml', sha256: '' }] },
-    ],
+    steps: requiredSteps(defaultRepoKey),
   };
 }
 
@@ -183,7 +178,7 @@ export function createDraftFromDetail(detail: AdminProjectDetail): WizardDraftSt
     tool: s.argv[0] ?? 'mvn',
     args: s.argv.slice(1),
     cwd: s.cwd || '.',
-    timeout_seconds: String(s.timeout_seconds ?? COMMAND_SLOT_LIMITS[s.slot] ?? 300),
+    timeout_seconds: String(s.timeout_seconds ?? ''),
     reviewed_files: Object.entries(s.reviewed_files ?? {}).map(([path, sha256]) => ({ path, sha256 })),
   }));
   return {
@@ -194,15 +189,17 @@ export function createDraftFromDetail(detail: AdminProjectDetail): WizardDraftSt
     origin: detail.origin ?? detail.remote_origin_redacted ?? '',
     confirm_intranet_http_risk: detail.transport_policy === 'CONTROLLED_INTRANET_HTTP',
     ca_bundle_pem: '',
+    ca_bundle_configured: detail.ca_bundle_configured,
     preview_mode: detail.preview_mode,
     profile_version: detail.command_profile?.profile_version ?? 'cmd-v1',
     change_reason: '',
+    removedRepoKeys: [],
     repos: detail.repos.map((r) => ({
-      repo_key: r.repo_key, display_name: r.display_name ?? '', project_path: r.project_path,
-      gitlab_project_id: String(r.gitlab_project_id), target_branch: r.target_branch,
-      node_selector: r.node_selector, repo_role: r.repo_role,
-      bot_user_id: String(r.bot_user_id), delivery_token_id: String(r.delivery_token_id),
-      observer_bot_id: String(r.observer_bot_id), observer_token_id: String(r.observer_token_id),
+      repo_key: r.repo_key, display_name: r.display_name ?? '', project_path: r.project_path ?? '',
+      gitlab_project_id: String(r.gitlab_project_id ?? ''), target_branch: r.target_branch,
+      node_selector: r.node_selector, repo_role: r.repo_role, baseline: r.baseline,
+      bot_user_id: String(r.bot_user_id ?? ''), delivery_token_id: String(r.delivery_token_id ?? ''),
+      observer_bot_id: String(r.observer_bot_id ?? ''), observer_token_id: String(r.observer_token_id ?? ''),
       delivery_token: '', observer_token: '',
       delivery_configured: r.bot_binding_state?.delivery_configured,
       observer_configured: r.bot_binding_state?.observer_configured,
@@ -222,7 +219,7 @@ export function createDraftFromDetail(detail: AdminProjectDetail): WizardDraftSt
 }
 
 export function wipeDraftTokens(draft: WizardDraftState): WizardDraftState {
-  return { ...draft, repos: draft.repos.map((r) => ({ ...r, delivery_token: '', observer_token: '' })) };
+  return { ...draft, ca_bundle_pem: '', repos: draft.repos.map((r) => ({ ...r, delivery_token: '', observer_token: '' })) };
 }
 
 function buildSharedPayload(draft: WizardDraftState) {
@@ -232,10 +229,6 @@ function buildSharedPayload(draft: WizardDraftState) {
     transport_policy: draft.transport_policy,
     origin: draft.origin.trim(),
     confirm_intranet_http_risk: draft.confirm_intranet_http_risk,
-    ca_bundle_pem:
-      draft.transport_policy === 'HTTPS_STRICT' && draft.ca_bundle_pem.trim()
-        ? draft.ca_bundle_pem.trim()
-        : null,
     preview_mode: draft.preview_mode,
     admission_flags: {
       read_allowed: true,
@@ -255,10 +248,11 @@ function buildSharedPayload(draft: WizardDraftState) {
         repo_key: s.repo_key.trim(),
         slot: s.slot,
         argv: [s.tool, ...s.args],
-        cwd: s.cwd.trim() || '.',
-        timeout_seconds: parsePositiveInt(s.timeout_seconds) ?? 300,
+        cwd: s.cwd || '.',
+        timeout_seconds: parsePositiveInt(s.timeout_seconds),
+        required: true as const,
         reviewed_files: Object.fromEntries(
-          s.reviewed_files.map((rf) => [rf.path.trim(), rf.sha256.trim().toLowerCase()]),
+          s.reviewed_files.map((rf) => [rf.path, rf.sha256.trim().toLowerCase()]),
         ),
       })),
     },
@@ -266,19 +260,26 @@ function buildSharedPayload(draft: WizardDraftState) {
   };
 }
 
+function repoSettings(repo: WizardRepoDraft) {
+  return {
+    repo_key: repo.repo_key.trim(),
+    display_name: repo.display_name || repo.repo_key.trim(),
+    project_path: repo.project_path.trim(),
+    gitlab_project_id: parsePositiveInt(repo.gitlab_project_id)!,
+    target_branch: repo.target_branch.trim(),
+    node_selector: repo.node_selector.trim(),
+    repo_role: repo.repo_role,
+    baseline: repo.baseline ?? null,
+  };
+}
+
 export function buildCreateProjectPayload(draft: WizardDraftState): CreateAdminProjectRequest {
   return {
     project_id: draft.project_id.trim(),
     ...buildSharedPayload(draft),
+    ca_bundle_pem: draft.transport_policy === 'HTTPS_STRICT' ? draft.ca_bundle_pem.trim() || null : null,
     repos: draft.repos.map((r) => ({
-      repo_key: r.repo_key.trim(),
-      display_name: r.display_name.trim() || r.repo_key.trim(),
-      project_path: r.project_path.trim(),
-      gitlab_project_id: parsePositiveInt(r.gitlab_project_id)!,
-      target_branch: r.target_branch.trim(),
-      node_selector: r.node_selector.trim(),
-      repo_role: r.repo_role,
-      baseline: null,
+      ...repoSettings({ ...r, display_name: r.display_name.trim() }),
       bot_user_id: parsePositiveInt(r.bot_user_id)!,
       delivery_token_id: parsePositiveInt(r.delivery_token_id)!,
       observer_bot_id: parsePositiveInt(r.observer_bot_id)!,
@@ -291,22 +292,38 @@ export function buildCreateProjectPayload(draft: WizardDraftState): CreateAdminP
 
 export function buildUpdateProjectPayload(
   draft: WizardDraftState,
-  expectedConfigVersion: number,
+  detail: AdminProjectDetail,
 ): UpdateAdminProjectRequest {
-  return {
-    expected_config_version: expectedConfigVersion,
-    ...buildSharedPayload(draft),
-    repos: draft.repos.map((r) => ({
-      repo_key: r.repo_key.trim(),
-      display_name: r.display_name.trim() || r.repo_key.trim(),
-      project_path: r.project_path.trim(),
-      gitlab_project_id: parsePositiveInt(r.gitlab_project_id)!,
-      target_branch: r.target_branch.trim(),
-      node_selector: r.node_selector.trim(),
-      repo_role: r.repo_role,
-      baseline: null,
-    })),
+  assertProjectEdit(draft, detail);
+  const original = createDraftFromDetail(detail);
+  const values = buildSharedPayload(draft);
+  const patch: UpdateAdminProjectRequest = {
+    expected_config_version: detail.config_version,
+    change_reason: values.change_reason,
   };
+  // PATCH uses field presence. Only a newly supplied certificate may replace the private bundle.
+  if (draft.ca_bundle_pem.trim()) patch.ca_bundle_pem = draft.ca_bundle_pem.trim();
+  if (draft.name !== original.name) patch.name = values.name;
+  if (draft.policy_version !== original.policy_version) patch.policy_version = values.policy_version;
+  if (draft.transport_policy !== original.transport_policy || draft.origin !== original.origin) {
+    patch.transport_policy = values.transport_policy;
+    patch.origin = values.origin;
+    patch.confirm_intranet_http_risk = values.confirm_intranet_http_risk;
+  }
+  if (draft.preview_mode !== original.preview_mode) {
+    patch.preview_mode = draft.preview_mode;
+    if (draft.preview_mode === 'MANAGED_PREVIEW' && !detail.admission_flags?.preview) {
+      patch.admission_flags = { ...values.admission_flags, ...detail.admission_flags, preview: true };
+    }
+  }
+  if (!sameValue(draft.member_bindings, original.member_bindings)) patch.member_bindings = values.member_bindings;
+  if (draft.profile_version !== original.profile_version || !sameValue(draft.steps, original.steps)) {
+    patch.command_profile = values.command_profile;
+  }
+  // Nested lists replace the entire collection, including metadata that has no editor.
+  const repos = draft.repos.map(repoSettings);
+  if (!sameValue(repos, original.repos.map(repoSettings))) patch.repos = repos;
+  return patch;
 }
 
 export function getCheckRemediationAction(check: Step1CheckItem): {
@@ -360,7 +377,7 @@ export function toProjectReadinessSummary(detail: AdminProjectDetail): ProjectRe
           preview_mode: detail.preview_mode,
           steps: detail.command_profile.steps.map((s) => ({
             repo_key: s.repo_key, slot: s.slot, display_command: s.argv.join(' '),
-            timeout_seconds: s.timeout_seconds, required: s.slot === 'build' || s.slot === 'unit_test',
+            timeout_seconds: s.timeout_seconds ?? COMMAND_SLOT_LIMITS[s.slot]!, required: s.required ?? true,
           })),
         }
       : null,

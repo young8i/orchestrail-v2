@@ -73,17 +73,17 @@ export interface AdminBotBindingState {
 export interface AdminRepoConfigView {
   repo_key: string;
   display_name?: string;
-  project_path: string;
-  gitlab_project_id: number;
+  project_path: string | null;
+  gitlab_project_id: number | null;
   target_branch: string;
   node_selector: string;
   repo_role: RepoRole;
   workspace_kind?: WorkspaceKind;
   baseline?: string | null;
-  bot_user_id: number;
-  delivery_token_id: number;
-  observer_bot_id: number;
-  observer_token_id: number;
+  bot_user_id: number | null;
+  delivery_token_id: number | null;
+  observer_bot_id: number | null;
+  observer_token_id: number | null;
   bot_binding_state: AdminBotBindingState;
 }
 
@@ -144,7 +144,8 @@ export interface AdminCommandStepInput {
   slot: CommandSlot;
   argv: string[];
   cwd: string;
-  timeout_seconds: number;
+  timeout_seconds: number | null;
+  required?: true;
   reviewed_files: Record<string, string>;
 }
 
@@ -234,6 +235,7 @@ export interface AdminProjectDetail extends AdminProjectSummary {
   last_step1_report?: Step1VerifyReport | null;
   last_verify_config_version?: number | null;
   readonly?: boolean;
+  read_only?: boolean;
   operation_id?: string | null;
 }
 

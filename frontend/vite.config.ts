@@ -25,6 +25,8 @@ function resolveManualChunk(id: string): string | undefined {
     normalized.includes('/src/components/DeliveryLedger.') ||
     normalized.includes('/src/components/CountdownClock.') ||
     normalized.includes('/src/components/BrowserRunnerStatusStrip.') ||
+    // The app shell also renders this dialog. Keep the onboarding wizard out of its static imports.
+    normalized.includes('/src/components/UnsavedLeaveDialog.') ||
     normalized.includes('/src/components/ProjectReposSummaryCard.')
   ) {
     return 'shared-widgets';

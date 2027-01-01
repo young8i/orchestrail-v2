@@ -191,14 +191,15 @@ export async function installWebProjectOnboardingMock(
         project_id: pid, name: body.name, source_kind: 'WEB_MANAGED', managed_via_web: true, deletable: true,
         onboarding_status: 'DRAFT', readiness_status: 'PENDING_VERIFY', config_version: 1,
         policy_version: body.policy_version, repo_topology: repos.length === 1 ? 'SINGLE_REPO' : 'MULTI_REPO',
-        repo_count: repos.length, remote_origin_redacted: body.origin, origin: body.origin,
+        repo_count: repos.length, remote_origin_redacted: body.origin, read_only: false,
+        ca_bundle_configured: !!body.ca_bundle_pem, admission_flags: body.admission_flags,
         transport_policy: body.transport_policy, preview_mode: body.preview_mode,
         default_delivery_mode: 'SIMULATION', real_delivery_allowed: false, bots_configured: true,
         last_verify_status: 'UNVERIFIED', last_verify_at: null,
         repos: repos.map((r) => ({
           repo_key: r.repo_key, display_name: r.display_name, project_path: r.project_path,
           gitlab_project_id: r.gitlab_project_id, target_branch: r.target_branch,
-          node_selector: r.node_selector, repo_role: r.repo_role, workspace_kind: 'REAL_GIT',
+          node_selector: r.node_selector, repo_role: r.repo_role, workspace_kind: 'REAL_GIT', baseline: r.baseline,
           bot_user_id: r.bot_user_id, delivery_token_id: r.delivery_token_id,
           observer_bot_id: r.observer_bot_id, observer_token_id: r.observer_token_id,
           bot_binding_state: { delivery_configured: true, observer_configured: true },
@@ -225,6 +226,22 @@ export async function installWebProjectOnboardingMock(
     if (detailMatch && method === 'GET') {
       const item = projectsMap.get(decodeURIComponent(detailMatch[1]!));
       return item ? route.fulfill(json(item)) : route.fulfill(json({ error: { code: 'PROJECT_NOT_FOUND' } }, 404));
+    }
+    if (detailMatch && method === 'PATCH') {
+      const pid = decodeURIComponent(detailMatch[1]!);
+      const cur = projectsMap.get(pid);
+      if (!cur) return route.fulfill(json({ error: { code: 'PROJECT_NOT_FOUND' } }, 404));
+      const patch = req.postDataJSON();
+      if (patch.expected_config_version !== cur.config_version) {
+        return route.fulfill(json({ error: { code: 'STALE_PROJECT_CONFIG_VERSION' } }, 409));
+      }
+      // Name-edit fixture. Mirror field presence without storing or echoing the supplied PEM.
+      const updated = {
+        ...cur, config_version: Number(cur.config_version) + 1, name: patch.name ?? cur.name,
+        ca_bundle_configured: 'ca_bundle_pem' in patch ? !!patch.ca_bundle_pem : cur.ca_bundle_configured,
+      };
+      projectsMap.set(pid, updated);
+      return route.fulfill(json(updated));
     }
 
     const verifyMatch = /^\/v2\/admin\/projects\/([^/]+)\/verify$/.exec(path);

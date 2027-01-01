@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { AdminAvailableNode } from '../../api/projectOnboardingTypes';
 import type { GitTransportPolicy, RepoRole } from '../../api/types';
 import type { WizardDraftState, WizardRepoDraft } from './onboardingHelpers';
+import { canRemoveRepo, newRepoDraft, removeRepoDraft, requiredSteps } from './onboardingEdits';
 import { validateOriginInput, validateProjectId } from './onboardingValidators';
 
 export interface AdminProjectRepoStepProps {
@@ -18,6 +20,8 @@ export function AdminProjectRepoStep({
   availableNodes,
   onChange,
 }: AdminProjectRepoStepProps) {
+  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+  const editing = mode === 'edit';
   const idErr = mode === 'create' && draft.project_id ? validateProjectId(draft.project_id) : null;
   const originErr = draft.origin
     ? validateOriginInput(
@@ -30,6 +34,7 @@ export function AdminProjectRepoStep({
     : null;
 
   const setPolicy = (policy: GitTransportPolicy) => {
+    if (draft.ca_bundle_configured && policy === 'CONTROLLED_INTRANET_HTTP') return;
     onChange((prev) => ({
       ...prev,
       transport_policy: policy,
@@ -39,9 +44,13 @@ export function AdminProjectRepoStep({
   };
 
   const updateRepo = (idx: number, patch: Partial<WizardRepoDraft>) => {
+    if (editing && patch.repo_key !== undefined) return;
     onChange((prev) => {
       const oldKey = prev.repos[idx]?.repo_key;
       const nextRepos = prev.repos.map((r, i) => (i === idx ? { ...r, ...patch } : r));
+      if (patch.repo_role === 'MODIFIABLE' && oldKey && !prev.steps.some((s) => s.repo_key === oldKey)) {
+        return { ...prev, repos: nextRepos, steps: [...prev.steps, ...requiredSteps(oldKey)] };
+      }
       if (patch.repo_key === undefined || oldKey === undefined || patch.repo_key === oldKey) {
         return { ...prev, repos: nextRepos };
       }
@@ -63,48 +72,24 @@ export function AdminProjectRepoStep({
   };
 
   const addRepo = () => {
+    if (editing) return;
     onChange((prev) => {
       if (prev.repos.length >= 16) return prev;
-      const nextKey = `repo_${prev.repos.length + 1}`;
+      let suffix = prev.repos.length + 1;
+      while (prev.repos.some((r) => r.repo_key.toLowerCase() === `repo_${suffix}`)) suffix++;
+      const nextKey = `repo_${suffix}`;
       const defaultNode = availableNodes[0]?.node_id ?? 'mn01-node-01';
       return {
         ...prev,
-        repos: [
-          ...prev.repos,
-          {
-            repo_key: nextKey, display_name: '', project_path: '', gitlab_project_id: '',
-            target_branch: 'main', node_selector: defaultNode, repo_role: 'MODIFIABLE',
-            bot_user_id: '', delivery_token_id: '', observer_bot_id: '', observer_token_id: '',
-            delivery_token: '', observer_token: '',
-          },
-        ],
-        steps: [
-          ...prev.steps,
-          { repo_key: nextKey, slot: 'build', tool: 'mvn', args: ['-B', '-DskipTests', 'compile'], cwd: '.', timeout_seconds: '300', reviewed_files: [{ path: 'pom.xml', sha256: '' }] },
-          { repo_key: nextKey, slot: 'unit_test', tool: 'mvn', args: ['-B', 'test'], cwd: '.', timeout_seconds: '300', reviewed_files: [{ path: 'pom.xml', sha256: '' }] },
-        ],
+        repos: [...prev.repos, newRepoDraft(nextKey, defaultNode)],
+        steps: [...prev.steps, ...requiredSteps(nextKey)],
       };
     });
   };
 
   const removeRepo = (idx: number) => {
-    onChange((prev) => {
-      if (prev.repos.length <= 1) return prev;
-      const targetKey = prev.repos[idx]?.repo_key;
-      return {
-        ...prev,
-        repos: prev.repos.filter((_, i) => i !== idx),
-        steps: prev.steps.filter((s) => s.repo_key !== targetKey),
-        member_bindings: prev.member_bindings.map((m) => ({
-          ...m,
-          rights: {
-            write_repos: m.rights.write_repos.filter((k) => k !== targetKey),
-            deliver_repos: m.rights.deliver_repos.filter((k) => k !== targetKey),
-            accept_repos: m.rights.accept_repos.filter((k) => k !== targetKey),
-          },
-        })),
-      };
-    });
+    setPendingRemoval(null);
+    onChange((prev) => removeRepoDraft(prev, idx, editing, pendingRemoval));
   };
 
   return (
@@ -189,6 +174,7 @@ export function AdminProjectRepoStep({
               type="radio"
               name="transport-policy"
               data-testid="policy-intranet-http-radio"
+              disabled={draft.ca_bundle_configured}
               checked={draft.transport_policy === 'CONTROLLED_INTRANET_HTTP'}
               onChange={() => setPolicy('CONTROLLED_INTRANET_HTTP')}
             />
@@ -257,9 +243,17 @@ export function AdminProjectRepoStep({
           </label>
         ) : (
           <details className="onb-details">
-            <summary>可选：粘贴企业自签 CA 公共证书链（PEM，≤ 32 KiB，严禁私钥）</summary>
+            <summary>
+              {draft.ca_bundle_configured
+                ? '已配置企业 CA。留空保留原证书，粘贴新证书可替换。保留 CA 时须使用 HTTPS。'
+                : '粘贴企业 CA 公共证书链（可选）'}
+              （PEM，≤ 32 KiB，严禁私钥）
+            </summary>
             <textarea
               className="textarea mono"
+              aria-label="企业 CA 公共证书链"
+              autoComplete="off"
+              spellCheck={false}
               rows={3}
               data-testid="wizard-ca-pem-input"
               placeholder="-----BEGIN CERTIFICATE-----"
@@ -273,15 +267,12 @@ export function AdminProjectRepoStep({
       <div className="onb-card stack-12">
         <div className="section-bar" style={{ marginBottom: 0 }}>
           <h3 className="subsection-title">3. 仓库清单（{draft.repos.length} 个 · 支持 1..16 仓）</h3>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            data-testid="wizard-add-repo-btn"
-            disabled={draft.repos.length >= 16}
-            onClick={addRepo}
-          >
-            + 添加仓库
-          </button>
+          {editing ? <span className="onb-hint">仓库键已绑定托管凭据，不能改键或新增仓库。</span> : (
+            <button type="button" className="btn btn-secondary btn-sm" data-testid="wizard-add-repo-btn"
+              disabled={draft.repos.length >= 16} onClick={addRepo}>
+              + 添加仓库
+            </button>
+          )}
         </div>
 
         <div className="stack-12">
@@ -289,22 +280,31 @@ export function AdminProjectRepoStep({
             <div key={idx} className="onb-subcard stack-10" data-testid={`wizard-repo-row-${idx}`}>
               <div className="section-bar" style={{ marginBottom: 0 }}>
                 <strong className="mono">仓库 #{idx + 1} · {repo.repo_key || '未命名'}</strong>
-                {draft.repos.length > 1 ? (
+                {canRemoveRepo(draft, idx, editing) ? (
                   <button
                     type="button"
                     className="btn btn-danger-outline btn-sm"
                     data-testid={`wizard-remove-repo-btn-${idx}`}
-                    onClick={() => removeRepo(idx)}
+                    onClick={() => editing ? setPendingRemoval(repo.repo_key) : removeRepo(idx)}
                   >
                     移除仓库
                   </button>
                 ) : null}
               </div>
+              {editing && pendingRemoval === repo.repo_key ? (
+                <div className="ai-recovery-card is-warn stack-8" role="alert">
+                  <strong>保存后将删除 {repo.repo_key} 的托管凭据、成员权限和命令配置，无法在编辑页重新添加。</strong>
+                  <div className="ai-recovery-actions">
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPendingRemoval(null)}>取消</button>
+                    <button type="button" className="btn btn-danger-outline btn-sm" onClick={() => removeRepo(idx)}>确认移除 {repo.repo_key}</button>
+                  </div>
+                </div>
+              ) : null}
 
               <div className="onb-grid-2">
                 <label className="field">
                   <span className="field-label">仓库键（repo_key）*</span>
-                  <input type="text" className="input mono" data-testid={`repo-key-input-${idx}`} placeholder="hospital_case_management" value={repo.repo_key} onChange={(e) => updateRepo(idx, { repo_key: e.target.value })} />
+                  <input type="text" className="input mono" data-testid={`repo-key-input-${idx}`} disabled={editing} placeholder="hospital_case_management" value={repo.repo_key} onChange={(e) => updateRepo(idx, { repo_key: e.target.value })} />
                 </label>
                 <label className="field">
                   <span className="field-label">中文显示名</span>
@@ -328,6 +328,9 @@ export function AdminProjectRepoStep({
                     <option value="MODIFIABLE">可修改（MODIFIABLE）</option>
                     <option value="INTEGRATION_ONLY">仅联调只读（INTEGRATION_ONLY）</option>
                   </select>
+                  {repo.repo_role === 'INTEGRATION_ONLY' ? (
+                    <span className="onb-hint">保存时不保留此仓的写入、交付、验收权限及命令。</span>
+                  ) : null}
                 </label>
                 <label className="field">
                   <span className="field-label">执行节点（node_selector）*</span>

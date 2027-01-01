@@ -23,6 +23,7 @@ import {
   type WizardDraftState,
 } from './onboardingHelpers';
 import { validateStep1, validateStep2, validateStep3 } from './onboardingValidators';
+import { forSubmission, ProjectEditError, rebaseProjectDraft } from './onboardingEdits';
 
 export interface AdminProjectWizardDrawerProps {
   open: boolean;
@@ -80,7 +81,8 @@ export function AdminProjectWizardDrawer({
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
-  const [expectedVersion, setExpectedVersion] = useState<number>(editingDetail?.config_version ?? 1);
+  const [editBase, setEditBase] = useState(editingDetail);
+  const [reloading, setReloading] = useState(false);
   const [staleReloadNotice, setStaleReloadNotice] = useState<string | null>(null);
 
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -109,7 +111,7 @@ export function AdminProjectWizardDrawer({
     if (!open) return;
     setStep(initialStep);
     setDraft(mode === 'edit' && editingDetail ? createDraftFromDetail(editingDetail) : createEmptyWizardDraft(availableNodes, availableMembers));
-    setExpectedVersion(editingDetail?.config_version ?? 1);
+    setEditBase(editingDetail);
     setDirty(false); setConfirmCloseOpen(false); setValidationErrors([]); setSubmitError(null); setStaleReloadNotice(null);
   }, [open, mode, initialStep, editingDetail?.project_id]);
 
@@ -166,10 +168,11 @@ export function AdminProjectWizardDrawer({
   };
 
   const handleSubmit = async () => {
+    const candidate = forSubmission(draft);
     const allErrs = [
-      ...validateStep1(draft, allowedIntranetOrigins),
-      ...validateStep2(draft, mode),
-      ...validateStep3(draft),
+      ...validateStep1(candidate, allowedIntranetOrigins),
+      ...validateStep2(candidate, mode),
+      ...validateStep3(candidate),
     ];
     if (!draft.change_reason.trim()) allErrs.push('请填写本次变更审计原因。');
     if (allErrs.length > 0) {
@@ -178,11 +181,12 @@ export function AdminProjectWizardDrawer({
     }
     setValidationErrors([]);
     setSubmitError(null);
+    setStaleReloadNotice(null);
     try {
-      const saved =
-        mode === 'create'
-          ? await onCreate(buildCreateProjectPayload(draft))
-          : await onUpdate(draft.project_id.trim(), buildUpdateProjectPayload(draft, expectedVersion));
+      let saved: AdminProjectDetail;
+      if (mode === 'create') saved = await onCreate(buildCreateProjectPayload(candidate));
+      else if (editBase) saved = await onUpdate(editBase.project_id, buildUpdateProjectPayload(candidate, editBase));
+      else throw new ProjectEditError('未加载项目详情，无法保存。');
       setDraft((prev) => wipeDraftTokens(prev));
       setDirty(false);
       registerDirtyGuard(null);
@@ -192,20 +196,27 @@ export function AdminProjectWizardDrawer({
         setSubmitError(err);
         if (err.isUnauthorized) setDraft((prev) => wipeDraftTokens(prev));
       } else {
-        setValidationErrors(['提交失败，请检查网络连接后重试。']);
+        setValidationErrors([err instanceof ProjectEditError ? err.message : '提交失败，请检查网络连接后重试。']);
       }
     }
   };
 
   const handleReloadLatestOnConflict = async () => {
-    if (!editingDetail) return;
-    const latest = await onReloadDetail(editingDetail.project_id);
-    if (latest) {
-      setExpectedVersion(latest.config_version);
+    if (!editBase || reloading) return;
+    setReloading(true);
+    try {
+      const latest = await onReloadDetail(editBase.project_id);
+      if (!latest) throw new ProjectEditError('无法加载最新配置，请重试。');
+      setDraft(rebaseProjectDraft(createDraftFromDetail(editBase), draft, createDraftFromDetail(latest)));
+      setEditBase(latest);
       setSubmitError(null);
-      setStaleReloadNotice(
-        `已加载服务端最新版本号 v${latest.config_version}（名称：${latest.name}，状态：${latest.onboarding_status}）。您的表单草稿已保留，核对后可重新提交。`,
-      );
+      setValidationErrors([]);
+      const caNotice = draft.ca_bundle_pem.trim() ? '重新提交会替换服务端 CA。' : '';
+      setStaleReloadNotice(`已加载服务端最新配置 v${latest.config_version}，保留了您的修改。${caNotice}请核对后重新提交。`);
+    } catch (err) {
+      setValidationErrors([err instanceof ProjectEditError ? err.message : '无法加载最新配置，请重试。']);
+    } finally {
+      setReloading(false);
     }
   };
 
@@ -235,7 +246,7 @@ export function AdminProjectWizardDrawer({
                 <h2 id="onb-wizard-title" className="section-title">
                   {mode === 'create'
                     ? '接入业务项目（三步可视化向导）'
-                    : `编辑项目配置 · ${draft.project_id} (v${expectedVersion})`}
+                    : `编辑项目配置 · ${draft.project_id} (v${editBase?.config_version})`}
                 </h2>
                 <div className="onb-stepper" role="tablist" aria-label="向导步骤">
                   {([
@@ -267,6 +278,11 @@ export function AdminProjectWizardDrawer({
           </div>
 
           <div className="onb-drawer-body stack-16">
+            {draft.removedRepoKeys.length > 0 ? (
+              <div className="ai-recovery-card is-warn" role="status">
+                保存后将移除仓库 {draft.removedRepoKeys.join('、')} 及其托管凭据。
+              </div>
+            ) : null}
             {isStaleConflict ? (
               <div className="ai-recovery-card is-warn stack-8" role="alert" data-testid="wizard-stale-conflict-banner">
                 <strong>
@@ -274,7 +290,7 @@ export function AdminProjectWizardDrawer({
                 </strong>
                 <p className="ai-recovery-body">{submitError.guidance}</p>
                 <div className="ai-recovery-actions">
-                  <button type="button" className="btn btn-secondary btn-sm" data-testid="wizard-reload-latest-btn" onClick={() => void handleReloadLatestOnConflict()}>
+                  <button type="button" className="btn btn-secondary btn-sm" data-testid="wizard-reload-latest-btn" disabled={reloading} onClick={() => void handleReloadLatestOnConflict()}>
                     加载服务端最新配置并对照
                   </button>
                 </div>
@@ -301,7 +317,7 @@ export function AdminProjectWizardDrawer({
               </div>
             ) : null}
 
-            {step === 1 ? (
+            {reloading ? <p role="status">正在加载最新配置…</p> : step === 1 ? (
               <AdminProjectRepoStep
                 mode={mode}
                 draft={draft}
@@ -311,7 +327,7 @@ export function AdminProjectWizardDrawer({
               />
             ) : null}
 
-            {step === 2 ? (
+            {!reloading && step === 2 ? (
               <AdminProjectCredentialStep
                 mode={mode}
                 draft={draft}
@@ -328,7 +344,7 @@ export function AdminProjectWizardDrawer({
               />
             ) : null}
 
-            {step === 3 ? (
+            {!reloading && step === 3 ? (
               <AdminProjectCommandStep
                 mode={mode}
                 draft={draft}
@@ -354,7 +370,7 @@ export function AdminProjectWizardDrawer({
                   下一步
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary btn-sm" data-testid="wizard-submit-btn" disabled={busy || connectionLocked} onClick={() => void handleSubmit()}>
+                <button type="button" className="btn btn-primary btn-sm" data-testid="wizard-submit-btn" disabled={busy || connectionLocked || isStaleConflict} onClick={() => void handleSubmit()}>
                   {busy ? '正在原子保存...' : mode === 'create' ? '保存项目并进入只读核验' : '保存配置更改'}
                 </button>
               )}

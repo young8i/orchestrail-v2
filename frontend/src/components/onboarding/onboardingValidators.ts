@@ -10,7 +10,7 @@ export const DEMO_RESERVED_REPOS = new Set(['order-api', 'shop-web', 'mall-gatew
 const SHELL_META_RE = /[\x00-\x1f;&|$<>#\x60]/;
 const FORBIDDEN_FLAGS = new Set(['-c', '-e', '--eval', '--exec', '-m', '/c', '--command']);
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
-const SLUG_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/i;
+const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const IPV4_STRICT_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const LOOPBACK_NAME = ['local', 'host'].join('');
 
@@ -109,7 +109,7 @@ export function validateProjectId(raw: string): string | null {
   if (!id) return '请填写项目唯一标识（project_id）。';
   if (id.toLowerCase() === 'mall-core') return '禁止使用受保护演示项目标识 mall-core。';
   if (/^(demo-|mn01-pilot-)/i.test(id)) return '业务项目标识不得使用演示前缀（demo- / mn01-pilot-）。';
-  if (!SLUG_RE.test(id)) return 'project_id 仅支持 2-63 位字母、数字、点、横线或下划线。';
+  if (!SLUG_RE.test(id)) return 'project_id 仅支持 1-64 位字母、数字、点、横线或下划线。';
   return null;
 }
 
@@ -196,8 +196,8 @@ export function validateStep2(draft: WizardDraftState, mode: 'create' | 'edit'):
     else if (/^(demo-|mn01-pilot-)/i.test(actor)) errs.push(`禁止绑定演示账号：${actor}。`);
     else if (seenActors.has(actor)) errs.push(`实名成员重复：${actor}。`);
     else seenActors.add(actor);
-    if (m.project_role === 'DEVELOPER' && !parsePositiveInt(m.gitlab_user_id)) {
-      errs.push(`开发者 ${actor || '#'} 必须填写正整数 gitlab_user_id。`);
+    if ((m.project_role === 'DEVELOPER' || m.gitlab_user_id) && !parsePositiveInt(m.gitlab_user_id)) {
+      errs.push(`成员 ${actor || '#'} 的 gitlab_user_id 须为正整数。`);
     }
   }
   return errs;
@@ -227,8 +227,8 @@ export function validateStep3(draft: WizardDraftState): string[] {
     if (!(APPROVED_R1_TOOLS as readonly string[]).includes(step.tool)) errs.push(`${key} 工具不在 16 项受审白名单内。`);
     const maxSec = COMMAND_SLOT_LIMITS[step.slot] ?? 300;
     const sec = parsePositiveInt(step.timeout_seconds);
-    if (!sec || sec > maxSec) errs.push(`${key} 超时秒数须为 1..${maxSec}。`);
-    if (step.cwd.trim() !== '.' && (step.cwd.startsWith('/') || step.cwd.includes('..'))) {
+    if (step.timeout_seconds !== '' && (!sec || sec > maxSec)) errs.push(`${key} 超时秒数须为 1..${maxSec}。`);
+    if (step.cwd.startsWith('/') || step.cwd.includes('\\') || step.cwd.split('/').includes('..')) {
       errs.push(`${key} 工作目录须为安全相对路径或 "."。`);
     }
     for (const a of step.args) {
@@ -237,9 +237,10 @@ export function validateStep3(draft: WizardDraftState): string[] {
     }
     const rfPaths = new Set<string>();
     for (const rf of step.reviewed_files) {
-      const p = rf.path.trim();
+      const p = rf.path;
       const h = rf.sha256.trim();
-      if (!p || p.startsWith('/') || p.includes('..')) errs.push(`${key} 受审文件路径不合法：${p || '空'}。`);
+      if (!p.trim() || p.startsWith('/') || p.includes('\\') || p.split('/').includes('..')) errs.push(`${key} 受审文件路径不合法：${p || '空'}。`);
+      else if (rfPaths.has(p)) errs.push(`${key} 受审文件路径重复：${p}。`);
       else rfPaths.add(p);
       if (!SHA256_HEX_RE.test(h)) errs.push(`${key} 受审文件 ${p || '#'} 须填写 64 位小写十六进制 SHA-256。`);
     }
@@ -264,8 +265,9 @@ export function validateStep3(draft: WizardDraftState): string[] {
     if (!seenSlot.has(`${rk}:unit_test`)) errs.push(`仓库 ${rk} 缺少必选 unit_test 槽位。`);
   }
   if (draft.preview_mode === 'MANAGED_PREVIEW') {
-    if (!draft.steps.some((s) => s.slot === 'preview_start')) errs.push('受控预览模式缺少 preview_start 槽位。');
-    if (!draft.steps.some((s) => s.slot === 'preview_healthcheck')) errs.push('受控预览模式缺少 preview_healthcheck 槽位。');
+    for (const slot of ['preview_start', 'preview_healthcheck']) {
+      if (draft.steps.filter((s) => s.slot === slot).length !== 1) errs.push(`受控预览模式须配置且仅配置一个 ${slot} 槽位。`);
+    }
   }
   return errs;
 }

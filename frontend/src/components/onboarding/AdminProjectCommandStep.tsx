@@ -3,6 +3,7 @@ import type { CommandSlot } from '../../api/genericRepoTypes';
 import type { RemoteInspectRequest, RemoteInspectResponse } from '../../api/projectOnboardingTypes';
 import type { PreviewMode } from '../../api/types';
 import { AdminProjectRemoteInspectBox } from './AdminProjectRemoteInspectBox';
+import { visibleStep } from './onboardingEdits';
 import {
   APPROVED_R1_TOOLS,
   COMMAND_SLOT_LIMITS,
@@ -38,22 +39,22 @@ export function AdminProjectCommandStep({
   const setPreviewMode = (nextMode: PreviewMode) => {
     onChange((prev) => {
       let nextSteps = prev.steps;
-      const firstRepo = prev.repos[0]?.repo_key ?? 'app_repo';
+      const firstRepo = prev.repos.find((r) => r.repo_role === 'MODIFIABLE')?.repo_key;
+      if (!firstRepo) return prev;
       if (nextMode === 'MANAGED_PREVIEW') {
-        if (!nextSteps.some((s) => s.slot === 'preview_start')) {
+        const next = { ...prev, preview_mode: nextMode };
+        if (!nextSteps.some((s) => s.slot === 'preview_start' && visibleStep(next, s))) {
           nextSteps = [
             ...nextSteps,
             { repo_key: firstRepo, slot: 'preview_start', tool: 'npm', args: ['run', 'preview'], cwd: '.', timeout_seconds: '60', reviewed_files: [{ path: 'package.json', sha256: '' }] },
           ];
         }
-        if (!nextSteps.some((s) => s.slot === 'preview_healthcheck')) {
+        if (!nextSteps.some((s) => s.slot === 'preview_healthcheck' && visibleStep(next, s))) {
           nextSteps = [
             ...nextSteps,
             { repo_key: firstRepo, slot: 'preview_healthcheck', tool: 'node', args: ['healthcheck.js'], cwd: '.', timeout_seconds: '30', reviewed_files: [{ path: 'healthcheck.js', sha256: '' }] },
           ];
         }
-      } else {
-        nextSteps = nextSteps.filter((s) => s.slot !== 'preview_start' && s.slot !== 'preview_healthcheck');
       }
       return { ...prev, preview_mode: nextMode, steps: nextSteps };
     });
@@ -159,6 +160,7 @@ export function AdminProjectCommandStep({
       </div>
 
       <AdminProjectRemoteInspectBox
+        key={activeRepoKey}
         mode={mode}
         draft={draft}
         activeRepoKey={activeRepoKey}
@@ -179,6 +181,7 @@ export function AdminProjectCommandStep({
                 type="button"
                 className="btn btn-subtle btn-sm"
                 data-testid={`add-slot-${slot}-btn`}
+                disabled={!draft.repos.some((r) => r.repo_key === activeRepoKey && r.repo_role === 'MODIFIABLE')}
                 onClick={() => addOptionalSlot(activeRepoKey, slot)}
               >
                 + {slot}
@@ -189,6 +192,7 @@ export function AdminProjectCommandStep({
 
         <div className="stack-12">
           {draft.steps.map((step, idx) => {
+            if (!visibleStep(draft, step)) return null;
             const isRequired = step.slot === 'build' || step.slot === 'unit_test';
             const maxSec = COMMAND_SLOT_LIMITS[step.slot] ?? 300;
             const badArg = step.args.map((a) => validateCommandArg(a)).find(Boolean);
@@ -232,7 +236,7 @@ export function AdminProjectCommandStep({
                   </label>
                   <label className="field">
                     <span className="field-label">超时秒数（上限 {maxSec}s）</span>
-                    <input type="text" inputMode="numeric" className="input mono" value={step.timeout_seconds} onChange={(e) => updateStep(idx, { timeout_seconds: e.target.value })} />
+                    <input type="text" inputMode="numeric" className="input mono" placeholder={`默认 ${maxSec}s`} value={step.timeout_seconds} onChange={(e) => updateStep(idx, { timeout_seconds: e.target.value })} />
                   </label>
                 </div>
 
